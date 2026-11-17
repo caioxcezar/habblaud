@@ -14,6 +14,9 @@ do meio (0.**3**.0).
 
 - **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
   uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242).
+- **Entregas no Windows: anexos com letra de unidade voltam a aparecer**, inclusive links locais com espaços e Unicode.
+  Adaptado das contribuições de [Wilson](https://github.com/marmottajr/habblaud/pull/246) e
+  [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163).
 
 ## [1.5.0] - 2026-12-01
 

@@ -7,7 +7,7 @@
 // Cada transcript é relido só quando muda (mtime/tamanho). Os anexos ganham ids opacos: o navegador nunca vê caminhos.
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { isAbsolute, join, normalize } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { tr } from '../../shared/i18n';
 import type { DeliveryAttachment, DeliveryInfo, Provider, RecentSession, TerminalEntry } from '../../shared/types';
 import type { TerminalParser } from '../sources/terminal';
@@ -27,8 +27,11 @@ const REQUEST_MAX = 240;
 const MIN_TEXT = 30;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
 /** Caminhos de arquivo de ver citados na resposta: em links markdown ou soltos. */
-const LINK_RE = /\]\(\s*<?([^)\s>]+?\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov|webm|html?))(?::\d+)?>?\s*\)/gi;
+const LINK_RE = /\]\(\s*(?:<([^<>\r\n]+)>|([^)\s>]+))\s*\)/g;
+const LINK_FILE_RE = /\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov|webm|html?)$/i;
 const BARE_RE = /(?:^|[\s(`"'])(\/[^\s`"'()<>]+?\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov|webm|html?))(?=$|[\s`"'),.;:!?])/gim;
+const BARE_WIN_RE = /(?:^|[\s(])((?:file:\/\/\/)?[a-z]:[\\/][^\s`"'()<>]+?\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov|webm|html?))(?=$|[\s),;!?]|\.(?=$|\s))/gim;
+const QUOTED_PATH_RE = /([`"'])((?:file:\/\/\/|[a-z]:[\\/]|\/)[^\r\n]+?)\1/gi;
 
 export interface SessionSource {
   path: string;
@@ -121,26 +124,40 @@ export function summaryOf(text: string, headline: string): string | undefined {
 }
 
 /** Caminhos de arquivos de ver citados na resposta (absolutos, ou relativos à pasta do projeto). */
-export function linkedFiles(text: string, project?: string): string[] {
+export function linkedFiles(text: string, project?: string, platform: NodeJS.Platform = process.platform): string[] {
+  const win = platform === 'win32';
+  const { isAbsolute, normalize } = win ? win32 : posix;
   const out = new Set<string>();
   const add = (raw: string) => {
-    let p = raw.trim();
+    let p = raw;
+    if (/^file:\/\//i.test(p) && /[?#]/.test(p)) return;
     try {
       p = decodeURIComponent(p);
     } catch {
       // fica como veio
     }
-    if (p.startsWith('file://')) p = p.slice(7);
-    if (/^[a-z]+:/i.test(p)) return;
-    if (!isAbsolute(p)) {
-      if (!project) return;
-      p = join(project, p);
+    if (/^file:\/\//i.test(p)) {
+      p = p.slice(7);
+      const driveUrl = /^\/[a-z]:\//i.test(p);
+      if (!p.startsWith('/') || driveUrl !== win) return;
+      if (win) p = p.slice(1);
     }
-    p = normalize(p);
-    if (!pathProblem(p)) out.add(p);
+    if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !(win && /^[a-z]:[\\/]/i.test(p))) return;
+    if (!LINK_FILE_RE.test(p)) return;
+    if (!isAbsolute(p)) {
+      if (!project || !isAbsolute(project) || p.startsWith('\\')) return;
+      // Junta sem resolver os segmentos para que a validação veja o caminho original.
+      const endsInSeparator = project.endsWith('/') || (win && project.endsWith('\\'));
+      p = project + (endsInSeparator ? '' : '/') + p;
+    }
+    if (!pathProblem(p, platform)) out.add(normalize(p));
   };
-  for (const m of text.matchAll(LINK_RE)) add(m[1]);
-  for (const m of text.matchAll(BARE_RE)) add(m[1]);
+  for (const m of text.matchAll(LINK_RE)) {
+    const link = m[1] ?? m[2];
+    add(win ? link : link.replace(/:\d+$/, ''));
+  }
+  for (const m of text.matchAll(QUOTED_PATH_RE)) add(m[2]);
+  for (const m of text.matchAll(win ? BARE_WIN_RE : BARE_RE)) add(m[1]);
   return [...out];
 }
 

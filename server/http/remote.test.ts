@@ -54,10 +54,15 @@ describe('parseRemoteConfig', () => {
     expect(insecure?.tls).toBeUndefined();
   });
   it('liga com padrões: porta 4748, só permissões, certificado da pasta padrão', () => {
-    const { config } = parseRemoteConfig({ ...base, HOME: '/h' }, false, TLS_FILES);
-    expect(config).toMatchObject({ port: 4748, host: '0.0.0.0', user: 'ana' });
-    expect(config?.tls?.certFile).toBe('/h/.habblaud/remote-tls/server/server.crt');
-    expect([...config!.allow]).toEqual(['permissions']);
+    const home = tempDir();
+    try {
+      const { config } = parseRemoteConfig({ ...base, HOME: home.dir }, false, TLS_FILES);
+      expect(config).toMatchObject({ port: 4748, host: '0.0.0.0', user: 'ana' });
+      expect(config?.tls?.certFile).toBe(join(home.dir, '.habblaud', 'remote-tls', 'server', 'server.crt'));
+      expect([...config!.allow]).toEqual(['permissions']);
+    } finally {
+      home.cleanup();
+    }
   });
   it('no Docker ignora porta e host (o container escuta sempre em 0.0.0.0:4748) e lê o certificado de /remote-tls', () => {
     const env = { ...base, HABBLAUD_REMOTE_PORT: '9999', HABBLAUD_REMOTE_HOST: '10.0.0.1' };
