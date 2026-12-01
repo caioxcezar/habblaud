@@ -1,10 +1,10 @@
-// Ajuda ("?"): legenda de status e ícones, controles, o que o escritório mostra, contas e uso, e o Codex.
-import type { AgentStatus } from '../../../shared/types';
+// Ajuda ("?"): legenda de status e ícones, controles, o que o escritório mostra, contas e uso, Codex e Antigravity.
+import type { AgentStatus, Provider } from '../../../shared/types';
 import type { HelpSection } from './context';
 import { h, iconButton, prefersReducedMotion } from './dom';
 import { ICONS } from './icons';
 import { SHELL_STAGES, STATUS_LABEL } from './model';
-import { CODEX_LIVE_HINT } from './provider';
+import { ANTIGRAVITY_LIVE_HINT, CODEX_LIVE_HINT, PROVIDER_NAME } from './provider';
 import { createUsageSetup, richText } from './usage';
 import { createAccountChip, updateAccountChip } from './widgets';
 import { tr } from '../../../shared/i18n';
@@ -68,6 +68,15 @@ const CODEX_HELP: string[] = [
   tr('Meu dia: o Codex conta tokens, mas não grava custo.'),
 ];
 
+/** O Antigravity no escritório: o que muda em relação ao Claude Code (trechos `assim` viram código). */
+const ANTIGRAVITY_HELP: string[] = [
+  tr('Cada projeto aberto no Antigravity (no app ou na CLI `agy`) vira uma sala: a mesma do Claude Code e do Codex naquela pasta, e todos dividem a sala.'),
+  tr('Os agentes do Antigravity têm o chip da conta vazado (só a borda na cor da conta) e o selo AGY / Antigravity na etiqueta e nos detalhes.'),
+  tr('{0} Sem os hooks, o escritório acompanha os transcripts recentes em `~/.gemini/antigravity*/brain/`.', [ANTIGRAVITY_LIVE_HINT]),
+  tr('Aprovações, perguntas e respostas continuam no próprio Antigravity; a lista de passos (`update_steps`), o terminal somente leitura e o histórico de 7 dias aparecem aqui.'),
+  tr('Uso e Meu dia: o Antigravity registra tokens por sessão, sem janelas de cota locais nem custo em dólar.'),
+];
+
 /** O fim da espera (o servidor marca com uma atividade ✅ ou ❌). */
 const SHELL_END_HELP: [string, string][] = [
   ['🎉', tr('Terminou bem: levanta, comemora com confete e uma estrela.')],
@@ -75,7 +84,7 @@ const SHELL_END_HELP: [string, string][] = [
 ];
 
 const INTRO =
-  tr('Cada projeto aberto no Claude Code ou no Codex vira uma sala (os dois no mesmo projeto dividem a sala), e cada sessão aberta é um personagem com nome próprio. ') +
+  tr('Cada projeto aberto no Claude Code, no Codex ou no Antigravity vira uma sala (agentes no mesmo projeto dividem a sala), e cada sessão aberta é um personagem com nome próprio. ') +
   tr('Subagentes chegam como colegas novos, trabalham na mesma sala e vão embora quando terminam. ') +
   tr('Quando a última sessão de uma sala é fechada, quem sai apaga a luz e a sala é desmontada.');
 
@@ -144,7 +153,7 @@ export class HelpDialog {
             h('li', { text: tr('Clique em um personagem ou sala para ver os detalhes; duplo clique aproxima a câmera.') }),
             h('li', { text: tr('Passe o mouse sobre um personagem para ver o que ele está fazendo.') }),
             h('li', {
-              text: tr('Nos detalhes de um agente, “Abrir terminal” mostra a conversa da sessão como no Claude Code (ou no Codex), ao vivo (precisa do acesso local, bind 127.0.0.1).'),
+              text: tr('Nos detalhes de um agente, “Abrir terminal” mostra a conversa da sessão como no Claude Code, no Codex ou no Antigravity, ao vivo (precisa do acesso local, bind 127.0.0.1).'),
             }),
             h('li', {
               text: tr('Com o plugin habblaud-mensagens (npm run mod:install), dá para mandar mensagens ao agente principal pelos detalhes dele ou pela caixa no rodapé do terminal: o texto entra na sessão como se você o tivesse digitado. Enter manda, Shift+Enter quebra a linha.'),
@@ -159,7 +168,8 @@ export class HelpDialog {
           shortcuts,
         ),
         this.usageSection(),
-        this.codexSection(),
+        this.providerSection('codex', 'Codex', CODEX_HELP),
+        this.providerSection('antigravity', 'Antigravity', ANTIGRAVITY_HELP),
       ),
     );
     // Clique no fundo (fora do conteúdo) fecha.
@@ -247,7 +257,16 @@ export class HelpDialog {
         'ul',
         { class: 'ui-help__list' },
         h('li', { text: tr('O chip colorido com a letra (C, D…) mostra de qual conta do Claude Code é cada agente: cada atalho de terminal usa uma pasta de configuração diferente.') }),
-        h('li', {}, accountSample('C', '#f08a3c'), tr(' Conta do Claude Code · '), accountSample('X', '#a77bf3', true), tr(' Conta do Codex (chip vazado, com o selo CODEX onde há espaço).')),
+        h(
+          'li',
+          {},
+          accountSample('C', '#f08a3c'),
+          tr(' Conta do Claude Code · '),
+          accountSample('X', '#a77bf3', 'codex'),
+          tr(' Conta do Codex (chip vazado, com o selo CODEX onde há espaço) · '),
+          accountSample('A', '#4aa8e8', 'antigravity'),
+          tr(' Conta do Antigravity (chip vazado, com o selo AGY / Antigravity onde há espaço).'),
+        ),
         h('li', {
           text: tr('No topo, cada conta mostra o uso da sessão de 5 horas e da semana. O ↻ indica quando cada limite reinicia (contagem regressiva se faltar menos de um dia). Verde abaixo de 50%, âmbar até 80% e vermelho a partir daí.'),
         }),
@@ -260,15 +279,15 @@ export class HelpDialog {
     return el;
   }
 
-  /** O Codex no escritório (o "Como funciona" do cartão de uso de uma conta do Codex abre aqui). */
-  private codexSection(): HTMLElement {
+  /** Seção de uma ferramenta externa (Codex, Antigravity): "Como funciona" no cartão de uso abre aqui. */
+  private providerSection(id: Extract<HelpSection, 'codex' | 'antigravity'>, title: string, items: readonly string[]): HTMLElement {
     const el = h(
       'section',
-      { class: 'ui-help__usage', attrs: { 'aria-labelledby': 'ui-help-codex' } },
-      h('h3', { text: 'Codex', tabIndex: -1, attrs: { id: 'ui-help-codex' } }),
-      h('ul', { class: 'ui-help__list' }, ...CODEX_HELP.map((text) => h('li', {}, ...richText(text)))),
+      { class: 'ui-help__usage', attrs: { 'aria-labelledby': `ui-help-${id}` } },
+      h('h3', { text: title, tabIndex: -1, attrs: { id: `ui-help-${id}` } }),
+      h('ul', { class: 'ui-help__list' }, ...items.map((text) => h('li', {}, ...richText(text)))),
     );
-    this.sections.set('codex', el);
+    this.sections.set(id, el);
     return el;
   }
 
@@ -278,9 +297,18 @@ export class HelpDialog {
 }
 
 /** Um chip de conta de exemplo (legenda). */
-function accountSample(short: string, color: string, codex = false): HTMLElement {
+function accountSample(short: string, color: string, provider: Provider = 'claude'): HTMLElement {
   const chip = createAccountChip('sm');
-  updateAccountChip(chip, { id: short, short, name: codex ? 'Codex' : tr('Conta {0}', [short]), color, configDir: '', sessions: 0, usageStatus: 'disabled', ...(codex ? { provider: 'codex' as const } : {}) });
+  updateAccountChip(chip, {
+    id: short,
+    short,
+    name: provider === 'claude' ? tr('Conta {0}', [short]) : PROVIDER_NAME[provider],
+    color,
+    configDir: '',
+    sessions: 0,
+    usageStatus: 'disabled',
+    ...(provider !== 'claude' ? { provider } : {}),
+  });
   chip.setAttribute('aria-hidden', 'true');
   return chip;
 }
