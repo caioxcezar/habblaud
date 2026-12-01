@@ -4,9 +4,11 @@ import { NAME_MAX, parseAppearanceParts, parseCharacterName, parseSeed } from '.
 import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, UpdateStatus } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
 import { handleCodexEvent } from '../codex/http';
+import { handleProviderEvent, type ProviderEventSpec } from '../hooks/events';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
+import type { HookLive } from '../sources/live';
 import type { SessionLookup } from '../sources/source';
 import { isJsonContentType, isLoopbackHost } from './guard';
 import type { RemoteFeature } from './remote';
@@ -63,6 +65,8 @@ export interface ApiDeps {
    * não dependem da trava do terminal).
    */
   codexLive?: CodexLive;
+  /** Fonte do Antigravity ao vivo: recebe os eventos dos hooks do Antigravity (POST /api/antigravity/events). */
+  antigravityLive?: HookLive;
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
   /** Pastas sugeridas no "Novo agente" (GET /api/spawn/folders; spawn/folders.ts): projetos recentes. */
@@ -125,6 +129,7 @@ function isLocalOnlyPath(path: string): boolean {
     path === '/api/mod/inbox' ||
     path === '/api/mod/inbox/ack' ||
     path.startsWith('/api/codex/') ||
+    path.startsWith('/api/antigravity/') ||
     path.startsWith('/api/host/')
   );
 }
@@ -376,6 +381,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           pty: !!deps.pty && !remote,
           messages: !!deps.messages && (!remote || trusted(req, 'messages')),
           codexEvents: !!deps.codexLive,
+          antigravityEvents: !!deps.antigravityLive,
           updates: updatesSummary(deps.updates?.status()),
           sources: deps.sources(),
           accounts: accounts.allEntries().map((a) =>
@@ -479,14 +485,19 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       }
       return true;
     }
-    if (path === '/api/codex/events') {
-      // Eventos dos hooks do Codex: só observam, mas só valem vindos do próprio computador. Fora do Docker o hook
-      // sempre conecta pelo loopback (o Host sozinho um cliente da rede consegue imitar); no Docker ele chega pela porta
-      // publicada, com o endereço do gateway.
+    if (path === '/api/codex/events' || path === '/api/antigravity/events') {
+      // Eventos dos hooks locais (Codex / Antigravity): só observam, mas só valem vindos do próprio computador.
+      const isAgy = path === '/api/antigravity/events';
+      const label = isAgy ? 'Antigravity' : 'Codex';
       if (method !== 'POST') methodNotAllowed(res, 'POST');
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
-        sendJson(res, 403, { error: denied(req, tr('eventos do Codex só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
-      } else handleCodexEvent(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
+        sendJson(res, 403, { error: denied(req, tr('eventos do {0} só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)', [label])) });
+      } else if (isAgy) {
+        const spec: ProviderEventSpec = { homeKey: 'antigravityHome', eventNameKey: 'hookEventName', label: 'Antigravity', logKey: 'antigravity-event' };
+        handleProviderEvent(req, res, spec, { live: deps.antigravityLive, entries: () => accounts.entriesOf('antigravity') }).catch((err) => fail(res, err));
+      } else {
+        handleCodexEvent(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
+      }
       return true;
     }
     if (path === '/api/spawn' || path.startsWith('/api/spawn/')) {

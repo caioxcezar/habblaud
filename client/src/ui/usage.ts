@@ -12,7 +12,7 @@ import type { UiContext } from './context';
 import { h, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import { FIVE_HOURS_MS, relativeTime, usageLevel, usageWindowView, WEEK_MS, type UsageWindowView } from './format';
 import { ICONS } from './icons';
-import { isCodex } from './provider';
+import { isAntigravity, isCodex, PROVIDER_NAME, providerOf } from './provider';
 import { usageRowFits } from './usage-row';
 import { createAccountChip, createProviderTag, updateAccountChip, updateProviderTag } from './widgets';
 import { tr } from '../../../shared/i18n';
@@ -174,10 +174,11 @@ export function showsUsageAge(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'pr
   return state === 'stale' || (isCodex(a) && state !== 'empty');
 }
 
-/** Linha embaixo do nome: e-mail; no Codex (sem e-mail), o plano; nas outras, a pasta. */
+/** Linha embaixo do nome: e-mail; no Codex (sem e-mail), o plano; no Antigravity, o nome; nas outras, a pasta. */
 export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir' | 'provider'>): string {
   if (a.email) return a.email;
   if (isCodex(a)) return a.plan ? tr('plano {0}', [a.plan]) : 'Codex';
+  if (isAntigravity(a)) return 'Antigravity';
   return a.configDir;
 }
 
@@ -185,6 +186,7 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
 export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): [string, string] {
   const state = cardState(a);
   if (state === 'noquota') return [tr('sem cota'), tr('sem cota')];
+  if (isAntigravity(a)) return [tr('só tokens'), tr('tokens')];
   if (isCodex(a)) return [tr('sem dados ainda'), tr('sem dados')];
   return [tr('sem dados de uso'), tr('sem dados')];
 }
@@ -288,7 +290,12 @@ export class UsageCards {
         class: 'ui-usage-card__how',
         type: 'button',
         title: tr('Como mostrar o uso desta conta (abre a ajuda em “Contas e uso”)'),
-        on: { click: () => this.ctx.openHelp(howBtn.dataset.help === 'codex' ? 'codex' : 'usage') },
+        on: {
+          click: () => {
+            const target = howBtn.dataset.help;
+            this.ctx.openHelp(target === 'codex' || target === 'antigravity' ? target : 'usage');
+          },
+        },
       },
       howLong,
       howShort,
@@ -336,13 +343,15 @@ export class UsageCards {
   private updateCard(card: HTMLElement, a: AccountInfo): void {
     const r = this.refs.get(card)!;
     const now = this.ctx.now();
-    const codex = isCodex(a);
+    const provider = providerOf(a);
+    const codex = provider === 'codex';
+    const antigravity = provider === 'antigravity';
     updateAccountChip(r.chip, a);
     setStyleVar(card, '--acc', a.color);
     setText(r.name, a.name);
-    updateProviderTag(r.prov, codex ? 'codex' : 'claude', a.name);
+    updateProviderTag(r.prov, provider, a.name);
     setText(r.email, usageSubtitle(a));
-    setAttr(card, 'aria-label', tr('{0}{1}: uso do plano', [a.name, codex ? ' (Codex)' : '']));
+    setAttr(card, 'aria-label', tr('{0}{1}: uso do plano', [a.name, provider !== 'claude' ? ` (${PROVIDER_NAME[provider]})` : '']));
 
     const usage = a.usage;
     const state = cardState(a);
@@ -380,22 +389,33 @@ export class UsageCards {
     const [msgLong, msgShort] = usageMessage(a);
     setText(r.msgLong, msgLong);
     setText(r.msgShort, msgShort);
+    const external = provider !== 'claude';
     setHidden(r.msg, state !== 'empty' && state !== 'noquota');
     setHidden(r.how, state === 'noquota');
     r.msg.classList.toggle('is-noquota', state === 'noquota');
     setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
-    setText(r.howLong, codex ? tr('Como funciona') : tr('Como ativar'));
-    setText(r.howShort, codex ? tr('Saber') : tr('Ativar'));
-    r.how.dataset.help = codex ? 'codex' : 'usage';
-    setTitle(r.how, codex ? tr('Como o uso do Codex chega ao Habblaud (abre a ajuda em “Codex”)') : tr('Como mostrar o uso desta conta (abre a ajuda em “Contas e uso”)'));
+    setText(r.howLong, external ? tr('Como funciona') : tr('Como ativar'));
+    setText(r.howShort, external ? tr('Saber') : tr('Ativar'));
+    r.how.dataset.help = external ? provider : 'usage';
+    setTitle(
+      r.how,
+      codex
+        ? tr('Como o uso do Codex chega ao Habblaud (abre a ajuda em “Codex”)')
+        : antigravity
+          ? tr('Como o Antigravity funciona no Habblaud (abre a ajuda em “Antigravity”)')
+          : tr('Como mostrar o uso desta conta (abre a ajuda em “Contas e uso”)'),
+    );
     this.updateTip(r, a, state, five, week, now);
   }
 
   private updateTip(r: CardRefs, a: AccountInfo, state: CardState, five: UsageWindowView | null, week: UsageWindowView | null, now: number): void {
-    const codex = isCodex(a);
-    setText(r.tipTitle, `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
+    const provider = providerOf(a);
+    const codex = provider === 'codex';
+    const antigravity = provider === 'antigravity';
+    const toolTag = provider !== 'claude' && !new RegExp(provider, 'i').test(a.name) ? ` · ${PROVIDER_NAME[provider]}` : '';
+    setText(r.tipTitle, `${a.name}${toolTag}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
     const rows: [string, string][] = [];
-    if (codex) rows.push([tr('Ferramenta'), 'Codex']);
+    if (provider !== 'claude') rows.push([tr('Ferramenta'), PROVIDER_NAME[provider]]);
     if (a.email) rows.push(['E-mail', a.email]);
     if (a.organization) rows.push([tr('Organização'), a.organization]);
     if (a.plan) rows.push([tr('Plano'), a.plan]);
@@ -418,9 +438,9 @@ export class UsageCards {
     }
     syncRows(r.tipRows, rows);
 
-    // Codex: a explicação dele, sem o passo a passo do Claude Code (não há o que instalar para o uso).
-    if (codex) {
-      const note = codexUsageNote(a, now);
+    // Codex / Antigravity: sem o passo a passo de statusline do Claude Code.
+    if (codex || antigravity) {
+      const note = codex ? codexUsageNote(a, now) : tr('O Antigravity registra tokens por sessão (sem janelas de cota locais). Para hooks ao vivo: npm run antigravity:install.');
       setText(r.tipNote, note);
       setHidden(r.tipNote, !note);
       setHidden(r.tipSetup, true);

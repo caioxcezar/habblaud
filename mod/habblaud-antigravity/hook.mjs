@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Hook do Habblaud para o Google Antigravity (App e CLI `agy`): `npm run antigravity:install` registra este script em
+// ~/.gemini/config/hooks.json sob a chave "habblaud". Recebe o JSON do evento (camelCase) no stdin, envia para
+// POST http://127.0.0.1:<porta>/api/antigravity/events e sempre imprime `{}` e sai com 0 (nunca trava nem bloqueia
+// a sessão, mesmo se o Habblaud estiver fora do ar).
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULT_PORT = 4747;
+export const CONFIG_FILE = 'antigravity-hook.json';
+export const OBSERVED = new Set(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']);
+const EVENT_TIMEOUT_MS = 1_500;
+const STDIN_TIMEOUT_MS = 5_000;
+const MAX_STDIN = 8 * 1024 * 1024;
+const MAX_STRING = 8_000;
+const MAX_BODY = 200_000;
+
+const debug = process.env.HABBLAUD_HOOK_DEBUG === '1' ? (msg) => process.stderr.write(`[habblaud-antigravity] ${msg}\n`) : () => {};
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65_536;
+
+function expandHome(p, home) {
+  const abs = resolve(p.trim().replace(/^~(?=[\\/]|$)/, home).replace(/\$\{HOME\}|\$HOME\b/g, home));
+  return abs.length > 1 ? abs.replace(/[\\/]+$/, '') : abs;
+}
+
+/** Porta do Habblaud: ~/.habblaud/antigravity-hook.json ({port}), senão HABBLAUD_PORT, senão 4747. */
+export function readConfig(env = process.env) {
+  const home = env.HOME || homedir();
+  let file;
+  try {
+    file = JSON.parse(readFileSync(join(home, '.habblaud', CONFIG_FILE), 'utf8'));
+  } catch {
+    file = undefined;
+  }
+  const f = isObject(file) ? file : {};
+  const filePort = Number(f.port);
+  const envPort = Number.parseInt(env.HABBLAUD_PORT ?? '', 10);
+  return {
+    port: validPort(filePort) ? filePort : validPort(envPort) ? envPort : DEFAULT_PORT,
+  };
+}
+
+/** Pasta de dados do Antigravity (ex.: ~/.gemini/antigravity ou ~/.gemini/antigravity-cli) deduzida do transcriptPath. */
+export function antigravityHomeOf(env, input) {
+  const home = env.HOME || homedir();
+  const t = typeof input?.transcriptPath === 'string' ? input.transcriptPath : '';
+  const m = /^(.+)[\\/]brain[\\/][^\\/]+(?:[\\/].+)?$/.exec(t);
+  if (m && isAbsolute(m[1])) return expandHome(m[1], home);
+  const a = typeof input?.artifactDirectoryPath === 'string' ? input.artifactDirectoryPath : '';
+  const ma = /^(.+)[\\/]brain[\\/][^\\/]+(?:[\\/].+)?$/.exec(a);
+  if (ma && isAbsolute(ma[1])) return expandHome(ma[1], home);
+  return join(home, '.gemini', 'antigravity');
+}
+
+export function accountOf(homeDir) {
+  return basename(homeDir) || homeDir;
+}
+
+export function trimInput(v, max = MAX_STRING, depth = 0) {
+  if (typeof v === 'string') return v.length > max ? v.slice(0, max) : v;
+  if (depth > 8 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.slice(0, 200).map((x) => trimInput(x, max, depth + 1));
+  const out = {};
+  for (const [k, x] of Object.entries(v)) out[k] = trimInput(x, max, depth + 1);
+  return out;
+}
+
+function fitBody(payload) {
+  for (const max of [MAX_STRING, 1_500, 300]) {
+    const json = JSON.stringify(max === MAX_STRING ? payload : { ...payload, event: trimInput(payload.event, max) });
+    if (Buffer.byteLength(json) <= MAX_BODY) return json;
+  }
+  const ev = payload.event;
+  return JSON.stringify({
+    account: payload.account,
+    antigravityHome: payload.antigravityHome,
+    event: {
+      hookEventName: ev.hookEventName,
+      conversationId: ev.conversationId,
+      cwd: ev.cwd,
+      transcriptPath: ev.transcriptPath,
+      modelName: ev.modelName,
+      fullyIdle: ev.fullyIdle,
+    },
+  });
+}
+
+function readStdin(timeoutMs = STDIN_TIMEOUT_MS) {
+  return new Promise((done) => {
+    const chunks = [];
+    let bytes = 0;
+    let settled = false;
+    const finish = (s) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(s);
+    };
+    const timer = setTimeout(() => finish(Buffer.concat(chunks).toString('utf8')), timeoutMs);
+    process.stdin.on('data', (c) => {
+      bytes += c.length;
+      if (bytes <= MAX_STDIN) chunks.push(c);
+    });
+    process.stdin.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
+    process.stdin.on('error', () => finish(''));
+  });
+}
+
+export async function run(rawStdin, env = process.env, fetchImpl = fetch) {
+  let input;
+  try {
+    input = JSON.parse(rawStdin);
+  } catch {
+    debug('invalid stdin JSON');
+    return;
+  }
+  if (!isObject(input) || typeof input.hookEventName !== 'string' || !OBSERVED.has(input.hookEventName)) return;
+
+  const { port } = readConfig(env);
+  const antigravityHome = antigravityHomeOf(env, input);
+  const account = accountOf(antigravityHome);
+  const body = fitBody({ account, antigravityHome, event: trimInput(input) });
+
+  try {
+    await fetchImpl(`http://127.0.0.1:${port}/api/antigravity/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal: AbortSignal.timeout(EVENT_TIMEOUT_MS),
+    });
+  } catch (err) {
+    debug(`send failed: ${err?.message ?? err}`);
+  }
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  try {
+    const raw = await readStdin();
+    await run(raw);
+  } catch (err) {
+    debug(`unexpected error: ${err?.message ?? err}`);
+  }
+  process.stdout.write('{}\n');
+  process.exit(0);
+}

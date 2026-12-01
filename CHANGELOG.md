@@ -10,6 +10,18 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Suporte ao Google Antigravity (App e CLI `agy`) ao lado do Claude Code e do Codex.** O servidor descobre
+  automaticamente `~/.gemini/antigravity` e `~/.gemini/antigravity-cli` (ou `HABBLAUD_ANTIGRAVITY_DIRS`;
+  `HABBLAUD_ANTIGRAVITY=0` desliga), lê os transcripts em `brain/`, acompanha sessões ao vivo via hooks globais
+  (`npm run antigravity:install`, `POST /api/antigravity/events`), mostra tarefas (`update_steps`), tokens, terminal
+  somente leitura e histórico, e monta somente `brain/` (somente leitura) no Docker (`npm run docker:up`).
+
+### Corrigido
+
+- O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido
