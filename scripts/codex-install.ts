@@ -3,7 +3,7 @@
 //   npm run codex:install     # acrescenta os grupos do Habblaud em <CODEX_HOME>/hooks.json (backup antes)
 //   npm run codex:uninstall   # tira só os grupos do Habblaud (os outros hooks ficam)
 //   npm run codex:status      # mostra, por pasta, se os grupos estão lá e se o Habblaud está respondendo
-//   (opções: --dry-run, --conta <id>, --port <n>, --espera <s>)
+//   (opções: --dry-run, --conta <nome ou caminho absoluto>, --port <n>, --espera <s>)
 //
 // O hook (mod/habblaud-codex/hook.mjs) manda ao escritório o que as sessões do Codex fazem (SessionStart,
 // UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStart, SubagentStop, SessionEnd) e deixa aprovar ou recusar
@@ -45,6 +45,11 @@ export const DEFAULT_PORT = 4747;
 export const DEFAULT_WAIT_S = 25;
 export const MIN_WAIT_S = 5;
 export const MAX_WAIT_S = 120;
+
+export function isValidWait(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_WAIT_S && value <= MAX_WAIT_S;
+}
+
 /** Eventos só de observação: em segundo plano (async), sem atrasar a sessão. */
 export const OBSERVE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop'] as const;
 /** Todos os eventos em que o Habblaud entra. */
@@ -62,7 +67,7 @@ export const CONFIG_NAME = 'codex-hook.json';
 /** Versão mínima do Node para o hook (o mesmo `engines` do Habblaud, na parte que importa: fetch e AbortSignal). */
 export const MIN_NODE_MAJOR = 22;
 
-const USAGE = tr('Uso: npm run codex:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud no hooks.json de cada pasta do Codex (faz backup antes)\n  uninstall   tira os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta <id>     só a pasta desta conta (o nome da pasta, ex.: .codex)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --espera <s>     quanto o Codex espera sua resposta no Habblaud antes de pedir a aprovação no terminal\n                   (padrão: {1} s; entre {2} e {3})\n  --node <caminho> o Node {4}+ que roda os hooks (padrão: o `node` do shell de login, se for {5}+;\n                   senão o primeiro {6}+ entre /opt/homebrew/bin, /usr/local/bin e o deste comando)\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_CODEX_DIRS (lista separada por vírgula) ou CODEX_HOME e as pastas ~/.codex* do Codex.\nDepois de instalar, abra o Codex e aprove os hooks do Habblaud em /hooks.', [DEFAULT_PORT, DEFAULT_WAIT_S, MIN_WAIT_S, MAX_WAIT_S, MIN_NODE_MAJOR, MIN_NODE_MAJOR, MIN_NODE_MAJOR]);
+const USAGE = tr('Uso: npm run codex:<install|uninstall|status> [-- opções]\n\n  install     acrescenta os hooks do Habblaud no hooks.json de cada pasta do Codex (faz backup antes)\n  uninstall   tira os hooks do Habblaud de cada pasta (os outros hooks ficam)\n  status      mostra se os hooks estão lá e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --conta <pasta>   só esta conta (caminho absoluto ou nome único, ex.: .codex)\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --espera <s>     quanto o Codex espera sua resposta no Habblaud antes de pedir a aprovação no terminal\n                   (padrão: {1} s; entre {2} e {3})\n  --node <caminho> o Node {4}+ que roda os hooks (padrão: o `node` do shell de login, se for {5}+;\n                   senão o primeiro {6}+ entre /opt/homebrew/bin, /usr/local/bin e o deste comando)\n  -h, --help       mostra esta ajuda\n\nPastas: HABBLAUD_CODEX_DIRS (lista separada por vírgula) ou CODEX_HOME e as pastas ~/.codex* do Codex.\nDepois de instalar, abra o Codex e aprove os hooks do Habblaud em /hooks.', [DEFAULT_PORT, DEFAULT_WAIT_S, MIN_WAIT_S, MAX_WAIT_S, MIN_NODE_MAJOR, MIN_NODE_MAJOR, MIN_NODE_MAJOR]);
 
 // ---------------------------------------------------------------------------------------------
 // Funções puras (testadas em server/test/codex-install.test.ts)
@@ -321,7 +326,7 @@ export interface HookConfig {
 export interface RunOptions {
   command: 'install' | 'uninstall' | 'status';
   dryRun: boolean;
-  /** Só a pasta desta conta (basename). */
+  /** Caminho absoluto ou nome da pasta, quando único. */
   account?: string;
   port: number;
   waitS: number;
@@ -365,13 +370,13 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     if (a === '--dry-run') dryRun = true;
     else if (a === '--conta') {
       account = argv[++i];
-      if (!account) throw new FatalError(tr('--conta precisa do nome da pasta da conta (ex.: .codex).'));
+      if (!account || account.startsWith('--')) throw new FatalError(tr('--conta precisa do nome ou do caminho absoluto da pasta da conta.'));
     } else if (a === '--port') {
       port = Number(argv[++i]);
       if (!Number.isInteger(port) || port <= 0 || port >= 65_536) throw new FatalError(tr('--port precisa de um número entre 1 e 65535.'));
     } else if (a === '--espera') {
       waitS = Number(argv[++i]);
-      if (!Number.isInteger(waitS) || waitS < MIN_WAIT_S || waitS > MAX_WAIT_S) throw new FatalError(tr('--espera precisa de um número de segundos entre {0} e {1}.', [MIN_WAIT_S, MAX_WAIT_S]));
+      if (!isValidWait(waitS)) throw new FatalError(tr('--espera precisa de um número de segundos entre {0} e {1}.', [MIN_WAIT_S, MAX_WAIT_S]));
     } else if (a === '--node') {
       node = argv[++i];
       if (!node || !isAbsolute(node)) throw new FatalError(tr('--node precisa do caminho absoluto de um Node 22+ (ex.: /opt/homebrew/bin/node).'));
@@ -424,11 +429,17 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
   const { env, home, out } = ctx;
   const found = discoverCodexHomes(env, home);
   for (const p of found.refused) out(tr('! {0}: é uma pasta do Claude Code, não do Codex; fica de fora.', [tildify(p, home)]));
-  const dirs = opts.account ? found.dirs.filter((d) => basename(d) === opts.account) : found.dirs;
+  const account = opts.account;
+  const path = account && isAbsolute(account) ? resolve(account) : undefined;
+  const dirs = account ? found.dirs.filter((dir) => (path ? dir === path : basename(dir) === account)) : found.dirs;
+  if (account && dirs.length > 1) {
+    out(tr('Mais de uma pasta do Codex tem o nome {0}. Use --conta com o caminho absoluto: {1}', [account, dirs.join(', ')]));
+    return 1;
+  }
   if (!dirs.length) {
     out(
       opts.account
-        ? tr('Nenhuma pasta do Codex com o nome {0} (pastas encontradas: {1}).', [opts.account, found.dirs.map((d) => basename(d)).join(', ') || tr('nenhuma')])
+        ? tr('Nenhuma pasta do Codex corresponde a {0} (pastas encontradas: {1}).', [opts.account, found.dirs.join(', ') || tr('nenhuma')])
         : tr('Nenhuma pasta do Codex encontrada (~/.codex ou CODEX_HOME). Use HABBLAUD_CODEX_DIRS se ela estiver em outro lugar.'),
     );
     return 1;

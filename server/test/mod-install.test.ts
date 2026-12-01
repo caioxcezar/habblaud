@@ -818,6 +818,7 @@ describe('mod-install.ts (CLI falso, HOME falso)', () => {
       expect(res).toEqual({
         installed: true,
         unavailable: false,
+        failed: false,
         lines: [
           {
             level: 'warn',
@@ -837,18 +838,19 @@ describe('mod-install.ts (CLI falso, HOME falso)', () => {
       { dir: join(home, '.claude-conta2'), label: 'Conta D' },
     ];
     const ctx = { env: { HOME: home }, home, root, claude: fake.runner };
-    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: false, unavailable: false, lines: [] });
+    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: false, unavailable: false, failed: false, lines: [] });
     expect(fake.mutating).toEqual([]);
 
     await exec('install', { accounts: [join(home, '.claude-conta2')] });
     fake.calls = [];
-    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: true, unavailable: false, lines: [] });
+    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: true, unavailable: false, failed: false, lines: [] });
     expect(fake.mutating).toEqual([]);
 
     // git pull: os manifestos em mod/ e o package.json passam para 0.3.0.
     fake.folderVersion = '0.3.0';
     const res = updateInstalledMods(accounts, { ...ctx, version: '0.3.0' });
     expect(res.lines).toEqual([{ level: 'info', text: 'Mod atualizado para 0.3.0 na Conta D; sessões abertas: /reload-plugins' }]);
+    expect(res.failed).toBe(false);
     expect(fake.mutating).toEqual([
       'plugin marketplace update habblaud',
       `plugin update ${MOD_PLUGIN} --scope user`,
@@ -861,6 +863,8 @@ describe('mod-install.ts (CLI falso, HOME falso)', () => {
     // O update "dá certo" mas a versão não muda (manifesto atrasado): aviso, não "atualizado".
     const stuck = updateInstalledMods(accounts, { ...ctx, version: '0.4.0' });
     expect(stuck.lines[0].level).toBe('warn');
+    // o npm run update usa isto para retomar depois
+    expect(stuck.failed).toBe(true);
     expect(stuck.lines[0].text).toMatch(/Conta D: habblaud: o Claude Code registra a versão 0.3.0, não a 0.4.0/);
 
     // Sem o claude, ou com o runner lançando: um aviso só e nada de exceção.
@@ -868,6 +872,7 @@ describe('mod-install.ts (CLI falso, HOME falso)', () => {
     expect(updateInstalledMods(accounts, { ...ctx, version: '0.4.0' })).toEqual({
       installed: false,
       unavailable: true,
+      failed: false,
       lines: [{ level: 'warn', text: 'não consegui consultar o Claude Code (o comando "claude" não foi encontrado no PATH); o mod não foi conferido.' }],
     });
     const boom: ClaudeRunner = () => {
@@ -886,7 +891,7 @@ describe('mod-install.ts (CLI falso, HOME falso)', () => {
     await exec('install', { messages: false, accounts: [join(home, '.claude-conta2')] });
     fake.calls = [];
     const hint = { level: 'info', text: 'Dica para a Conta D: rode npm run mod:install para mandar mensagens pelo escritório (plugin habblaud-mensagens)' };
-    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: true, unavailable: false, lines: [hint] });
+    expect(updateInstalledMods(accounts, { ...ctx, version: '0.2.0' })).toEqual({ installed: true, unavailable: false, failed: false, lines: [hint] });
     expect(fake.mutating).toEqual([]);
 
     fake.folderVersion = '0.3.0';

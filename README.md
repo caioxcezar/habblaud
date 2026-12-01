@@ -324,10 +324,19 @@ settings button. **About** has the link to what changed and the **Check now** bu
 are also in [`CHANGELOG.md`](CHANGELOG.md)). To update:
 
 ```bash
-git pull
-npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run update           # fetches the new version, npm ci, build and updates what is already installed
+npm run docker:up        # on Docker; in Node mode: stop the server and run npm start
 ```
+
+`npm run update` only moves the current branch forward to the remote it tracks (fast-forward): with local changes, no
+tracked remote or local commits the remote doesn't have, it stops and explains why. Before changing the folder it
+creates the `pre-update-<date>` tag (undo: `git reset --hard <tag>`). Then it runs `npm ci` and the build and updates
+only what is already installed: the mod in the accounts that have it, the Codex hooks (only in the accounts that already
+have them, keeping the configured port and wait) and the Antigravity ones (and `--uso`, if it's on). It never installs
+anything new nor starts the server. If something fails midway (e.g. `npm ci`), run `npm run update` again: it resumes the
+steps that are left. `--dry-run` shows what it would do,
+`--force` redoes everything even without a new version and `--test` also runs the tests. The manual way still works:
+`git pull`, `npm install` and `npm run build`.
 
 > If `git pull` stops with "Your local changes to the following files would be overwritten by merge:
 > package-lock.json", run `git checkout -- package-lock.json` and try again: up to 0.4.0, `npm install` changed that
