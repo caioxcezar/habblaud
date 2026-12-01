@@ -79,15 +79,63 @@ function rec(v: unknown): Rec | undefined {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
 }
 
+/** Caminho do Windows com letra de unidade (`C:\...` ou `C:/...`): o caso que hookCommand trata à parte no Windows. */
+const WIN_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+/** Dentro de aspas duplas ainda são trocados: `%NOME%` pelo cmd.exe, `$` e crase pelo PowerShell e pelo bash. */
+const WIN_EXPANDS_IN_QUOTES = /[%$`"]/;
+
 /**
  * `node "<hook>"` (ou `"<node>" "<hook>"` com um Node escolhido, ver chooseNode), sem opções: o comando entra no hash
  * da confiança do Codex.
+ *
+ * Windows, caminho com letra de unidade: o hook pode ser rodado pelo cmd.exe (o Codex: `%COMSPEC% /Q /D /C
+ * "<comando>"`), pelo PowerShell ou pelo bash; aspas simples POSIX quebram nos dois primeiros e `\` some no bash. Sem
+ * espaço: `node C:/caminho/hook.mjs` (sem aspas, com `/`), exatamente como desde a 1.2.0, para não mudar o hash de quem
+ * já aprovou. Com espaço: `node "C:/Nome Sobrenome/hook.mjs"`, que os três leem igual. `node` vem do PATH (nodeBin
+ * não entra): um executável entre aspas só roda no PowerShell com `&`, que o cmd e o bash não entendem. Caminho com
+ * espaço e `%`, `$` ou crase não tem forma segura (seriam trocados mesmo entre aspas): o install recusa antes
+ * (hookPathProblem) e este comando só serve para comparar com o que já está instalado.
  */
 export function hookCommand(scriptPath: string, nodeBin?: string, platform: NodeJS.Platform = process.platform): string {
-  // Windows: o hook pode ser rodado por cmd, PowerShell ou bash; aspas simples POSIX quebram nos dois primeiros e `\`
-  // some no bash. `node C:/caminho/sem/espaços/hook.mjs` (sem aspas, com `/`) funciona em todos. `node` vem do PATH.
-  if (platform === 'win32' && /^[A-Za-z]:[\\/]/.test(scriptPath) && !/\s/.test(scriptPath)) return `node ${scriptPath.replace(/\\/g, '/')}`;
+  if (platform === 'win32' && WIN_DRIVE_PATH.test(scriptPath)) {
+    const p = scriptPath.replace(/\\/g, '/');
+    return /\s/.test(p) ? `node "${p}"` : `node ${p}`;
+  }
   return `${nodeBin ? quotePath(nodeBin) : 'node'} ${quotePath(scriptPath)}`;
+}
+
+/** Por que o hook não pode ser instalado neste caminho (ver hookCommand), ou undefined se pode. */
+export function hookPathProblem(scriptPath: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform === 'win32' && WIN_DRIVE_PATH.test(scriptPath) && /\s/.test(scriptPath) && WIN_EXPANDS_IN_QUOTES.test(scriptPath)) {
+    return tr('o caminho {0} tem espaço e também %, $ ou crase, que o Windows trocaria mesmo entre aspas: o hook não rodaria. Mova a pasta do Habblaud para um caminho sem esses caracteres.', [scriptPath]);
+  }
+  return undefined;
+}
+
+/**
+ * Como perguntar a versão do `node` ao shell em que os hooks rodam: `$SHELL -lc` (um shell de login) e, no Windows,
+ * o cmd.exe (`%COMSPEC%`, com o PATH do processo; `/d` só pula o AutoRun do registro), que é como o Codex os chama lá.
+ */
+export function hookShellProbe(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): { file: string; args: string[] } {
+  if (platform === 'win32') return { file: env.ComSpec || env.COMSPEC || 'cmd.exe', args: ['/d', '/c', 'node --version'] };
+  return { file: env.SHELL || '/bin/sh', args: ['-lc', 'node --version'] };
+}
+
+/** Nodes com caminho absoluto para tentar quando o do shell é antigo. No Windows nenhum: lá o hook usa o `node` do PATH. */
+export function nodeCandidates(platform: NodeJS.Platform = process.platform, execPath: string = process.execPath): string[] {
+  return platform === 'win32' ? [] : ['/opt/homebrew/bin/node', '/usr/local/bin/node', execPath];
+}
+
+/** Versão do `node` do shell dos hooks (hookShellProbe, bin ausente) ou de um caminho. Falha = undefined. */
+export function probeNodeVersion(bin: string | undefined, timeout = 10_000): string | undefined {
+  try {
+    const opts = { encoding: 'utf8' as const, timeout, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'], windowsHide: true };
+    const shell = hookShellProbe();
+    const out = bin ? execFileSync(bin, ['--version'], opts) : execFileSync(shell.file, shell.args, opts);
+    return out.trim().split('\n').pop()?.trim();
+  } catch {
+    return undefined;
+  }
 }
 
 /** Major de uma versão como `node --version` imprime ("v24.17.0" → 24). */
@@ -98,7 +146,8 @@ export function nodeMajor(version: string | undefined): number | undefined {
 
 /**
  * O Node dos hooks. O Codex roda o hook por `$SHELL -lc`: um shell de LOGIN, que no zsh não lê o .zshrc (onde o nvm
- * costuma estar), então o `node` dele pode ser outro, e antigo. `probe(undefined)` = versão do `node` desse shell;
+ * costuma estar), então o `node` dele pode ser outro, e antigo (no Windows é o cmd.exe e o `node` do PATH: ver
+ * hookShellProbe e hookCommand; lá não há candidatos). `probe(undefined)` = versão do `node` desse shell;
  * `probe(caminho)` = versão daquele binário. Shell de login com Node 22+: `node` (comando curto, sobrevive a trocas de
  * versão). Senão, o primeiro candidato 22+ com caminho absoluto; nenhum: `node` mesmo, com aviso.
  */
@@ -352,6 +401,8 @@ export interface RunContext {
   nodeProbe?: (bin: string | undefined) => string | undefined;
   /** Candidatos a Node quando o do shell de login é antigo. */
   nodeCandidates?: readonly string[];
+  /** Plataforma em que os hooks vão rodar (padrão: a deste processo; os testes simulam o Windows). */
+  platform?: NodeJS.Platform;
 }
 
 class FatalError extends Error {}
@@ -444,8 +495,24 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
     );
     return 1;
   }
+  const platform = ctx.platform ?? process.platform;
+  if (opts.command === 'install') {
+    const problem = hookPathProblem(ctx.hookPath, platform);
+    if (problem) {
+      out(`✗ ${problem}`);
+      return 1;
+    }
+  }
   let nodeBin = opts.node;
-  if (!nodeBin && ctx.nodeProbe) {
+  if (platform === 'win32') {
+    // No Windows o comando usa sempre o `node` do PATH (ver hookCommand): o aviso é sobre o Node que o cmd.exe acha.
+    if (opts.node && opts.command === 'install') out(tr('i No Windows o hook usa o node do PATH (o que o cmd.exe acha); --node não muda o comando.'));
+    if (ctx.nodeProbe && opts.command === 'install') {
+      const found = ctx.nodeProbe(undefined);
+      if ((nodeMajor(found) ?? 0) < MIN_NODE_MAJOR)
+        out(tr('! O cmd.exe (onde o Codex roda os hooks no Windows) tem {0}: os hooks precisam de um Node {1}+ no PATH.', [found ? `Node ${found}` : tr('nenhum Node'), MIN_NODE_MAJOR]));
+    }
+  } else if (!nodeBin && ctx.nodeProbe) {
     const pick = chooseNode(ctx.nodeProbe, ctx.nodeCandidates ?? []);
     nodeBin = pick.bin;
     const login = pick.login ? `Node ${pick.login}` : tr('nenhum Node');
@@ -453,7 +520,7 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
     else if ((nodeMajor(pick.login) ?? 0) < MIN_NODE_MAJOR)
       out(tr('! O shell de login (onde o Codex roda os hooks) tem {0} e não achei um Node {1}+: os hooks podem falhar. Use --node <caminho de um Node {2}+>.', [login, MIN_NODE_MAJOR, MIN_NODE_MAJOR]));
   }
-  const command = hookCommand(ctx.hookPath, nodeBin);
+  const command = hookCommand(ctx.hookPath, nodeBin, platform);
   let failures = 0;
   let changed = 0;
   const approve = new Set<string>();
@@ -569,17 +636,6 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
   return failures ? 1 : 0;
 }
 
-/** Versão de um Node: o do shell de login do Codex (`$SHELL -lc`, bin ausente) ou de um caminho. Falha = undefined. */
-function probeNode(bin: string | undefined): string | undefined {
-  try {
-    const opts = { encoding: 'utf8' as const, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'] };
-    const out = bin ? execFileSync(bin, ['--version'], opts) : execFileSync(process.env.SHELL || '/bin/sh', ['-lc', 'node --version'], opts);
-    return out.trim().split('\n').pop();
-  } catch {
-    return undefined;
-  }
-}
-
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
   if (parsed === 'help') {
@@ -593,8 +649,8 @@ async function main(): Promise<void> {
     now: new Date(),
     hookPath: HOOK_SCRIPT,
     out: (l) => console.log(l),
-    nodeProbe: probeNode,
-    nodeCandidates: ['/opt/homebrew/bin/node', '/usr/local/bin/node', process.execPath],
+    nodeProbe: probeNodeVersion,
+    nodeCandidates: nodeCandidates(),
   });
 }
 

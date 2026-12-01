@@ -17,6 +17,10 @@
 // auxiliar do host (npm run codex:bridge) busca em POST /api/codex/bridge/poll e confirma em
 // POST /api/codex/bridge/ack. Mesmos estados, prazos e limites; canMessage = há entregador (o binário no modo Node ou
 // o auxiliar visto há até PRESENCE_MS). `delivered` = entrou na fila da sessão (entra quando ela ficar ociosa).
+// Exceção: thread começado pelo Novo agente (`codex exec`, spawn/codex.ts) que nenhum processo carrega agora (sem
+// lock). Ninguém consumiria a fila, então a mensagem vai por `codex exec resume <thread>` (opção `codex.exec`), um
+// turno por vez: enquanto o turno anterior rodado daqui não termina, o agente não recebe outra. `delivered` = o turno
+// começou; erro do fim do turno vira atividade no agente, como no Antigravity.
 //
 // Agentes do Antigravity também não têm plugin: as mensagens vão pelo entregador do agy (`agy --conversation <id> -p`,
 // messages/antigravity.ts), só no modo Node e só com a conversa fechada (AntigravitySource.closedConversation): com
@@ -30,6 +34,8 @@ import type { Activity, AgentInfo, InboxMessage, OutboxMessage } from '../../sha
 import { errMsg, log } from '../log';
 import type { AgyPromptOutcome, AgyPromptResult, AgyPromptRunner } from './antigravity';
 import type { CodexQueueResult, CodexQueueRunner } from './codex';
+import type { CodexExecJob } from '../spawn/codex';
+import type { HeadlessOutcome, HeadlessRun, HeadlessStart } from '../spawn/headless-run';
 import { tr } from '../../shared/i18n';
 
 /** Sessão que perguntou pela caixa de entrada há até este tempo: recebe mensagens (canMessage). */
@@ -60,6 +66,7 @@ export const ERR_CODEX_SLOW = tr('o Codex demorou demais com as mensagens anteri
 export const ERR_CODEX_NOT_CONFIRMED = tr('o auxiliar do Codex não confirmou a entrega');
 export const ERR_CODEX_HOME = tr('a pasta da conta do Codex deste agente é desconhecida');
 export const ERR_CODEX_REFUSED = tr('o codex queue não aceitou a mensagem');
+export const ERR_CODEX_BUSY = tr('o agente ainda está trabalhando no turno anterior começado pelo Habblaud');
 export const ERR_AGY_OPEN = tr('a conversa está aberta num agy (ou não dá para confirmar que está fechada): responda no Antigravity');
 export const ERR_AGY_BUSY = tr('o agente ainda está respondendo à mensagem anterior mandada pelo Habblaud');
 export const ERR_AGY_UNAVAILABLE = tr('não há como entregar ao Antigravity agora: rode o Habblaud fora do Docker com o agy instalado (ou HABBLAUD_AGY_BIN)');
@@ -83,6 +90,19 @@ export interface CodexDeliveryOptions {
   run?: CodexQueueRunner;
   /** Pasta CODEX_HOME (caminho do host: AccountInfo.configDir) de uma conta do Codex. */
   homeOf: (account: string) => string | undefined;
+  /** Threads sem tela do Habblaud (Novo agente): retomados por `codex exec resume` em vez do `codex queue`. */
+  exec?: CodexExecDelivery;
+}
+
+/** Entrega por `codex exec resume` aos threads sem tela do Habblaud (spawn/headless.ts). */
+export interface CodexExecDelivery {
+  /**
+   * Thread do agente que o Habblaud segura e ninguém carrega agora: o alvo do `codex exec resume`. 'busy' = um turno
+   * rodado daqui ainda não terminou; undefined = não é desses (vai pelo `codex queue`).
+   */
+  target: (agentId: string) => { thread: string; cwd: string; codexHome: string } | 'busy' | undefined;
+  /** Roda o turno (e o registra no host). */
+  run: (job: CodexExecJob) => HeadlessRun;
 }
 
 /** Entregador do Antigravity (`agy --conversation <id> -p`). */
@@ -261,14 +281,14 @@ export class MessageRegistry {
   reachable(): Set<string> {
     const out = new Set<string>();
     for (const id of this.seen.keys()) if (this.canMessage(id)) out.add(id);
-    if (this.codexAvailable()) for (const a of this.opts.office.list()) if (a.provider === 'codex' && a.kind === 'main' && present(a)) out.add(a.id);
+    if (this.codexAvailable()) for (const a of this.opts.office.list()) if (a.provider === 'codex' && this.canMessage(a.id)) out.add(a.id);
     if (this.opts.antigravity) for (const a of this.opts.office.list()) if (a.provider === 'antigravity' && this.canMessage(a.id)) out.add(a.id);
     return out;
   }
 
   canMessage(agentId: string): boolean {
     const a = this.opts.office.get(agentId);
-    if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main';
+    if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main' && this.opts.codex?.exec?.target(agentId) !== 'busy';
     if (a?.provider === 'antigravity') {
       const g = this.opts.antigravity;
       return !!g && present(a) && a.kind === 'main' && !this.agyRunning.has(agentId) && !!g.target(agentId);
@@ -298,6 +318,9 @@ export class MessageRegistry {
     if (real?.provider === 'antigravity' && real.kind === 'main' && present(real)) {
       if (!this.opts.antigravity) return { error: 'unavailable', reason: ERR_AGY_UNAVAILABLE };
       if (this.agyRunning.has(agentId)) return { error: 'unavailable', reason: ERR_AGY_BUSY };
+    }
+    if (real?.provider === 'codex' && real.kind === 'main' && present(real) && this.opts.codex?.exec?.target(agentId) === 'busy') {
+      return { error: 'unavailable', reason: ERR_CODEX_BUSY };
     }
     const reason = unavailableReason(agent, real ? this.canMessage(agentId) : demo!.canMessage === true);
     if (reason) return { error: 'unavailable', reason };
@@ -498,9 +521,27 @@ export class MessageRegistry {
       busy.add(e.msg.agentId);
       const target = this.codexTarget(e, now);
       if (!target) continue;
+      const exec = this.opts.codex?.exec;
+      const headless = exec?.target(e.msg.agentId);
+      // Turno anterior rodado daqui ainda em andamento: espera (o prazo da fila vale do mesmo jeito).
+      if (headless === 'busy') continue;
       this.setStatus(e, 'sent', now);
       e.sentAt = now;
       e.via = 'node';
+      if (exec && headless) {
+        const agentId = e.msg.agentId;
+        this.opts.office.markDirty();
+        const r = exec.run({ codexHome: headless.codexHome, cwd: headless.cwd, thread: headless.thread, text: e.text });
+        r.started.then(
+          (s) => this.codexExecStarted(e, s),
+          (err: unknown) => this.codexExecStarted(e, { ok: false, error: errMsg(err) }),
+        );
+        r.finished.then(
+          (o) => this.codexExecFinished(agentId, e.msg.id, o),
+          (err: unknown) => this.codexExecFinished(agentId, e.msg.id, { ok: false, error: errMsg(err), denied: [] }),
+        );
+        continue;
+      }
       run({ codexHome: target.codexHome, thread: target.thread, text: e.text }).then(
         (r) => this.codexDone(e, r),
         (err: unknown) => this.codexDone(e, { ok: false, error: errMsg(err) }),
@@ -555,6 +596,39 @@ export class MessageRegistry {
       run.finished.then(
         (o) => this.agyFinished(agentId, e.msg.id, o),
         (err: unknown) => this.agyFinished(agentId, e.msg.id, { ok: false, error: errMsg(err), denied: [] }),
+      );
+    }
+  }
+
+  /** O `codex exec resume` começou o turno (entregue) ou foi recusado logo de cara. */
+  private codexExecStarted(e: Entry, r: HeadlessStart): void {
+    if (this.messages.get(e.msg.id) !== e || e.msg.status !== 'sent') return;
+    const now = this.now();
+    if (r.ok) this.finish(e, 'delivered', now);
+    else this.fail(e, now, truncate(r.error, ERROR_MAX) || ERR_CODEX_REFUSED);
+  }
+
+  /** Fim do turno do `codex exec resume`: libera o agente e conta no agente o erro que a página não vê. */
+  private codexExecFinished(agentId: string, msgId: string, o: HeadlessOutcome): void {
+    this.opts.office.markDirty();
+    const delivered = this.messages.get(msgId)?.msg.status === 'delivered';
+    if (delivered) this.turnTrouble(agentId, msgId, o, tr('Precisou de permissão: continue no Codex'));
+    this.pumpCodex();
+  }
+
+  /** Ações negadas e erro do fim de um turno sem tela rodado daqui, como atividades no agente. */
+  private turnTrouble(agentId: string, msgId: string, o: { ok: boolean; error?: string; denied: string[] }, deniedText: string): void {
+    if (!this.opts.office.get(agentId)) return;
+    const now = this.now();
+    if (o.denied.length) {
+      this.opts.office.addActivity(agentId, { id: `${agentId}#msg:${msgId}:denied`, kind: 'error', icon: '⛔', text: deniedText, detail: o.denied.join(', '), at: now, error: true }, false);
+    }
+    if (!o.ok) {
+      const detail = o.error ? truncate(o.error, ERROR_MAX) : undefined;
+      this.opts.office.addActivity(
+        agentId,
+        { id: `${agentId}#msg:${msgId}:error`, kind: 'error', icon: '⚠️', text: tr('O turno pelo Habblaud falhou'), ...(detail ? { detail } : {}), at: now, error: true },
+        false,
       );
     }
   }

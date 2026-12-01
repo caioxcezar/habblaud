@@ -20,7 +20,7 @@ import { pidAlive } from '../sources/registry';
 import { readProcInfo, sameProcess, type ProcInfo, type RegisteredProc } from './procinfo';
 import { killWithConsoleReset } from './winkill';
 import { tr } from '../../shared/i18n';
-import { isExecutableFile } from '../claude-bin';
+import { isExecutableFile, resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 
 export { claudeBinFrom, findExecutable, isExecutableFile } from '../claude-bin';
 
@@ -165,6 +165,7 @@ interface ExternalProc {
 
 /** O que uma sessão nova precisa, já validado (pasta, conta e tamanho). */
 interface SpawnPlan {
+  launch: ClaudeLaunch;
   cwd: string;
   account: PtyAccount;
   cols: number;
@@ -389,13 +390,18 @@ export class PtyManager {
     if (!account) throw new PtyError(400, tr('conta desconhecida'));
     const running = [...this.ptys.values()].filter((t) => t.info.exitedAt === undefined).length;
     if (running + Math.max(0, reserved) >= MAX_PTYS) throw new PtyError(429, tr('limite de {0} terminais abertos', [MAX_PTYS]));
-    return { cwd, account, cols: clampInt(p.cols, 20, 400, 100), rows: clampInt(p.rows, 5, 200, 30) };
+    try {
+      const launch = resolveClaudeLaunch(this.opts.claudeBin, [], this.opts.env ?? process.env, cwd);
+      return { launch, cwd, account, cols: clampInt(p.cols, 20, 400, 100), rows: clampInt(p.rows, 5, 200, 30) };
+    } catch (err) {
+      throw new PtyError(503, errMsg(err));
+    }
   }
 
   private spawn(plan: SpawnPlan, p: { resume?: string; from?: string } = {}): PtyInfo {
     const spawn = this.opts.spawn;
     if (!spawn) throw new PtyError(503, tr('terminal desligado: {0}', [this.opts.disabledReason ?? tr('indisponível')]));
-    const { cwd, account, cols, rows } = plan;
+    const { launch, cwd, account, cols, rows } = plan;
     const env: NodeJS.ProcessEnv = { ...(this.opts.env ?? process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor' };
     for (const k of INHERITED_SESSION_VARS) delete env[k];
     if (account.isDefault) delete env.CLAUDE_CONFIG_DIR;
@@ -403,8 +409,8 @@ export class PtyManager {
 
     let proc: PtyProcess;
     try {
-      const args = p.resume ? ['--resume', p.resume] : [];
-      proc = spawn(this.opts.claudeBin, args, { cwd, cols, rows, env });
+      const args = p.resume ? [...launch.args, '--resume', p.resume] : launch.args;
+      proc = spawn(launch.file, args, { cwd, cols, rows, env });
     } catch (err) {
       throw new PtyError(500, tr('não consegui abrir o Claude Code: {0}', [errMsg(err)]));
     }

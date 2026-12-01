@@ -13,13 +13,12 @@
 // Reaproveita utilitários de scripts/codex-install.ts e scripts/statusline-install.ts (DRY).
 // Nota: não registra PreToolUse para nunca interferir nas regras de permissão do Antigravity; observa via
 // SessionStart, PreInvocation, PostToolUse (matcher "*"), PostInvocation e Stop + leitura ao vivo do transcript.jsonl.
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { discoverAntigravityDirs } from '../server/sources/antigravity/accounts';
-import { chooseNode, DEFAULT_PORT, hookCommand, MIN_NODE_MAJOR, nodeMajor } from './codex-install';
+import { chooseNode, DEFAULT_PORT, hookCommand, hookPathProblem, MIN_NODE_MAJOR, nodeCandidates, nodeMajor, probeNodeVersion } from './codex-install';
 import { readSettings, tildify, writeSettings, type Settings } from './statusline-install';
 import { tr } from '../shared/i18n';
 
@@ -215,17 +214,10 @@ export function readHookPort(home: string): number | undefined {
   }
 }
 
+/** Versão do `node` do shell dos hooks (no Windows, o cmd.exe: ver hookShellProbe) ou de um caminho. */
 function probeNode(bin: string | undefined): string | undefined {
-  try {
-    if (!bin) {
-      const sh = process.env.SHELL || '/bin/sh';
-      return execFileSync(sh, ['-lc', 'node --version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3_000 }).trim();
-    }
-    if (!existsSync(bin)) return undefined;
-    return execFileSync(bin, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3_000 }).trim();
-  } catch {
-    return undefined;
-  }
+  if (bin && !existsSync(bin)) return undefined;
+  return probeNodeVersion(bin, 3_000);
 }
 
 export interface CliOptions {
@@ -323,9 +315,14 @@ async function main(): Promise<void> {
 
   let plan: PlanResult;
   if (opts.cmd === 'install') {
+    const problem = hookPathProblem(HOOK_SCRIPT);
+    if (problem) {
+      console.error(`✗ ${problem}`);
+      process.exit(1);
+    }
     const chosen = opts.node
       ? { bin: opts.node, chosen: probeNode(opts.node) }
-      : chooseNode(probeNode, ['/opt/homebrew/bin/node', '/usr/local/bin/node', process.execPath]);
+      : chooseNode(probeNode, nodeCandidates());
     if (opts.node && (nodeMajor(chosen.chosen) ?? 0) < MIN_NODE_MAJOR) {
       console.warn(tr('Atenção: {0} parece anterior ao Node {1}.', [opts.node, MIN_NODE_MAJOR]));
     }
