@@ -3,7 +3,11 @@ name: habblaud-develop-issue
 description: Desenvolver uma issue do Habblaud em uma worktree e branch próprias, verificar a mudança e abrir o PR.
 ---
 
-Leia a issue e os comentários no repositório indicado. Use os passos de reprodução e as decisões dos mantenedores para definir como verificar o resultado. Se uma decisão em aberto puder mudar o comportamento esperado, esclareça esse ponto antes de implementar. Outros agentes podem estar usando o mesmo clone. Antes de editar, identifique o remoto e a branch de destino, atualize a referência com `git fetch <remoto>` e confira as branches e os caminhos ocupados com `git worktree list`. Crie uma worktree fora do checkout principal, com caminho livre e branch nova, por exemplo `git worktree add -b issue/42-status ../habblaud-42-status <remoto>/<base>`. Se o nome estiver ocupado, escolha outro. Ao retomar sua própria tarefa, use a worktree já criada para ela.
+Leia a issue e os comentários no repositório indicado. Use os passos de reprodução e as decisões dos mantenedores para definir como verificar o resultado. Se uma decisão em aberto puder mudar o comportamento esperado, esclareça esse ponto antes de implementar.
+
+Antes de começar, verifique se a issue já tem responsável (`assignees`) ou a label `working`. Se já estiver atribuída ou marcada com `working`, não inicie o trabalho e avise o usuário, salvo se o pedido for explicitamente para retomar essa tarefa. Se estiver livre, reivindique a issue atribuindo-a ao usuário atual e adicionando a label `working` (criando a label no repositório se ainda não existir), por exemplo com `gh issue edit <numero> --repo DONO/REPO --add-assignee @me --add-label working`.
+
+Outros agentes podem estar usando o mesmo clone. Antes de editar, identifique o remoto e a branch de destino, atualize a referência com `git fetch <remoto>` e confira as branches e os caminhos ocupados com `git worktree list`. Crie uma worktree fora do checkout principal, com caminho livre e branch nova, por exemplo `git worktree add -b issue/42-status ../habblaud-42-status <remoto>/<base>`. Se o nome estiver ocupado por outra tarefa, escolha outro; se já existir branch ou worktree para a mesma issue, pare e avise o usuário. Ao retomar sua própria tarefa, use a worktree já criada para ela.
 
 Execute todas as edições, instalações, verificações e commits dentro dessa worktree. Preserve as branches, arquivos e processos usados pelos demais agentes.
 
