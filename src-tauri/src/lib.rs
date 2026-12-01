@@ -69,6 +69,15 @@ pub fn run() {
                 }
                 Err(err) => {
                     eprintln!("[habblaud-desktop] {err}");
+                    if let Some(win) = handle.get_webview_window("main") {
+                        if let Ok(msg) = serde_json::to_string(&err) {
+                            let js = format!(
+                                "(() => {{ const el = document.querySelector('.sub'); if (el) {{ el.textContent = {msg}; el.style.color = '#f07178'; }}\n\
+                                 const dot = document.querySelector('.dot'); if (dot) {{ dot.style.animation = 'none'; dot.style.background = '#f07178'; }} }})();"
+                            );
+                            let _ = win.eval(&js);
+                        }
+                    }
                 }
             });
 
