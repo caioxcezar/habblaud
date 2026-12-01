@@ -61,7 +61,9 @@ export function parseCodexEvent(ev: Record<string, unknown>, state: HeadlessStat
       break;
     }
     case 'turn.completed':
+      // Um `error` antes (reconexão do stream) não conta: o turno terminou bem.
       state.done = true;
+      delete state.error;
       break;
   }
 }

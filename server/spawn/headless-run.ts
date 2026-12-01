@@ -177,7 +177,8 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
       outcome = { ok: false, error: tr('o {0} não começou a conversa em {1} s', [opts.label, Math.round(opts.startTimeoutMs / 1_000)]), denied: state.denied };
     } else if (timedOut === 'turn') {
       outcome = { ok: false, error: tr('o {0} não terminou o turno em {1} min', [opts.label, Math.round(opts.timeoutMs / 60_000)]), denied: state.denied };
-    } else if (code === 0 && !state.error) {
+    } else if (code === 0 && (state.done || !state.error)) {
+      // O fim do turno vale mais que um erro avisado no meio (ex.: "Reconnecting... 1/5" do Codex, que se recupera).
       outcome = { ok: true, denied: state.denied };
     } else {
       const error = state.error ?? (opts.stderrLine ?? firstLine)(stderr) ?? tr('o {0} falhou (código {1})', [opts.label, String(code ?? '?')]);
