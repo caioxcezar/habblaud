@@ -172,7 +172,8 @@ exemplo). Quem não quiser nem isso usa o modo discreto ou pausa.
   do prédio, e nunca vai para o navegador, para os logs ou para a URL. O mesmo arquivo guarda o tema escolhido para o
   prédio (que fica mesmo depois de sair da conta) e se o prédio está pausado ou fora do mundo.
 - A última remessa do prédio (o pacote exato, a hora, o tamanho e a resposta do servidor) fica em
-  `~/.habblaud/world-last-uplink.json`, também só para o seu usuário, e some ao sair da conta.
+  `~/.habblaud/world-last-uplink.json`, também só para o seu usuário. A gravação roda em segundo plano e sair da
+  conta apaga a cópia em disco e descarta qualquer gravação pendente.
 - Os ids aleatórios do mundo vivem só na memória do Habblaud: reiniciar o Habblaud gera ids novos.
 - O que o mundo manda ao dono (os likes de hoje, o "Enquanto você estava fora", as batidas na porta e a lista de quem
   você bloqueou) fica só na memória do Habblaud; no snapshot (que também vai ao celular) entram só os likes de hoje,

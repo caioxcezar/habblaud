@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { ensurePrivateDirectory } from '../private-files';
 
 export const TRANSCRIBE_TIMEOUT_MS = 120_000;
 /** Idiomas do ditado: o primeiro é o de reserva quando o detectado não está na lista. */
@@ -87,6 +88,7 @@ export function createWhisperTranscriber(setup: WhisperSetup, timeoutMs = TRANSC
   return async (audio) => {
     const dir = mkdtempSync(join(tmpdir(), 'habblaud-dictation-'));
     try {
+      ensurePrivateDirectory(dir);
       const input = join(dir, 'audio.in');
       const wav = join(dir, 'audio.wav');
       writeFileSync(input, audio, { mode: 0o600 });

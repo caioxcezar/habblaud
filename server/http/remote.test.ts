@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AccountsService } from '../accounts/service';
@@ -8,6 +8,7 @@ import { setQuiet } from '../log';
 import { NameStore } from '../model/names';
 import { Office } from '../model/office';
 import { tempDir } from '../test/fixtures';
+import { allowGroupRead, expectPrivate } from '../test/private-files';
 import { createApiHandler, sendJson } from './app';
 import { createRequestGuard, isLoopbackHost } from './guard';
 import {
@@ -99,20 +100,22 @@ describe('RemoteSessions', () => {
     sessions.revoke('lixo');
     expect(sessions.verify(phone)).toBe(false);
     expect(sessions.verify(other)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivate(file);
     const restarted = new RemoteSessions(SECRET, CFG, () => now, file);
     expect(restarted.verify(phone)).toBe(false);
     expect(restarted.verify(other)).toBe(true);
     tmp.cleanup();
   });
 
-  it('loadSecret cria o segredo com permissão 600 e o reaproveita', () => {
+  it('loadSecret cria o segredo em arquivo privado e o reaproveita', () => {
     const tmp = tempDir();
     const file = join(tmp.dir, 'data', 'remote-secret');
     const a = loadSecret(file);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivate(file);
     expect(readFileSync(file, 'utf8')).toBe(a.toString('hex'));
+    allowGroupRead(file);
     expect(loadSecret(file).equals(a)).toBe(true);
+    expectPrivate(file);
     tmp.cleanup();
   });
 });

@@ -12,6 +12,7 @@ import { remotePortsFrom, renderOverride } from '../../scripts/docker-up';
 import { startRemoteListener, type RemoteListener } from '../http/remote';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
+import { expectPrivate } from '../test/private-files';
 import { addToList, readEnvValue, updateEnv } from './envfile';
 import { hashPassword, parsePasswordHash, verifyPassword } from './password';
 import { caCovers, caFingerprint, certTargets, ensureServerCert, isPrivateIpv4, isValidDomain, isValidName, lanAddresses, remoteTargets, serverCertStatus, tlsPaths } from './tls';
@@ -122,14 +123,17 @@ afterEach(() => {
 describe.skipIf(!HAS_OPENSSL)('certificados (openssl)', () => {
   const targets = remoteTargets({ name: 'myclaude', domain: 'myclaude.home' }, { dns: ['localhost'], ips: ['127.0.0.1', '192.168.1.10'] });
 
-  it('cria a CA (chave 600) e um certificado de servidor assinado por ela com todos os nomes', () => {
+  it('cria a CA (chave privada) e um certificado de servidor assinado por ela com todos os nomes', () => {
     const tmp = tempDir();
     closers.push(tmp.cleanup);
     const paths = tlsPaths(join(tmp.dir, 'remote-tls'));
     const r = ensureServerCert(paths, targets);
     expect(r).toMatchObject({ createdCa: true, issued: true });
-    expect(statSync(paths.caKey).mode & 0o777).toBe(0o600);
-    expect(statSync(paths.base).mode & 0o777).toBe(0o700);
+    expectPrivate(paths.caKey);
+    expectPrivate(paths.base, 0o700);
+    expectPrivate(paths.caDir, 0o700);
+    if (process.platform === 'win32') expectPrivate(paths.serverKey);
+    else expect(statSync(paths.serverKey).mode & 0o777).toBe(0o644);
     const cert = new X509Certificate(readFileSync(paths.serverCert));
     const ca = new X509Certificate(readFileSync(paths.caCert));
     expect(cert.verify(ca.publicKey)).toBe(true);
@@ -142,7 +146,8 @@ describe.skipIf(!HAS_OPENSSL)('certificados (openssl)', () => {
     expect(readFileSync(paths.publicCa, 'utf8')).toBe(readFileSync(paths.caCert, 'utf8'));
   });
 
-  it('a CA só assina localhost, .local, o endereço próprio e IPs privados (um certificado para outro site falha)', () => {
+  // Geração e rotação chamam OpenSSL e, no Windows, o PowerShell para gravar as ACLs.
+  it('a CA só assina localhost, .local, o endereço próprio e IPs privados (um certificado para outro site falha)', { timeout: 15_000 }, () => {
     const tmp = tempDir();
     closers.push(tmp.cleanup);
     const paths = tlsPaths(join(tmp.dir, 'remote-tls'));
@@ -177,7 +182,7 @@ describe.skipIf(!HAS_OPENSSL)('certificados (openssl)', () => {
     expect(lanAddresses(ifaces as unknown as ReturnType<typeof import('node:os').networkInterfaces>)).toEqual(['192.168.1.5']);
   });
 
-  it('não refaz à toa; refaz quando o IP muda, mantendo a mesma CA', () => {
+  it('não refaz à toa; refaz quando o IP muda, mantendo a mesma CA', { timeout: 15_000 }, () => {
     const tmp = tempDir();
     closers.push(tmp.cleanup);
     const paths = tlsPaths(join(tmp.dir, 'remote-tls'));

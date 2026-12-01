@@ -3,7 +3,7 @@
 // personagem → sair), conferindo que o token do dispositivo nunca aparece fora do world.json.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountsService } from '../accounts/service';
@@ -16,6 +16,7 @@ import { NameStore } from '../model/names';
 import { Office } from '../model/office';
 import { FAKE_CODE, startFakeWorld, type FakeWorld } from '../test/fake-world';
 import { tempDir } from '../test/fixtures';
+import { expectPrivate } from '../test/private-files';
 import { WorldClient } from './client';
 import { createWorldRoutes } from './http';
 import { WorldService } from './service';
@@ -375,7 +376,7 @@ describe('de ponta a ponta com o servidor do mundo de mentira', () => {
     const ver = await call(s.base, 'POST', '/api/world/verify', { email: EMAIL, code: `${FAKE_CODE.slice(0, 3)} ${FAKE_CODE.slice(3)}` });
     expect(ver.status).toBe(200);
     expect(ver.body).toMatchObject({ available: true, configured: true, state: 'waiting', account: { emailMasked: 'a***@exemplo.com', access: 'waiting' } });
-    expect(statSync(s.file).mode & 0o777).toBe(0o600);
+    expectPrivate(s.file);
     const first = JSON.parse(readFileSync(s.file, 'utf8'));
     expect(first).toMatchObject({ deviceId: 'dev_1', email: EMAIL, access: 'waiting' });
     expect(snap()).toEqual({ enabled: true, configured: true, state: 'waiting' });
@@ -584,7 +585,8 @@ describe('o prédio no mundo (uplink) pelas rotas', () => {
     const last = (await call(s.base, 'GET', '/api/world/last-uplink')).body;
     expect(last).toEqual({ at: st.building.lastUplinkAt, bytes: w.ws.uplinks[0].bytes, uplink: w.ws.uplinks[0].uplink, ack: { ok: true, at: expect.any(Number), bytes: w.ws.uplinks[0].bytes } });
     expect(JSON.stringify(last)).not.toMatch(/projeto-secreto|Users|\.claude|sess-x/);
-    expect(statSync(s.lastFile).mode & 0o777).toBe(0o600);
+    await waitFor(() => existsSync(s.lastFile), 'última remessa no disco');
+    expectPrivate(s.lastFile);
 
     // Tema: grava e manda o pacote com o tema novo; fora da lista, 422.
     expect((await call(s.base, 'PUT', '/api/world/theme', { theme: 'christmas' })).body).toEqual({ theme: 'christmas' });

@@ -30,6 +30,10 @@ do meio (0.**3**.0).
   (Docker ou Antigravity App), continua o fallback por inatividade, agora configurável em segundos via
   `HABBLAUD_ANTIGRAVITY_TIMEOUT` (padrão `1800`, mínimo `60`). (#30)
 
+- **Arquivos sensíveis no Windows.** Sessões do World e do acesso remoto, chaves TLS, anexos e temporários do ditado
+  usam permissões NTFS privadas. Sessões existentes têm as permissões corrigidas ao serem lidas. A última remessa do
+  World é gravada em segundo plano. Falhas ao aplicar a ACL aparecem no log.
+
 ## [1.2.0] - 2026-12-01
 
 ### Adicionado

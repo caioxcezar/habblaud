@@ -598,12 +598,12 @@ function shutdown(signal: string): void {
   ptys?.stopAll();
   updates.stop();
   worldViewer?.stop();
-  worldUplink?.stop();
+  const lastUplinkWrite = worldUplink?.stop();
   world?.stop();
   names.flush();
   void closeVite?.();
   remoteListener?.close();
-  server.close(() => process.exit(0));
+  server.close(() => void Promise.resolve(lastUplinkWrite).then(() => process.exit(0)));
   setTimeout(() => process.exit(0), 1_500).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

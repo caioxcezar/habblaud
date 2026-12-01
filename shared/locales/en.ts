@@ -3411,4 +3411,6 @@ export const EN: Readonly<Record<string, string>> = {
   "\nA atualização ficou incompleta: rode npm run update de novo para retomar (o código novo já está na pasta).": "\nThe update is incomplete: run npm run update again to resume (the new code is already in the folder).",
   "[dry-run] retomaria a atualização interrompida (tag {0})": "[dry-run] would resume the interrupted update (tag {0})",
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Resuming the interrupted update (return point: tag {0}).",
+  "Não foi possível proteger as permissões do arquivo ou da pasta.": "Couldn't secure the file or directory permissions.",
+  "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "Could not apply a private ACL to {0}. On Windows, use an NTFS volume and check that local policy allows PowerShell.",
 };

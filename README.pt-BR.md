@@ -804,7 +804,7 @@ lista de espera.
 
 **Como configurar.** As variáveis abaixo (no `.env` ou no ambiente) são opcionais: sem elas, o Habblaud aponta para o
 servidor oficial. A seção aparece na janela **Habblaud World** (o botão de cidade na barra do topo) e só funciona pelo próprio computador (nunca pela porta do celular); a
-conta fica só aqui, em `~/.habblaud/world.json` (permissão 600; no Docker, no volume `/data`).
+conta fica só aqui, em `~/.habblaud/world.json` (modo `0600` no POSIX, ACL NTFS privada no Windows; no Docker, no volume `/data`).
 
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
@@ -1122,6 +1122,19 @@ trabalho, anote as mudanças em "Não lançado". Para lançar:
    Habblaud vê o selo **Nova versão**.
 
 ## Solução de problemas
+
+<details>
+<summary><b>O Windows avisa que não foi possível aplicar a ACL privada</b></summary>
+
+Use NTFS para as pastas de dados, anexos e temporários do Habblaud. A política local precisa permitir que o Windows
+PowerShell 5.1 execute os comandos de ACL do .NET. Volumes FAT/exFAT não aplicam essas ACLs, e políticas como
+AppLocker ou Constrained Language Mode podem bloquear os comandos. O Habblaud registra no log o caminho afetado.
+
+Se o Habblaud não conseguir proteger um arquivo, as novas credenciais do World e o segredo de assinatura do
+acesso remoto ficam em memória durante a execução. Uma sessão existente do World só é carregada se o Habblaud
+conseguir proteger o arquivo. Anexos, ditado e configuração de TLS podem falhar até as pastas aceitarem ACLs privadas.
+
+</details>
 
 <details>
 <summary><b>O escritório está vazio</b></summary>

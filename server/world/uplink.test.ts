@@ -2,9 +2,9 @@
 // WebSocket feito à mão): quando conecta, o `hello`, o pacote inteiro a cada `welcome`, a espera entre remessas, o
 // `ping`, a reconexão, cada `goodbye`, a pausa que fecha antes de responder e a última remessa em disco (600).
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hash32 } from '../../shared/hash';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentInfo } from '../../shared/types';
@@ -13,8 +13,10 @@ import schemaJson from '../../shared/world/schema.json';
 import { compileValidator } from '../../shared/world/schema-validator';
 import { worldSocketUrl } from '../config';
 import { setQuiet } from '../log';
+import * as privateFiles from '../private-files';
 import { startFakeWorld, type FakeWorld } from '../test/fake-world';
 import { tempDir } from '../test/fixtures';
+import { expectPrivate } from '../test/private-files';
 import { WorldSettingsStore } from './settings';
 import { backoffDelay, BuildingUplink, type UplinkTimers, type UplinkTiming } from './uplink';
 
@@ -112,7 +114,6 @@ interface Harness {
   store: WorldSettingsStore;
   uplink: BuildingUplink;
   token: string;
-  file: string;
   lastFile: string;
   agents: AgentInfo[];
   change(): void;
@@ -128,6 +129,7 @@ async function start(
   opts: {
     session?: 'approved' | 'waiting' | 'no-player' | 'none';
     start?: boolean;
+    persist?: boolean;
     tokensVisible?: boolean;
     compactions?: boolean;
     booting?: { v: boolean };
@@ -145,7 +147,7 @@ async function start(
   world.devices.set(token, { email: EMAIL, deviceId: 'dev_1' });
   const file = join(tmp.dir, 'world.json');
   const lastFile = join(tmp.dir, 'world-last-uplink.json');
-  const store = new WorldSettingsStore(file);
+  const store = new WorldSettingsStore(opts.persist ? file : null);
   const mode = opts.session ?? 'approved';
   const player = { ...PLAYER, visibility: { ...PLAYER.visibility, tokensVisible: opts.tokensVisible ?? true, compactions: opts.compactions ?? false } };
   if (mode !== 'none') {
@@ -156,7 +158,6 @@ async function start(
     world,
     store,
     token,
-    file,
     lastFile,
     agents: [
       agent('.claude:101', '/Users/ana/projeto-secreto'),
@@ -185,7 +186,7 @@ async function start(
       },
       tokens: () => ({ day: 12_345, week: 678_901 }),
       ...(opts.booting ? { booting: () => opts.booting!.v } : {}),
-      lastFile,
+      lastFile: opts.persist ? lastFile : null,
       onGoodbye: (r) => h.goodbyes.push(r),
       onChange: () => {
         h.changes.n++;
@@ -236,14 +237,14 @@ describe('BuildingUplink: conexão e remessas', () => {
     expect(h.changes.n).toBeGreaterThan(0);
   });
 
-  it('última remessa em disco: modo 600, sem token, relida só na mesma sessão', async () => {
-    const h = await start();
+  it('última remessa em arquivo privado, sem token, relida só na mesma sessão', async () => {
+    const h = await start({ persist: true });
     await waitFor(() => !!h.uplink.lastUplink()?.ack, 'ack');
-    expect(statSync(h.lastFile).mode & 0o777).toBe(0o600);
+    await h.uplink.stop();
+    expectPrivate(h.lastFile);
     const text = readFileSync(h.lastFile, 'utf8');
     expect(text).not.toContain(h.token);
     expect(JSON.parse(text).uplink).toEqual(h.uplink.lastUplink()!.uplink);
-    h.uplink.stop();
     // Outro processo, mesma sessão: mostra a última remessa antes de conectar.
     h.canAct.v = false;
     const again = h.make();
@@ -254,6 +255,34 @@ describe('BuildingUplink: conexão e remessas', () => {
     again.sync();
     expect(again.lastUplink()).toBeUndefined();
     expect(existsSync(h.lastFile)).toBe(false);
+  });
+
+  it('processa o ack durante uma gravação lenta e descarta a remessa pendente ao sair', async () => {
+    let markWriting!: () => void;
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => { markWriting = resolve; });
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const write = privateFiles.writePrivateFileInBackground;
+    const spy = vi.spyOn(privateFiles, 'writePrivateFileInBackground').mockImplementationOnce(async (...args) => {
+      markWriting();
+      await blocked;
+      return write(...args);
+    });
+    try {
+      const h = await start({ persist: true });
+      await writing;
+      await waitFor(() => h.uplink.status().lastAck?.ok === true, 'ack durante a gravação');
+      expect(existsSync(h.lastFile)).toBe(false);
+      h.store.clear();
+      h.uplink.sync();
+      release();
+      await h.uplink.stop();
+      expect(existsSync(h.lastFile)).toBe(false);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
   });
 
   it('só conecta com a conta aprovada, o personagem, a trava do terminal e sem pausa', async () => {

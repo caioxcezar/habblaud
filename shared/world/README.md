@@ -15,11 +15,12 @@ está em [`docs/world/privacidade.md`](../../docs/world/privacidade.md).
 ```
 navegador ──/api/world/*──▶ servidor local do Habblaud ──HTTPS /v1/*──▶ servidor do Habblaud World
   (só a porta local,           (server/world/: guarda o token     (repositório privado; valida tudo
-   com Host local)              em world.json, modo 600)            de novo e decide)
+   com Host local)              em world.json, privado)             de novo e decide)
 ```
 
 - O navegador **nunca** fala direto com o servidor do mundo e **nunca** vê o token do dispositivo: quem guarda e usa o
   token é o servidor local (`<dataDir>/world.json`, só no cabeçalho `Authorization: Bearer`, nunca na URL nem em log).
+  No POSIX, o arquivo tem modo `0600`. No Windows, a ACL NTFS concede acesso ao usuário que executa o servidor.
 - As rotas locais só existem na porta local com `Host` local, nunca na porta do celular (nem com login), e o que age
   pela conta só funciona com a trava do terminal (bind local), como o terminal e as mensagens.
 - O prédio sobe por WebSocket (`/v1/socket`, `server/world/uplink.ts`), com a primeira mensagem `hello` levando o

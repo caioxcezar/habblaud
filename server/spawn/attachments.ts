@@ -4,7 +4,8 @@
 // (scripts/codex-bridge.ts) no Docker. Os arquivos chegam como JSON base64 (o guard exige JSON em todo POST: CSRF).
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { ensurePrivateDirectory } from '../private-files';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { tr } from '../../shared/i18n';
@@ -115,12 +116,11 @@ function stamp(at: Date): string {
   return `${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}-${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`;
 }
 
-/** Grava os anexos numa pasta nova (700; arquivos 600), com nomes únicos. Devolve os caminhos, na ordem. */
+/** Grava os anexos numa pasta privada, com nomes únicos. Devolve os caminhos, na ordem. */
 export function writeAttachments(root: string, spawnId: string, files: readonly Attachment[], at = new Date()): string[] {
   if (!files.length) return [];
   const dir = join(root, `${stamp(at)}-${spawnId.replace(/[^\w-]/g, '').slice(0, 8) || 'pedido'}`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(dir, 0o700);
+  ensurePrivateDirectory(dir);
   const used = new Set<string>();
   return files.map((f) => {
     let name = safeFileName(f.name);

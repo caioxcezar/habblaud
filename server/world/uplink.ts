@@ -28,7 +28,7 @@
 //   a remessa seguinte leva. Durante o boot do escritório (sessões sendo relidas) nada é observado nem enviado.
 // - Caiu: reconecta com espera crescente e sorteio (2 s → 60 s). `goodbye` do servidor: `deploy` reconecta; os outros
 //   param (veja WorldBuildingStatus.stopped) e avisam a conta (`onGoodbye`).
-// - Guarda a última remessa ({at, bytes, uplink, ack}) em memória e em <dataDir>/world-last-uplink.json (modo 600)
+// - Guarda a última remessa ({at, bytes, uplink, ack}) em memória e em <dataDir>/world-last-uplink.json privado
 //   para "Ver o que foi enviado": é o mesmo objeto que foi para o fio.
 // - `uplink.ack {error: 'left'}`: a conta saiu do mundo (aqui ou em outro computador); a conta grava a saída e a pausa
 //   (`onLeft`): nenhum pacote sai até o "Voltar ao mundo" (a conexão só continua com a cena Mundo aberta).
@@ -42,8 +42,8 @@
 //   querer) a cidade (`cityChanged`), para a conexão de quem está pausado abrir ou fechar. A lógica da cena fica lá.
 // - O social leve do dono (Fase 5, social.ts): `likes.today`, `away.summary` e `knock` vão para lá com a cena aberta ou
 //   não (e para a cena também); `summary.seen` e `unblock` saem por `sendCity`.
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { protectPrivateFile, writePrivateFileInBackground } from '../private-files';
 import { dayKeyOf, systemTimeZone } from '../../shared/daystats';
 import { tr } from '../../shared/i18n';
 import { isDemoId } from '../../shared/timeline';
@@ -235,6 +235,8 @@ export class BuildingUplink {
   private forceNext = false;
   private names = new Map<string, string>();
   private last?: LastRecord;
+  private pendingLast?: { data: string };
+  private writingLast?: Promise<void>;
   /** Andares e agentes do prédio que vieram no `welcome` (antes da primeira remessa). */
   private fromWelcome?: { floors: number; agents: number };
   /** Visitantes dentro do prédio agora (↓ `visitors`, nesta conexão); esquecido quando ela cai. */
@@ -271,8 +273,8 @@ export class BuildingUplink {
     this.sync();
   }
 
-  /** Fecha tudo (fim do processo). */
-  stop(): void {
+  /** Fecha a conexão e devolve a gravação pendente (fim do processo). */
+  stop(): Promise<void> | undefined {
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
@@ -282,6 +284,7 @@ export class BuildingUplink {
     this.observeTimer = undefined;
     this.clearReconnect();
     void this.closeSocket();
+    return this.writingLast;
   }
 
   /** Confere se deve estar conectado (a conta ou a pausa mudaram) e conecta ou desconecta. */
@@ -797,6 +800,7 @@ export class BuildingUplink {
     this.deviceId = s?.deviceId;
     if (!file) return;
     try {
+      protectPrivateFile(file);
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<LastRecord>;
       const ok =
         raw && typeof raw === 'object' && typeof raw.deviceId === 'string' && typeof raw.at === 'number' && typeof raw.bytes === 'number' &&
@@ -811,23 +815,29 @@ export class BuildingUplink {
   private saveLast(): void {
     const file = this.o.lastFile;
     if (!file || !this.last) return;
-    const tmp = `${file}.${process.pid}.tmp`;
+    this.pendingLast = { data: JSON.stringify(this.last) };
+    this.writingLast ??= this.flushLast(file);
+  }
+
+  private async flushLast(file: string): Promise<void> {
     try {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(tmp, JSON.stringify(this.last), { mode: 0o600 });
-      chmodSync(tmp, 0o600);
-      renameSync(tmp, file);
-    } catch (err) {
-      try {
-        rmSync(tmp, { force: true });
-      } catch {
-        // nada sobrou
+      while (this.pendingLast) {
+        const pending = this.pendingLast;
+        try {
+          await writePrivateFileInBackground(file, pending.data, () => this.pendingLast === pending);
+          log.clearOnce('world-last-uplink');
+        } catch (err) {
+          log.warnOnce('world-last-uplink', tr('Não foi possível gravar {0} ({1}).', [file, (err as NodeJS.ErrnoException).code ?? '?']));
+        }
+        if (this.pendingLast === pending) this.pendingLast = undefined;
       }
-      log.warnOnce('world-last-uplink', tr('Não foi possível gravar {0} ({1}).', [file, (err as NodeJS.ErrnoException).code ?? '?']));
+    } finally {
+      this.writingLast = undefined;
     }
   }
 
   private removeLast(): void {
+    this.pendingLast = undefined;
     if (!this.o.lastFile) return;
     try {
       rmSync(this.o.lastFile, { force: true });
