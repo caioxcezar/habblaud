@@ -1705,6 +1705,7 @@ export const ES: Readonly<Record<string, string>> = {
   "HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})": "HABBLAUD_CLAUDE_BIN no encontrado en el PATH ({0})",
   "executável \"claude\" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)": "ejecutable \"claude\" no encontrado en el PATH (define HABBLAUD_CLAUDE_BIN)",
   "o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)": "el ejecutable de Claude Code no funciona: {0} (revisa HABBLAUD_CLAUDE_BIN)",
+  "O lançador do Claude Code não é reconhecido ou está incompleto: {0}. Informe o executável real.": "El lanzador de Claude Code no se reconoce o está incompleto: {0}. Indica el ejecutable real.",
   "Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.": "Terminal interactiva sin la pantalla completa ({0}): al reconectar, modos como el pegado entre corchetes pueden perderse.",
   "Falha no relógio do escritório: {0}": "Error en el reloj de la oficina: {0}",
   "Erro ao responder {0} {1}: {2}": "Error al responder {0} {1}: {2}",

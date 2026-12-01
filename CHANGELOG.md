@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Claude Code no Windows.** O Novo agente, o terminal interativo e o gerenciamento de plugins (incluindo
+  a atualização pelo npm) reconhecem os lançadores do npm e do Bun e executam o Claude Code diretamente,
+  preservando pedidos de várias linhas. Anexos com nomes reservados ou pontos finais também podem ser gravados.
+  Adaptado do [PR original #163](https://github.com/marmottajr/habblaud/pull/163), de Diego Timóteo. (#25)
+
 ## [1.5.0] - 2026-12-01
 
 ### Adicionado
