@@ -1,6 +1,7 @@
 //! Ciclo de vida do servidor local do Habblaud (`node dist/server/index.js`) e consultas HTTP
 //! mínimas em `127.0.0.1` (`/api/health` e `/api/mod/summary`) sem dependências extras de HTTP.
 
+use crate::i18n::{tr, Tr};
 use serde::Deserialize;
 use std::env;
 use std::io::{Read, Write};
@@ -85,10 +86,7 @@ impl ServerPaths {
             }
         }
 
-        Err(
-            "Não encontrei dist/server/index.js. Rode `npm run build` antes de abrir o aplicativo."
-                .to_string(),
-        )
+        Err(tr().get("errorDistMissing"))
     }
 
     pub fn app_url(&self) -> String {
@@ -147,10 +145,7 @@ impl ManagedServer {
     }
 
     fn spawn_and_wait(&self) -> Result<(), String> {
-        let node_bin = find_node_bin().ok_or_else(|| {
-            "Executável `node` não encontrado (instale Node.js 22+ ou defina HABBLAUD_NODE_BIN)."
-                .to_string()
-        })?;
+        let node_bin = find_node_bin().ok_or_else(|| tr().get("errorNodeMissing"))?;
 
         let mut cmd = Command::new(&node_bin);
         cmd.arg(&self.paths.entry_script)
@@ -160,18 +155,18 @@ impl ManagedServer {
             .stdin(Stdio::null())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
-
-        // No modo desktop nativo, o terminal interativo funciona direto no host.
-        if env::var_os("HABBLAUD_PTY").is_none() {
-            cmd.env("HABBLAUD_PTY", "1");
-        }
+        // HABBLAUD_PTY (terminal interativo e Novo agente) segue o ambiente, como no `npm start`: desligado por
+        // padrão. O app não o liga por conta própria (ver o aviso em "Privacidade e segurança" no README).
 
         let child = cmd
             .spawn()
-            .map_err(|e| format!("Falha ao iniciar o servidor ({}): {e}", node_bin.display()))?;
+            .map_err(|e| tr().fmt("errorSpawn", &[&node_bin.display(), &e]))?;
 
         {
-            let mut guard = self.state.lock().map_err(|_| "Mutex do servidor corrompido")?;
+            let mut guard = self
+                .state
+                .lock()
+                .map_err(|_| "Mutex do servidor corrompido")?;
             guard.child = Some(child);
             guard.owned = true;
         }
@@ -187,9 +182,7 @@ impl ManagedServer {
                     if let Ok(Some(status)) = child.try_wait() {
                         guard.child = None;
                         guard.owned = false;
-                        return Err(format!(
-                            "O servidor do Habblaud encerrou durante a inicialização (código {status})."
-                        ));
+                        return Err(tr().fmt("errorExited", &[&status]));
                     }
                 }
             }
@@ -197,10 +190,12 @@ impl ManagedServer {
         }
 
         self.stop();
-        Err(format!(
-            "O servidor do Habblaud não respondeu em http://127.0.0.1:{} após {} s.",
-            self.paths.port,
-            HEALTH_TIMEOUT.as_secs()
+        Err(tr().fmt(
+            "errorTimeout",
+            &[
+                &format!("http://127.0.0.1:{}", self.paths.port),
+                &HEALTH_TIMEOUT.as_secs(),
+            ],
         ))
     }
 
@@ -260,7 +255,11 @@ pub fn find_node_bin() -> Option<PathBuf> {
         }
     }
 
-    for fixed in ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"] {
+    for fixed in [
+        "/usr/local/bin/node",
+        "/opt/homebrew/bin/node",
+        "/usr/bin/node",
+    ] {
         let p = PathBuf::from(fixed);
         if p.is_file() {
             return Some(p);
@@ -294,8 +293,8 @@ pub fn http_get_local(port: u16, path: &str) -> Result<String, String> {
     let addr: SocketAddr = format!("127.0.0.1:{port}")
         .parse()
         .map_err(|e| format!("Endereço inválido: {e}"))?;
-    let mut stream =
-        TcpStream::connect_timeout(&addr, HTTP_TIMEOUT).map_err(|e| format!("Conexão recusada: {e}"))?;
+    let mut stream = TcpStream::connect_timeout(&addr, HTTP_TIMEOUT)
+        .map_err(|e| format!("Conexão recusada: {e}"))?;
     let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
     let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
 
@@ -382,40 +381,38 @@ pub fn fetch_summary(port: u16) -> Option<ModSummary> {
 }
 
 /// Linha curta de status para o menu da bandeja.
-pub fn format_tray_status(summary: &ModSummary) -> String {
+pub fn format_tray_status(summary: &ModSummary, t: &Tr) -> String {
     let waiting = summary.waiting.len();
-    if waiting > 0 {
-        return if waiting == 1 {
-            format!(
-                "✋ {} ({}) precisa de você",
-                summary.waiting[0].name, summary.waiting[0].room
-            )
+    if waiting == 1 {
+        let a = &summary.waiting[0];
+        return t.fmt("statusWaitingOne", &[&a.name, &a.room]);
+    }
+    if waiting > 1 {
+        return t.fmt("statusWaitingMany", &[&waiting]);
+    }
+    let agents = summary.agents;
+    if agents == 0 {
+        t.get("statusEmpty")
+    } else if summary.working > 0 {
+        let id = if agents == 1 {
+            "statusWorkingOne"
         } else {
-            format!("✋ {waiting} agentes precisam de você")
+            "statusWorkingMany"
         };
-    }
-    if summary.agents == 0 {
-        return "Escritório vazio".to_string();
-    }
-    if summary.working > 0 {
-        format!(
-            "{} trabalhando · {} {}",
-            summary.working,
-            summary.agents,
-            if summary.agents == 1 { "agente" } else { "agentes" }
-        )
+        t.fmt(id, &[&summary.working, &agents])
     } else {
-        format!(
-            "{} {} à toa",
-            summary.agents,
-            if summary.agents == 1 { "agente" } else { "agentes" }
-        )
+        let id = if agents == 1 {
+            "statusIdleOne"
+        } else {
+            "statusIdleMany"
+        };
+        t.fmt(id, &[&agents])
     }
 }
 
 /// Dica (tooltip) do ícone na bandeja.
-pub fn format_tray_tooltip(summary: &ModSummary) -> String {
-    format!("Habblaud — {}", format_tray_status(summary))
+pub fn format_tray_tooltip(summary: &ModSummary, t: &Tr) -> String {
+    format!("Habblaud — {}", format_tray_status(summary, t))
 }
 
 #[cfg(test)]
@@ -436,13 +433,14 @@ mod tests {
 
     #[test]
     fn formats_summary_status_lines() {
+        let pt = Tr::for_locale("pt-BR");
         let empty = ModSummary {
             version: "1.0.3".into(),
             agents: 0,
             working: 0,
             waiting: vec![],
         };
-        assert_eq!(format_tray_status(&empty), "Escritório vazio");
+        assert_eq!(format_tray_status(&empty, &pt), "Escritório vazio");
 
         let busy = ModSummary {
             version: "1.0.3".into(),
@@ -450,7 +448,7 @@ mod tests {
             working: 2,
             waiting: vec![],
         };
-        assert_eq!(format_tray_status(&busy), "2 trabalhando · 3 agentes");
+        assert_eq!(format_tray_status(&busy, &pt), "2 trabalhando · 3 agentes");
 
         let waiting_one = ModSummary {
             version: "1.0.3".into(),
@@ -465,12 +463,26 @@ mod tests {
             }],
         };
         assert_eq!(
-            format_tray_status(&waiting_one),
+            format_tray_status(&waiting_one, &pt),
             "✋ Marina (habblaud) precisa de você"
         );
         assert_eq!(
-            format_tray_tooltip(&waiting_one),
+            format_tray_tooltip(&waiting_one, &pt),
             "Habblaud — ✋ Marina (habblaud) precisa de você"
         );
+
+        let en = Tr::for_locale("en");
+        assert_eq!(
+            format_tray_status(&waiting_one, &en),
+            "✋ Marina (habblaud) needs you"
+        );
+        assert_eq!(format_tray_status(&busy, &en), "2 working · 3 agents");
+        let one_idle = ModSummary {
+            agents: 1,
+            working: 0,
+            ..empty.clone()
+        };
+        assert_eq!(format_tray_status(&one_idle, &en), "1 agent idle");
+        assert_eq!(format_tray_status(&one_idle, &pt), "1 agente à toa");
     }
 }

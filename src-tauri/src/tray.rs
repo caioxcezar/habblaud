@@ -1,6 +1,7 @@
 //! Ícone na bandeja do sistema (*system tray*), menu contextual, autostart e monitor em segundo
 //! plano de `/api/mod/summary` para atualizar o status e avisar quando algum agente precisar de você.
 
+use crate::i18n::tr;
 use crate::server::{fetch_summary, format_tray_status, format_tray_tooltip, ManagedServer};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_notification::NotificationExt;
 
@@ -34,19 +35,27 @@ pub fn setup_tray(
     server: ManagedServer,
     shutdown: Arc<AtomicBool>,
 ) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, MENU_OPEN, "Abrir escritório", true, None::<&str>)?;
-    let status_item = MenuItem::with_id(app, MENU_STATUS, "Conectando…", false, None::<&str>)?;
+    let t = tr();
+    let open_item = MenuItem::with_id(app, MENU_OPEN, t.get("menuOpen"), true, None::<&str>)?;
+    let status_item = MenuItem::with_id(
+        app,
+        MENU_STATUS,
+        t.get("menuConnecting"),
+        false,
+        None::<&str>,
+    )?;
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let autostart_item = CheckMenuItem::with_id(
         app,
         MENU_AUTOSTART,
-        "Iniciar com o sistema",
+        t.get("menuAutostart"),
         true,
         autostart_enabled,
         None::<&str>,
     )?;
-    let restart_item = MenuItem::with_id(app, MENU_RESTART, "Reiniciar servidor", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT, "Sair", true, None::<&str>)?;
+    let restart_item =
+        MenuItem::with_id(app, MENU_RESTART, t.get("menuRestart"), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -127,8 +136,8 @@ pub fn setup_tray(
         let mut seen_waiting: HashSet<String> = HashSet::new();
         while !shutdown.load(Ordering::SeqCst) {
             if let Some(summary) = fetch_summary(port) {
-                let status_text = format_tray_status(&summary);
-                let tooltip = format_tray_tooltip(&summary);
+                let status_text = format_tray_status(&summary, &t);
+                let tooltip = format_tray_tooltip(&summary, &t);
                 let _ = status_item.set_text(&status_text);
                 if let Some(tray) = handle.tray_by_id(TRAY_ID) {
                     let _ = tray.set_tooltip(Some(&tooltip));
@@ -144,9 +153,9 @@ pub fn setup_tray(
                     current_waiting.insert(agent.id.clone());
                     if window_hidden && !seen_waiting.contains(&agent.id) {
                         let body = if agent.waiting_for.is_empty() {
-                            format!("{} precisa da sua atenção.", agent.name)
+                            t.fmt("notifyAttention", &[&agent.name])
                         } else {
-                            format!("{} precisa de você: {}", agent.name, agent.waiting_for)
+                            t.fmt("notifyWaitingFor", &[&agent.name, &agent.waiting_for])
                         };
                         let _ = handle
                             .notification()
@@ -158,7 +167,7 @@ pub fn setup_tray(
                 }
                 seen_waiting = current_waiting;
             } else {
-                let _ = status_item.set_text("Servidor fora do ar");
+                let _ = status_item.set_text(t.get("statusServerDown"));
             }
             // Espera fracionada para sair rápido no Quit.
             for _ in 0..25 {
@@ -170,6 +179,5 @@ pub fn setup_tray(
         }
     });
 
-    let _ = WebviewUrl::default();
     Ok(())
 }

@@ -4,6 +4,7 @@
 //! - mantém o app vivo em segundo plano com ícone na bandeja (*close-to-tray*, `tray.rs`);
 //! - permite iniciar com o sistema (`tauri-plugin-autostart`) e envia notificações nativas.
 
+mod i18n;
 mod server;
 mod tray;
 
@@ -11,7 +12,7 @@ use server::{ManagedServer, ServerPaths};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -32,6 +33,19 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
+            // A janela é criada aqui (e não pelo tauri.conf.json) para receber o script que traduz a tela de carregamento.
+            let win_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("tauri.conf.json sem a janela \"main\""))?;
+            WebviewWindowBuilder::from_config(app.handle(), &win_config)?
+                .initialization_script(i18n::splash_script(&i18n::tr()))
+                .build()?;
+
             let resource_dir = app.path().resource_dir().ok();
             let paths = ServerPaths::resolve(resource_dir.as_deref())
                 .map_err(|msg| std::io::Error::new(std::io::ErrorKind::NotFound, msg))?;
@@ -68,7 +82,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("falha ao inicializar o aplicativo Habblaud");
+        .unwrap_or_else(|e| panic!("{}: {e}", i18n::tr().get("errorInit")));
 
     app.run(move |_handle, event| {
         if let RunEvent::Exit = event {
