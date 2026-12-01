@@ -18,6 +18,14 @@ do meio (0.**3**.0).
   (`npm run antigravity:install`, `POST /api/antigravity/events`), mostra tarefas (`update_steps`), tokens, terminal
   somente leitura e histórico, e monta somente `brain/` (somente leitura) no Docker (`npm run docker:up`).
 
+- **Aplicativo desktop nativo com Tauri v2 e ícone na bandeja (`npm run desktop:dev` / `npm run desktop:build`).**
+  Sobe e gerencia o servidor local (`dist/server/index.js`) em segundo plano, minimiza para a bandeja ao fechar a
+  janela (*close-to-tray*), evita instâncias duplicadas, oferece opção de iniciar com o sistema, mostra o status dos
+  agentes no menu/tooltip da bandeja e envia notificações nativas quando algum agente precisa de você. A bandeja, as
+  notificações e a tela de carregamento seguem o idioma do servidor (`HABBLAUD_LANG` ou o do sistema). O terminal
+  interativo e o Novo agente continuam desligados por padrão: o app só os liga com `HABBLAUD_PTY=1` no ambiente,
+  como o `npm start`.
+
 ### Corrigido
 
 - O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.

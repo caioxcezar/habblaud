@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Habblaud</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #12151d;
+        color: #d9def0;
+        font: 500 14px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        display: grid;
+        place-items: center;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        text-align: center;
+      }
+      .dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 2px;
+        background: #f08a3c;
+        animation: pulse 1s ease-in-out infinite;
+      }
+      .sub {
+        color: #8b98b3;
+        font-size: 12px;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.4;
+          transform: scale(0.9);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.1);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="dot" aria-hidden="true"></div>
+      <div><strong>Habblaud</strong></div>
+      <div class="sub" data-i18n="splashOpening">Abrindo o escritório…</div>
+    </main>
+  </body>
+</html>

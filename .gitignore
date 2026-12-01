@@ -5,6 +5,7 @@ dist/
 .env
 docker-compose.override.yml
 scripts/assets/.cache/
+src-tauri/target/
 
 # Configurações locais do Claude Code e caches de geração
 .claude/
