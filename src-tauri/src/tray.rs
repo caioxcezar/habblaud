@@ -86,10 +86,12 @@ pub fn resolve_pty_menu_state(
     }
 
     if !h.pty && !h.pty_available {
+        // Se já estava ligado em settings.json, mantém habilitado e marcado para permitir desligar
+        // pela bandeja em vez de deixar HABBLAUD_PTY=1 preso em toda inicialização.
         return PtyMenuState {
             text: t.get("menuInteractiveTerminalUnavailable"),
-            enabled: false,
-            checked: false,
+            enabled: saved_enabled,
+            checked: saved_enabled,
             unavailable_reason: h.pty_reason.clone(),
         };
     }
@@ -477,6 +479,16 @@ mod tests {
         assert_eq!(state.text, "Terminal interativo (indisponível)");
         assert_eq!(
             state.unavailable_reason.as_deref(),
+            Some("node-pty não instalado")
+        );
+
+        // Quando já estava ligado em settings.json, permanece habilitado e marcado para permitir desligar.
+        let saved_on = resolve_pty_menu_state(&pt, None, true, true, false, Some(&h));
+        assert!(saved_on.enabled);
+        assert!(saved_on.checked);
+        assert_eq!(saved_on.text, "Terminal interativo (indisponível)");
+        assert_eq!(
+            saved_on.unavailable_reason.as_deref(),
             Some("node-pty não instalado")
         );
     }
