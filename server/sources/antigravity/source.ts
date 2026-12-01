@@ -162,8 +162,8 @@ export class AntigravitySource implements AgentSource, HookLive {
   private timer: ReturnType<typeof setInterval> | null = null;
   private usageTimer: ReturnType<typeof setInterval> | null = null;
   private usageMtime = 0;
-  /** Conta que já recebeu números (para limpá-los se o arquivo ficar inválido). */
-  private usageAccountId?: string;
+  /** Contas que já receberam números (para limpá-los se o arquivo ficar inválido). */
+  private usageAccountIds: string[] = [];
 
   constructor(private readonly opts: AntigravitySourceOptions) {
     this.now = opts.now ?? Date.now;
@@ -212,21 +212,23 @@ export class AntigravitySource implements AgentSource, HookLive {
   }
 
   /**
-   * Conta que recebe as cotas: a do Antigravity CLI (o statusline é do agy); com uma conta só, ela; senão nenhuma
-   * (a cota é do login do agy e não dá para atribuí-la ao App).
+   * Contas que recebem as cotas. A cota é da conta Google (o mesmo login no App e no agy), então, havendo a pasta do
+   * Antigravity CLI, o número do /usage do agy vale para todos os cartões (App incluído). Com uma conta só, ela; sem
+   * o CLI e com várias contas, nenhuma (não dá para saber de quem é a cota).
    */
-  private usageAccount(): AntigravityAccount | undefined {
-    return this.accounts.find((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli') ?? (this.accounts.length === 1 ? this.accounts[0] : undefined);
+  private usageAccounts(): AntigravityAccount[] {
+    const hasCli = this.accounts.some((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli');
+    return hasCli || this.accounts.length === 1 ? this.accounts : [];
   }
 
   /**
-   * Lê as cotas que o statusline do agy gravou ({fetchedAt, quota}) e as leva à conta. Só relê se o arquivo mudou.
-   * Nunca lança: arquivo ausente, grande demais ou sem cota válida não muda nada (se havia números, saem).
+   * Lê as cotas que o statusline do agy (ou o poller) gravou ({fetchedAt, quota}) e as leva às contas. Só relê se o
+   * arquivo mudou. Nunca lança: arquivo ausente, grande demais ou sem cota válida não muda nada (se havia números, saem).
    */
   readUsage(): void {
     const file = this.opts.usageFile;
-    const acc = this.usageAccount();
-    if (!file || !acc) return;
+    const accs = this.usageAccounts();
+    if (!file || !accs.length) return;
     try {
       const st = statSync(file);
       if (st.mtimeMs === this.usageMtime || st.size > USAGE_MAX_BYTES) return;
@@ -235,12 +237,12 @@ export class AntigravitySource implements AgentSource, HookLive {
       const fetchedAt = Math.min(this.now(), toEpochMs(j.fetchedAt) ?? Math.round(st.mtimeMs));
       const usage = usageFromAntigravity(j.quota, fetchedAt, j.groupNames);
       if (!usage) {
-        if (this.usageAccountId) this.opts.accounts.clearUsage(this.usageAccountId, 'antigravity');
-        this.usageAccountId = undefined;
+        for (const id of this.usageAccountIds) this.opts.accounts.clearUsage(id, 'antigravity');
+        this.usageAccountIds = [];
         return;
       }
-      this.opts.accounts.setUsage(acc.id, usage);
-      this.usageAccountId = acc.id;
+      for (const acc of accs) this.opts.accounts.setUsage(acc.id, usage);
+      this.usageAccountIds = accs.map((a) => a.id);
     } catch {
       // ausente ou ilegível: sem uso
     }

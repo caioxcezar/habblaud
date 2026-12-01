@@ -172,9 +172,9 @@ describe('uso do Antigravity (arquivo de cotas)', () => {
       return office.commit().snapshot.accounts.filter((a) => a.provider === 'antigravity').map((a) => [a.id, a.usage?.source ?? null]);
     }
 
-    it('App e CLI: só o CLI (o statusline é do agy) recebe a cota; o App fica sem', () => {
+    it('App e CLI: os dois recebem a cota (é da conta Google, o mesmo login)', () => {
       expect(two(['antigravity', 'antigravity-cli'])).toEqual([
-        ['antigravity', null],
+        ['antigravity', 'antigravity'],
         ['antigravity-cli', 'antigravity'],
       ]);
     });
