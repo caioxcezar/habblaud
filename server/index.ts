@@ -50,6 +50,8 @@ import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
+import { createCodexExecRunner, createCodexLauncher, type CodexExecRunner } from './spawn/codex';
+import { HeadlessHost } from './spawn/headless';
 import { runnableClaudeBin } from './claude-bin';
 import { AttachmentStore } from './spawn/attachments';
 import { recentFolders } from './spawn/folders';
@@ -155,7 +157,27 @@ const office = new Office({
 const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker });
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
-const codex = codexDirs.length ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home }) : undefined;
+// Conversas sem tela começadas pelo Novo agente (spawn/headless.ts): ficam no escritório entre um turno e outro, para
+// receber as instruções seguintes. Erro do turno do pedido inicial vira atividade no agente (o das mensagens, o
+// registro de mensagens conta).
+const headless = new HeadlessHost({
+  onFinished: (c, o, kind) => {
+    if (kind !== 'spawn' || (o.ok && !o.denied.length)) return;
+    const account = codex?.accountEntries().find((e) => e.detected.configDir === c.home)?.id;
+    const agentId = account && `${account}:${c.id}`;
+    if (!agentId || !office.get(agentId)) return;
+    const at = Date.now();
+    if (o.denied.length) {
+      office.addActivity(agentId, { id: `${agentId}#spawn:denied`, kind: 'error', icon: '⛔', text: tr('Precisou de permissão: continue no Codex'), detail: o.denied.join(', '), at, error: true }, false);
+    }
+    if (!o.ok) {
+      office.addActivity(agentId, { id: `${agentId}#spawn:error`, kind: 'error', icon: '⚠️', text: tr('O turno pelo Habblaud falhou'), ...(o.error ? { detail: o.error } : {}), at, error: true }, false);
+    }
+  },
+});
+const codex = codexDirs.length
+  ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home, held: (configDir) => headless.heldIds('codex', configDir) })
+  : undefined;
 if (codex) agents.add(codex);
 const antigravityDirs = config.antigravity ? discoverAntigravityDirs(process.env, config.home) : [];
 const antigravity = antigravityDirs.length
@@ -300,8 +322,18 @@ const ptyOptIn = isTruthy(ptyFlag);
 const spawnOn = config.messages && ptyOptIn;
 const attachments = spawnOn ? new AttachmentStore() : undefined;
 const spawnBin = config.inDocker ? undefined : runnableClaudeBin(process.env);
+// Codex no Novo agente (issue #36): `codex exec` neste computador, na conta principal do Codex (a primeira pasta
+// achada: CODEX_HOME ou ~/.codex). Precisa do binário, da fonte do Codex (para o agente aparecer) e do modo Node.
+const codexExec: CodexExecRunner | undefined = spawnOn && codexBin && codex ? createCodexExecRunner(codexBin) : undefined;
+const codexLauncher = codexExec
+  ? createCodexLauncher({ run: codexExec, codexHome: () => codex?.accountEntries()[0]?.detected.configDir, host: headless })
+  : undefined;
 const spawn = spawnOn
-  ? new SpawnService(config.inDocker ? { attachments } : { opener: createOpener(), cli: spawnBin ? createCliRunner(spawnBin) : undefined, attachments })
+  ? new SpawnService(
+      config.inDocker
+        ? { attachments }
+        : { opener: createOpener(), cli: spawnBin ? createCliRunner(spawnBin) : undefined, attachments, launchers: codexLauncher ? { codex: codexLauncher } : {} },
+    )
   : undefined;
 // Ditado: no Docker quem transcreve é o auxiliar do host; no Node, o servidor, se achar o Whisper local.
 const whisper = config.messages && !config.inDocker ? findWhisper() : undefined;
@@ -316,6 +348,19 @@ const messages = config.messages
       codex: {
         run: codexBin ? createCodexQueueRunner(codexBin) : undefined,
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
+        exec: codexExec
+          ? {
+              target: (agentId) => {
+                const t = codex?.threadOf(agentId);
+                if (!t || !headless.holds('codex', t.threadId, t.configDir)) return undefined;
+                if (headless.busy('codex', t.threadId)) return 'busy';
+                // Com lock, outro processo (o CLI ou o app) abriu o thread: ele consome o `codex queue`.
+                const held = headless.get('codex', t.threadId);
+                return t.locked || !held ? undefined : { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
+              },
+              run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, codexExec(job), 'message'),
+            }
+          : undefined,
       },
       antigravity:
         agyPrompt && antigravity ? { run: agyPrompt, target: (id) => antigravity.closedConversation(id, agyPrompt.isOwn) } : undefined,
@@ -596,6 +641,7 @@ server.listen(config.port, config.host, () => {
           ? tr('   Novo agente: ligado ({0} --bg; pasta ainda não confiável abre no app do Claude).', [spawnBin])
           : tr('   Novo agente: ligado, só pelo app do Claude (claude não encontrado no PATH).'),
   );
+  if (codexLauncher) log.info(tr('   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).', [codexBin!]));
   log.info(timeline ? tr('   Linha do tempo (timelapse): gravando em {0}.', [timelineDir]) : tr('   Linha do tempo (timelapse): gravação desligada (HABBLAUD_TIMELINE).'));
   log.info(tr('   Responder pelo escritório: {0}.', [config.terminal ? tr('ligado (precisa do mod: npm run mod:install; ou do hook antigo: npm run hooks:install)') : tr('desligado (mesma trava do terminal)')]));
   log.info(

@@ -1705,6 +1705,7 @@ export const ES: Readonly<Record<string, string>> = {
   "HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})": "HABBLAUD_CLAUDE_BIN no encontrado en el PATH ({0})",
   "executável \"claude\" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)": "ejecutable \"claude\" no encontrado en el PATH (define HABBLAUD_CLAUDE_BIN)",
   "o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)": "el ejecutable de Claude Code no funciona: {0} (revisa HABBLAUD_CLAUDE_BIN)",
+  "O lançador do Claude Code não é reconhecido ou está incompleto: {0}. Informe o executável real.": "El lanzador de Claude Code no se reconoce o está incompleto: {0}. Indica el ejecutable real.",
   "Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.": "Terminal interactiva sin la pantalla completa ({0}): al reconectar, modos como el pegado entre corchetes pueden perderse.",
   "Falha no relógio do escritório: {0}": "Error en el reloj de la oficina: {0}",
   "Erro ao responder {0} {1}: {2}": "Error al responder {0} {1}: {2}",
@@ -2357,7 +2358,7 @@ export const ES: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · responde en Claude Code: esta solicitud no llegó a Habblaud o superó el tiempo de espera",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa uma sessão do Claude Code no computador": "Nuevo agente: inicia una sesión de Claude Code en el equipo",
+  "Novo agente: começa um agente do Claude Code ou do Codex no computador": "Nuevo agente: inicia un agente de Claude Code o de Codex en el equipo",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Captura de pantalla tomada por el agente",
@@ -3508,4 +3509,24 @@ export const ES: Readonly<Record<string, string>> = {
   "marketplace {0}: atualizado para a pasta do app": "marketplace {0}: actualizado a la carpeta de la app",
   "mod: não consegui atualizar a cópia estável em {0}: {1}": "mod: no se pudo actualizar la copia estable en {0}: {1}",
   "mod na {0}: não consegui atualizar ({1})": "mod en {0}: no se pudo actualizar ({1})",
+  "a pasta não é confiável para o Codex (ou não é um repositório git): rode `codex` nela uma vez no computador e aceite o aviso": "la carpeta no es de confianza para Codex (o no es un repositorio git): ejecuta `codex` en ella una vez en el ordenador y acepta el aviso",
+  "Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.": "Empieza al momento un agente de Codex sin pantalla en el ordenador (codex exec), en la carpeta elegida, trabajando en el pedido. Las instrucciones siguientes van por la caja de mensajes del agente. Habblaud no aprueba nada por Codex: valen el sandbox y las aprobaciones de tu configuración. La carpeta debe ser de confianza para Codex.",
+  "Escreva o pedido: o {0} começa a trabalhar nele sozinho.": "Escribe el pedido: {0} empieza a trabajar en él por su cuenta.",
+  "escreva o pedido: o agente começa a trabalhar nele sozinho": "escribe el pedido: el agente empieza a trabajar en él por su cuenta",
+  "ferramenta desconhecida": "herramienta desconocida",
+  "não consegui rodar o {0} ({1})": "no pude ejecutar {0} ({1})",
+  "nenhuma conta do Codex encontrada neste computador": "no se encontró ninguna cuenta de Codex en este ordenador",
+  "   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).": "   Nuevo agente de Codex: activado ({0} exec; las instrucciones siguientes van por codex exec resume).",
+  "o {0} falhou (código {1})": "{0} falló (código {1})",
+  "o {0} não começou a conversa": "{0} no empezó la conversación",
+  "o {0} não começou a conversa em {1} s": "{0} no empezó la conversación en {1} s",
+  "o {0} não está disponível para o Novo agente neste computador": "{0} no está disponible para Nuevo agente en este ordenador",
+  "o {0} não terminou o turno em {1} min": "{0} no terminó el turno en {1} min",
+  "o agente ainda está trabalhando no turno anterior começado pelo Habblaud": "el agente todavía está trabajando en el turno anterior iniciado por Habblaud",
+  "o Codex precisa de um pedido": "Codex necesita un pedido",
+  "O que o agente deve fazer": "Qué debe hacer el agente",
+  "o texto tem caracteres que não dá para mandar ao {0}": "el texto tiene caracteres que no se pueden mandar a {0}",
+  "o turno do Codex falhou": "el turno de Codex falló",
+  "Precisou de permissão: continue no Codex": "Necesitó permiso: sigue en Codex",
+  "Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "En marcha: Codex ya empezó en el ordenador y aparece en la oficina en unos instantes. Manda las próximas instrucciones por la caja de mensajes del agente.",
 };

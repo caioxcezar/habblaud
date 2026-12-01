@@ -8,14 +8,19 @@
 // - modo Node: o próprio servidor;
 // - Docker: o auxiliar do host (scripts/codex-bridge.ts, npm run codex:bridge) busca os pedidos em
 //   POST /api/host/spawn/poll, confere a pasta, roda e confirma em POST /api/host/spawn/ack.
+// Provedores (issue #36): o corpo pode trazer `provider` ('claude', o padrão, ou 'codex'). O do Codex roda só no modo
+// Node e precisa de pedido: `codex exec --json` na pasta (spawn/codex.ts), e a conversa fica com o Habblaud
+// (spawn/headless.ts) para receber as instruções seguintes pela caixa de mensagens. GET /api/spawn diz quais estão
+// disponíveis aqui.
 // Anexos (spawn/attachments.ts): quem roda grava os arquivos em ~/.habblaud/attachments/ e põe os caminhos no fim
 // do pedido. Sem shell (execFile), com prazo, e o pedido vai depois de `--` (nunca vira opção nem subcomando).
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
 
 /** Tamanho máximo do pedido (o link inteiro vai pela linha de comando do `open`). */
@@ -45,6 +50,25 @@ export interface SpawnRequest {
   prompt: string;
 }
 
+/** Ferramentas que o Novo agente sabe começar. */
+export const SPAWN_PROVIDERS = ['claude', 'codex'] as const;
+export type SpawnProvider = (typeof SPAWN_PROVIDERS)[number];
+
+/** Começa um agente de um provedor que não é o Claude Code (modo Node). */
+export type ProviderLauncher = (req: SpawnRequest) => Promise<LaunchResult>;
+
+/** `provider` do corpo de POST /api/spawn (ausente = 'claude'); desconhecido = undefined. */
+export function parseProvider(raw: unknown): SpawnProvider | undefined {
+  const v = raw && typeof raw === 'object' ? (raw as { provider?: unknown }).provider : undefined;
+  if (v === undefined || v === null || v === '') return 'claude';
+  return typeof v === 'string' && (SPAWN_PROVIDERS as readonly string[]).includes(v) ? (v as SpawnProvider) : undefined;
+}
+
+/** Nome da ferramenta para as mensagens. */
+export function providerName(p: SpawnProvider): string {
+  return p === 'codex' ? 'Codex' : 'Claude Code';
+}
+
 export type SpawnStatus = 'queued' | 'sent' | 'opened' | 'failed';
 
 /** Como abriu: `cli` = já está rodando em segundo plano; `app` = tela do app preenchida, esperando o Enter no Mac. */
@@ -58,6 +82,8 @@ export interface SpawnInfo {
   how?: SpawnHow;
   /** Com how `app` depois de tentar o `claude --bg`: por que não rodou sozinho. */
   note?: string;
+  /** Ferramenta do agente, quando não é o Claude Code. */
+  provider?: Exclude<SpawnProvider, 'claude'>;
 }
 
 export type OpenResult = { ok: true } | { ok: false; error: string };
@@ -105,7 +131,13 @@ export function cliArgs(req: SpawnRequest): string[] {
 export function createCliRunner(bin: string, timeoutMs = CLI_TIMEOUT_MS): CliRunner {
   return (req) =>
     new Promise((ok) => {
-      const child = execFile(bin, cliArgs(req), { cwd: req.folder, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, out, stderr) => {
+      let launch: ClaudeLaunch;
+      try {
+        launch = resolveClaudeLaunch(bin, cliArgs(req), process.env, req.folder);
+      } catch (err) {
+        return ok({ ok: false, error: (err as Error).message.slice(0, ERROR_MAX) });
+      }
+      const child = execFile(launch.file, launch.args, { cwd: req.folder, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, out, stderr) => {
         const id = /backgrounded\s*·\s*([\w-]+)/.exec(out ?? '')?.[1];
         if (!err && id) return ok({ ok: true, id });
         const line = [stderr, out, err?.message].map((t) => (t ?? '').split('\n').map((l) => l.trim()).find(Boolean)).find(Boolean);
@@ -144,12 +176,19 @@ export function folderProblem(folder: string, stat: (p: string) => { isDirectory
   }
 }
 
-/** `open`/`xdg-open`/`start` sem shell. */
+/** Abre a URL pelo sistema. No Windows, a URL é dado do ambiente para um script fixo. */
 export function createOpener(platform: NodeJS.Platform = process.platform, timeoutMs = OPEN_TIMEOUT_MS): Opener {
-  const [bin, pre] = platform === 'darwin' ? ['open', []] : platform === 'win32' ? ['cmd', ['/c', 'start', '""']] : ['xdg-open', []];
+  const windows = platform === 'win32';
+  const bin = windows
+    ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : platform === 'darwin' ? 'open' : 'xdg-open';
   return (url) =>
     new Promise((ok) => {
-      execFile(bin, [...pre, url], { timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, _out, stderr) => {
+      const args = windows
+        ? ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:HABBLAUD_SPAWN_URL -ErrorAction Stop']
+        : [url];
+      const env = windows ? { ...process.env, HABBLAUD_SPAWN_URL: url } : undefined;
+      execFile(bin, args, { env, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, _out, stderr) => {
         if (!err) return ok({ ok: true });
         const line = (stderr || err.message || '').split('\n').find((l) => l.trim()) ?? tr('falhou');
         ok({ ok: false, error: `${bin}: ${line.trim()}`.slice(0, ERROR_MAX) });
@@ -160,6 +199,7 @@ export function createOpener(platform: NodeJS.Platform = process.platform, timeo
 interface Entry {
   info: SpawnInfo;
   req: SpawnRequest;
+  provider: SpawnProvider;
   files: Attachment[];
   at: number;
 }
@@ -175,6 +215,8 @@ export interface SpawnServiceOptions {
   opener?: Opener;
   /** Modo Node: roda em segundo plano antes de cair no app (ausente = só o app). */
   cli?: CliRunner;
+  /** Modo Node: os outros provedores disponíveis aqui (ex.: o Codex, se o binário existe). */
+  launchers?: Partial<Record<Exclude<SpawnProvider, 'claude'>, ProviderLauncher>>;
   /** Confere a pasta antes de abrir no modo direto (padrão: statSync). */
   folderProblem?: (folder: string) => string | undefined;
   /** Anexos enviados antes do pedido (POST /api/spawn/attachments); ausente = pedidos sem anexos. */
@@ -205,13 +247,25 @@ export class SpawnService {
     return this.opts.opener ? 'direct' : 'host';
   }
 
+  /** Provedores que dá para começar agora (o Claude primeiro). No Docker, só o Claude, pelo auxiliar do host. */
+  providers(): SpawnProvider[] {
+    if (!this.available()) return [];
+    const out: SpawnProvider[] = ['claude'];
+    if (this.opts.opener) for (const p of SPAWN_PROVIDERS) if (p !== 'claude' && this.opts.launchers?.[p]) out.push(p);
+    return out;
+  }
+
   submit(raw: unknown): SpawnSubmit {
     this.prune();
     const req = parseSpawn(raw);
     if ('error' in req) return { error: 'invalid', reason: req.error };
+    const provider = parseProvider(raw);
+    if (!provider) return { error: 'invalid', reason: tr('ferramenta desconhecida') };
+    if (provider !== 'claude' && !req.prompt.trim()) return { error: 'invalid', reason: tr('escreva o pedido: o agente começa a trabalhar nele sozinho') };
     if (!this.available()) {
       return { error: 'unavailable', reason: tr('o auxiliar do computador não está rodando: deixe npm run codex:bridge no ar (o Habblaud está no Docker)') };
     }
+    if (!this.providers().includes(provider)) return { error: 'unavailable', reason: tr('o {0} não está disponível para o Novo agente neste computador', [providerName(provider)]) };
     let open = 0;
     for (const e of this.entries.values()) if (e.info.status === 'queued' || e.info.status === 'sent') open++;
     if (open >= MAX_OPEN) return { error: 'too-many', reason: tr('já há {0} agentes novos esperando para abrir', [MAX_OPEN]) };
@@ -224,7 +278,8 @@ export class SpawnService {
       files = taken;
     }
     const info: SpawnInfo = { id: this.opts.newId?.() ?? randomUUID(), folder: req.folder, status: 'queued' };
-    const entry: Entry = { info, req, files, at: this.now() };
+    if (provider !== 'claude') info.provider = provider;
+    const entry: Entry = { info, req, provider, files, at: this.now() };
     this.entries.set(info.id, entry);
     if (this.opts.opener) void this.openDirect(entry, this.opts.opener);
     return { spawn: { ...info } };
@@ -242,7 +297,7 @@ export class SpawnService {
     this.prune();
     const out: PolledSpawn[] = [];
     for (const e of this.entries.values()) {
-      if (e.info.status !== 'queued') continue;
+      if (e.info.status !== 'queued' || e.provider !== 'claude') continue;
       e.info.status = 'sent';
       e.at = this.now();
       const files = e.files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString('base64') }));
@@ -281,7 +336,11 @@ export class SpawnService {
       this.dropFiles(e);
     }
     const req = { folder: e.req.folder, prompt: promptWithAttachments(e.req.prompt, paths) };
-    this.resolve(e, await launch(req, opener, this.opts.cli));
+    const other = e.provider === 'claude' ? undefined : this.opts.launchers?.[e.provider];
+    const r = other
+      ? await other(req).catch((err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err).slice(0, ERROR_MAX) }))
+      : await launch(req, opener, this.opts.cli);
+    this.resolve(e, r);
   }
 
   /** Os anexos do pedido saem da memória (e do teto do AttachmentStore). */
