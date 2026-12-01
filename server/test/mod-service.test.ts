@@ -2,7 +2,7 @@
 // Usa HOME, pasta de pacote e CLI FALSOS em diretório temporário (nunca chama o `claude` de verdade).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AsyncClaudeRunner } from '../mod/core';
 import { modRequestProblem } from '../mod/http';
@@ -36,10 +36,11 @@ describe('server/mod/stage', () => {
   });
 
   it('resolve stableModDir respeitando HABBLAUD_MOD_DIR, XDG_DATA_HOME e fallback da plataforma', () => {
-    expect(stableModDir({ HABBLAUD_MOD_DIR: '/custom/mod' }, '/home/u', 'linux')).toBe('/custom/mod');
-    expect(stableModDir({ XDG_DATA_HOME: '/xdg/data' }, '/home/u', 'linux')).toBe('/xdg/data/habblaud/mod');
-    expect(stableModDir({}, '/home/u', 'linux')).toBe('/home/u/.local/share/habblaud/mod');
-    expect(stableModDir({}, '/Users/u', 'darwin')).toBe('/Users/u/Library/Application Support/habblaud/mod');
+    expect(stableModDir({ HABBLAUD_MOD_DIR: '/custom/mod' }, '/home/u', 'linux')).toBe(resolve('/custom/mod'));
+    expect(stableModDir({ XDG_DATA_HOME: tmp }, tmp, 'linux')).toBe(join(tmp, 'habblaud', 'mod'));
+    expect(stableModDir({}, tmp, 'linux')).toBe(join(tmp, '.local', 'share', 'habblaud', 'mod'));
+    expect(stableModDir({}, tmp, 'darwin')).toBe(join(tmp, 'Library', 'Application Support', 'habblaud', 'mod'));
+    expect(stableModDir({ LOCALAPPDATA: tmp }, '/Users/u', 'win32')).toBe(join(tmp, 'habblaud', 'mod'));
   });
 
   it('copia atomicamente o marketplace e os três plugins, pulando tests/ e limpando versões antigas', () => {

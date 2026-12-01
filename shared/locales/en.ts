@@ -1705,6 +1705,7 @@ export const EN: Readonly<Record<string, string>> = {
   "HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})": "HABBLAUD_CLAUDE_BIN not found in PATH ({0})",
   "executável \"claude\" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)": "\"claude\" executable not found in PATH (set HABBLAUD_CLAUDE_BIN)",
   "o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)": "the Claude Code executable doesn't run: {0} (check HABBLAUD_CLAUDE_BIN)",
+  "O lançador do Claude Code não é reconhecido ou está incompleto: {0}. Informe o executável real.": "The Claude Code launcher is unrecognized or incomplete: {0}. Specify the actual executable.",
   "Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.": "Interactive terminal without the full screen ({0}): on reconnect, modes like bracketed paste may be lost.",
   "Falha no relógio do escritório: {0}": "Office clock failed: {0}",
   "Erro ao responder {0} {1}: {2}": "Error responding to {0} {1}: {2}",
@@ -2360,7 +2361,7 @@ export const EN: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · answer in Claude Code: this request didn't reach Habblaud or timed out",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa uma sessão do Claude Code no computador": "New agent: starts a Claude Code session on the computer",
+  "Novo agente: começa um agente do Claude Code ou do Codex no computador": "New agent: starts a Claude Code or Codex agent on the computer",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Screenshot taken by the agent",
@@ -3510,4 +3511,24 @@ export const EN: Readonly<Record<string, string>> = {
   "marketplace {0}: atualizado para a pasta do app": "marketplace {0}: updated to the app folder",
   "mod: não consegui atualizar a cópia estável em {0}: {1}": "mod: couldn't update the stable copy in {0}: {1}",
   "mod na {0}: não consegui atualizar ({1})": "mod on {0}: couldn't update ({1})",
+  "a pasta não é confiável para o Codex (ou não é um repositório git): rode `codex` nela uma vez no computador e aceite o aviso": "the folder isn't trusted by Codex (or isn't a git repository): run `codex` in it once on the computer and accept the prompt",
+  "Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.": "Starts a headless Codex agent on the computer right away (codex exec), in the chosen folder, working on the request. Further instructions go through the agent's message box. Habblaud never approves anything for Codex: your sandbox and approval settings apply. The folder must be trusted by Codex.",
+  "Escreva o pedido: o {0} começa a trabalhar nele sozinho.": "Write the request: {0} starts working on it on its own.",
+  "escreva o pedido: o agente começa a trabalhar nele sozinho": "write the request: the agent starts working on it on its own",
+  "ferramenta desconhecida": "unknown tool",
+  "não consegui rodar o {0} ({1})": "couldn't run {0} ({1})",
+  "nenhuma conta do Codex encontrada neste computador": "no Codex account found on this computer",
+  "   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).": "   New Codex agent: on ({0} exec; further instructions go through codex exec resume).",
+  "o {0} falhou (código {1})": "{0} failed (code {1})",
+  "o {0} não começou a conversa": "{0} didn't start the conversation",
+  "o {0} não começou a conversa em {1} s": "{0} didn't start the conversation within {1} s",
+  "o {0} não está disponível para o Novo agente neste computador": "{0} isn't available for New agent on this computer",
+  "o {0} não terminou o turno em {1} min": "{0} didn't finish the turn within {1} min",
+  "o agente ainda está trabalhando no turno anterior começado pelo Habblaud": "the agent is still working on the previous turn started by Habblaud",
+  "o Codex precisa de um pedido": "Codex needs a request",
+  "O que o agente deve fazer": "What the agent should do",
+  "o texto tem caracteres que não dá para mandar ao {0}": "the text has characters that can't be sent to {0}",
+  "o turno do Codex falhou": "the Codex turn failed",
+  "Precisou de permissão: continue no Codex": "Needed permission: continue in Codex",
+  "Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "Running: Codex has started on the computer and shows up in the office in a moment. Send further instructions through the agent's message box.",
 };
