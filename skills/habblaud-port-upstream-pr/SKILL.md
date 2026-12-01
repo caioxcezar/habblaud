@@ -12,6 +12,7 @@ Use esta skill quando o pedido for para aproveitar, portar ou adaptar um pull re
 3. Confirme que o projeto segue a licença MIT ([LICENSE](../../LICENSE)) e que não há código de terceiros incompatível no PR. Mantenha o arquivo `LICENSE` original intacto.
 4. Confira se o PR não viola as regras do projeto — em especial o aviso **Habblaud World: dados verdadeiros** em [AGENTS.md](../../AGENTS.md) e [shared/world/README.md](../../shared/world/README.md). Se violar, recuse a importação e explique o motivo ao usuário.
 5. Verifique se o problema já foi corrigido neste fork ou se conflita com customizações locais. Se houver dúvida de comportamento esperado, esclareça com o usuário antes de implementar.
+6. Consulte o registro do PR em [`docs/upstream/catalog.json`](../../docs/upstream/catalog.json): classificação, microtarefa e issue do fork. Trabalhe na issue do fork indicada e siga as [regras de rastreabilidade](../../docs/upstream/README.md). Um PR pode ser portado só em parte; registre o que ficou de fora.
 
 ## 2. Worktree isolada e obtenção do PR
 
@@ -33,14 +34,14 @@ Preserve sempre o crédito de quem escreveu o código original:
 - **Quando os commits se aplicam limpos (`cherry-pick` ou `merge`):**
   - Use `git cherry-pick -x <sha>` (para commits específicos) ou `git merge upstream-pr-<numero>-raw`.
   - O Git preserva automaticamente o `Author` original e registra você como `Committer`.
-  - Referencie o PR upstream na mensagem (ex.: `Baseado em marmottajr/habblaud#<numero>`).
+  - Referencie o PR upstream na mensagem (ex.: `Baseado em https://github.com/marmottajr/habblaud/pull/<numero>`).
 - **Quando precisar adaptar, resolver conflitos relevantes, fazer squash ou complementar o PR:**
   - Obtenha o nome e o e-mail exatos de cada autor original nos commits do PR (`git log --format="%an <%ae>" HEAD..upstream-pr-<numero>-raw`).
   - Adicione um trailer `Co-authored-by:` para cada autor original ao final da mensagem do commit (com uma linha em branco antes dos trailers) e referencie o PR original no corpo:
     ```text
     fix: descrição objetiva da mudança
 
-    Adaptado de marmottajr/habblaud#<numero>.
+    Adaptado de https://github.com/marmottajr/habblaud/pull/<numero>.
 
     Co-authored-by: Nome do Dev <email-ou-noreply@users.noreply.github.com>
     ```
@@ -54,7 +55,7 @@ Trate o código importado com o mesmo rigor de uma implementação nova, seguind
 
 1. **Arquitetura e escopo:** verifique se a alteração segue a estrutura do projeto (`server/sources/`, `shared/`, `client/src/ui/`, `client/src/world/`, `mod/`, `scripts/`, `src-tauri/`), mantém o servidor Node sem dependências de runtime e não traz mudanças fora de escopo.
 2. **Textos e traduções (`i18n`):** confira se todo texto visível introduzido ou alterado pelo PR (interface, logs e erros de instaladores) está em português dentro de `tr()` com lacunas numeradas (`tr('Lendo {0}', [arquivo])`), sem template strings dentro de `tr()`. Atualize `shared/locales/en.ts`, `es.ts` e `fr.ts` caso o PR upstream tenha omitido traduções e rode `npm run i18n:check`.
-3. **Changelog:** registre mudanças visíveis na seção **Não lançado** do `CHANGELOG.md` (podendo referenciar `marmottajr/habblaud#<numero>` e o autor).
+3. **Changelog:** registre mudanças visíveis na seção **Não lançado** do `CHANGELOG.md` (com a URL completa do PR original e o autor).
 4. **Testes das novas features e correções (obrigatório):**
    - Verifique se o PR upstream inclui testes que realmente provam a correção do bug ou o comportamento da nova feature (incluindo casos de borda e proteção contra regressão).
    - **Se não houver testes ou se a cobertura for insuficiente, escreva os testes necessários** seguindo os padrões dos testes próximos no repositório.
@@ -73,11 +74,8 @@ Se precisar adicionar commits extras de ajuste (testes, traduções, correções
 
 1. Antes de publicar, atualize a referência da base no fork (`git fetch origin`), verifique se há conflitos com `origin/<base>`, sincronize se necessário e rode novamente as verificações.
 2. Publique a branch no fork e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md).
-3. Na descrição do PR (e na resposta ao usuário), inclua:
-   - Link para o PR original (`https://github.com/marmottajr/habblaud/pull/<numero>`) e crédito explícito ao(s) autor(es) original(is).
-   - Resumo do que foi aproveitado e do que precisou ser adaptado ou corrigido (conflitos, i18n, changelog, arquitetura).
-   - Testes existentes e novos testes adicionados para validar a feature/correção, junto com o resultado das verificações.
-   - Branch e caminho local da worktree para limpeza após o merge.
+3. Na descrição do PR, inclua a seção **Contribuição de origem** do modelo das [regras de rastreabilidade](../../docs/upstream/README.md) (PR e commits originais, autores, o que foi reaproveitado, adaptado e descartado, testes originais e novos), o resultado das verificações e a branch e o caminho local da worktree para limpeza após o merge.
+4. No mesmo PR, atualize os itens e a microtarefa em `docs/upstream/catalog.json` (issue, PR, estado e uma entrada em `history`) e rode `npx tsx scripts/upstream-catalog.ts format` e `check`.
 
 ## AVISO — Habblaud World: dados verdadeiros
 

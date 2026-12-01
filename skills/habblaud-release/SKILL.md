@@ -32,6 +32,8 @@ Siga o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/):
 - Mova as entradas de `## [Não lançado]` para uma nova seção `## [X.Y.Z] - AAAA-MM-DD`, mantendo `## [Não lançado]` vazia no topo.
 - Atualize os links de comparação no final do `CHANGELOG.md` (`[Não lançado]` apontando para `vX.Y.Z...HEAD` e `[X.Y.Z]` apontando para `v<anterior>...vX.Y.Z` no repositório de destino).
 
+Nas entradas de contribuições vindas do upstream, mantenha o crédito aos autores originais. Depois da release, os itens incorporados podem ser conferidos na próxima auditoria (`docs/upstream/catalog.json`).
+
 ## 4. Verificar antes de publicar
 
 Com Node.js 22.12 ou superior, rode as verificações completas:

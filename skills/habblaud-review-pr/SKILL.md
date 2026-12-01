@@ -9,6 +9,8 @@ Registre a base, o repositório e a branch de origem e o SHA da ponta do PR (`he
 
 Verifique se a mudança resolve a issue, se preserva o comportamento dos demais casos e se os testes cobrem o risco da alteração. Confira as verificações do [guia de contribuição](../../CONTRIBUTING.md) e os resultados da CI para a revisão atual. Para mudanças no Habblaud World, confira os dados enviados conforme o [aviso do projeto](../../AGENTS.md) e a [lista de privacidade](../../docs/world/privacidade.md).
 
+Num PR derivado do upstream, confira também a seção **Contribuição de origem**, a autoria original (`cherry-pick -x` ou `Co-authored-by`) e a atualização de [`docs/upstream/catalog.json`](../../docs/upstream/catalog.json): `fork.platforms` só registra o que foi validado de fato. As regras estão em [`docs/upstream/README.md`](../../docs/upstream/README.md).
+
 Se encontrar um problema, registre no PR onde ele ocorre, o efeito e como verificá-lo. Remova a label `reviewing` com `gh pr edit <numero> --repo DONO/REPO --remove-label reviewing` e deixe o PR aberto para correção. Quando houver novos commits, reveja o que mudou e confira os testes da nova versão.
 
 Se a revisão passar, acompanhe os checks pendentes e faça o merge pelo método aceito no repositório, respeitando aprovações obrigatórias, conflitos, rascunhos e filas de merge. Use `gh pr merge <URL> --match-head-commit <sha-revisado>` com a opção do método escolhido quando necessário. Se a ponta mudar, revise a nova versão. Se houver bloqueio que dependa de outra pessoa, informe qual é. Confirme o estado `MERGED` no GitHub antes da limpeza, inclusive quando o PR entrar em fila.
