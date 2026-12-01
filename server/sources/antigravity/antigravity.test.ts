@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -283,6 +283,145 @@ describe('AntigravitySource & AntigravityHistory', () => {
     source.poll();
     expect(source.sources()[0].sessions).toBe(0);
     expect(['offline', 'done', undefined]).toContain(office.get(agentId)?.status);
+    source.stop();
+  });
+
+  it('soma tokens e chamadas do transcript inteiro em sessões maiores que tailBytes sem gerar atividades do prefixo', async () => {
+    const root = makeTmp();
+    const agyDir = join(root, '.gemini', 'antigravity');
+    const repo = join(root, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const repoFile = join(repo, 'src', 'index.ts');
+
+    const transcript = transcriptFileOf(agyDir, CONV_ID);
+    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
+
+    const now = Date.now();
+    const t0 = new Date(now - 120_000).toISOString();
+    const t1 = new Date(now - 110_000).toISOString();
+    const t2 = new Date(now - 100_000).toISOString();
+    const t3 = new Date(now - 5_000).toISOString();
+
+    const initialLines = [
+      // Prefixo (fora da janela tailBytes)
+      JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: t0,
+        content: '<USER_REQUEST>\nSessão longa de teste\n</USER_REQUEST>',
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: t1,
+        model: 'gemini-4-neon-high',
+        input_tokens: 1000,
+        cache_read_tokens: 500,
+        output_tokens: 200,
+        thinking: 'Pensamento antigo no prefixo',
+        tool_calls: [
+          { name: 'read_file', args: { Path: JSON.stringify(repoFile) } },
+          { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Researcher', Prompt: 'Check' } },
+          {
+            name: 'update_steps',
+            args: { steps: JSON.stringify([{ title: 'Passo inicial', status: 'done' }]) },
+          },
+        ],
+      }),
+      // Resultado GENERIC grande para empurrar os passos 0 e 1 para fora da janela tailBytes
+      JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: t2,
+        content: 'x'.repeat(2_000),
+      }),
+      // Janela final (dentro de tailBytes)
+      JSON.stringify({
+        step_index: 3,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: t3,
+        model: 'gemini-4-neon-high',
+        input_tokens: 300,
+        cache_read_tokens: 700,
+        output_tokens: 150,
+        content: 'Resposta final',
+      }),
+    ];
+    writeFileSync(transcript, `${initialLines.join('\n')}\n`);
+
+    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(join(root, 'names.json')),
+      version: '1.0.0',
+      startedAt: now,
+      accounts: (s) => accounts.list(s),
+      sources: () => [],
+      accountName: (id) => accounts.find(id)?.detected.name,
+    });
+
+    const source = new AntigravitySource({
+      accounts,
+      office,
+      dirs: [agyDir],
+      env: {},
+      home: root,
+      pollMs: 60_000,
+      tailBytes: 512,
+      now: () => now,
+    });
+    source.start();
+
+    const agentId = `antigravity:${CONV_ID}`;
+    // Antes do prefixo, o cwd só existia no passo 1 (no prefixo); após idle(), entra com os totais completos.
+    await source.idle();
+
+    const agent = office.get(agentId);
+    expect(agent).toBeDefined();
+    expect(agent?.title).toBe('Sessão longa de teste');
+    expect(agent?.model).toBe('gemini-4-neon-high');
+    expect(agent?.tasks).toHaveLength(1);
+    expect(agent?.tasks[0].title).toBe('Passo inicial');
+    expect(agent?.stats).toEqual({
+      tokensIn: 1000 + 500 + 300 + 700,
+      tokensOut: 200 + 150,
+      toolCalls: 3,
+      subagents: 1,
+    });
+    // O prefixo não gera atividades no escritório.
+    const detail = office.detail(agentId);
+    expect(detail?.history.some((a) => a.detail?.includes('Pensamento antigo'))).toBe(false);
+
+    // Linhas novas depois da carga somam normalmente sem duplicar.
+    appendFileSync(
+      transcript,
+      `${JSON.stringify({
+        step_index: 4,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: new Date(now).toISOString(),
+        input_tokens: 50,
+        cache_read_tokens: 50,
+        output_tokens: 25,
+        tool_calls: [{ name: 'run_command', args: { CommandLine: '"echo hi"' } }],
+      })}\n`,
+    );
+    source.poll();
+    expect(office.get(agentId)?.stats).toEqual({
+      tokensIn: 2600,
+      tokensOut: 375,
+      toolCalls: 4,
+      subagents: 1,
+    });
+
     source.stop();
   });
 });
