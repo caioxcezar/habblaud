@@ -22,8 +22,6 @@ do meio (0.**3**.0).
   [marmottajr/habblaud#24](https://github.com/marmottajr/habblaud/issues/24) /
   [marmottajr/habblaud#37](https://github.com/marmottajr/habblaud/pull/37)).
 
-## [1.3.1] - 2026-12-01
-
 ### Corrigido
 
 - **Antigravity:** em sessões longas (transcript maior que 1 MB), o trecho anterior à janela inicial agora é lido em
@@ -31,6 +29,11 @@ do meio (0.**3**.0).
   tarefas — sem gerar atividades duplicadas nem atrasar a abertura.
   O resultado fica guardado por transcript na pasta de dados do Habblaud (`antigravity-prefix/`, só números e
   metadados): ao reiniciar, só o trecho novo é lido. Começos acima de 256 MB não são somados (fica no log).
+
+## [1.3.1] - 2026-12-01
+
+### Corrigido
+
 - **AppImage no Linux:** ao iniciar o servidor `node` (e o shell de login para encontrá-lo), o aplicativo desktop agora
   remove de `LD_LIBRARY_PATH` os caminhos internos do AppImage (`APPDIR`), evitando falhas de símbolo com o `node` do
   sistema (como `libnghttp2`) em distribuições mais novas. Falhas na inicialização do servidor também passam a aparecer
