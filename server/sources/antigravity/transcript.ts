@@ -11,12 +11,12 @@
 // as ferramentas do Antigravity para os nomes canônicos do Habblaud (DRY).
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { rec, str, type Rec } from '../../json';
 import type { Activity, AgentStats, AgentStatus, TaskItem, TaskStatus, TerminalEntry } from '../../../shared/types';
 import { describeTool, maskSecrets, truncate } from '../../../shared/activity';
 import { prepare, RESULT_MAX, RESULT_MAX_LINES, TEXT_MAX, THINKING_MAX, toolView, type TerminalParser } from '../terminal';
 import { tr } from '../../../shared/i18n';
 
-type Rec = Record<string, unknown>;
 
 export const BRAIN_DIR = 'brain';
 export const TRANSCRIPT_REL = join('.system_generated', 'logs', 'transcript.jsonl');
@@ -30,14 +30,6 @@ export function isConversationId(v: string): boolean {
 
 export function transcriptFileOf(accountDir: string, conversationId: string): string {
   return join(accountDir, BRAIN_DIR, conversationId, TRANSCRIPT_REL);
-}
-
-function rec(v: unknown): Rec | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
-}
-
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
 function num(v: unknown): number {
@@ -251,7 +243,7 @@ export interface AntigravityLineResult {
 }
 
 /** Processa uma linha do `transcript.jsonl` e atualiza o estado acumulado da conversa. */
-export function parseAntigravityLine(raw: string, state: AntigravityState): AntigravityLineResult {
+export function parseAntigravityLine(raw: string, state: AntigravityState, now: () => number = Date.now): AntigravityLineResult {
   const empty: AntigravityLineResult = { activities: [] };
   if (raw.length < 2) return empty;
   let parsed: unknown;
@@ -266,7 +258,7 @@ export function parseAntigravityLine(raw: string, state: AntigravityState): Anti
   if (stepIdx !== undefined && state.seenSteps.has(stepIdx)) return empty;
   if (stepIdx !== undefined) state.seenSteps.add(stepIdx);
 
-  const at = toMs(j.created_at) ?? state.lastAt ?? Date.now();
+  const at = toMs(j.created_at) ?? state.lastAt ?? now();
   if (state.firstAt === undefined || at < state.firstAt) state.firstAt = at;
   if (state.lastAt === undefined || at > state.lastAt) state.lastAt = at;
 

@@ -62,8 +62,8 @@ const STICK_PX = 32;
 const ES_CLOSED = 2;
 /** Quadros do spinner do Claude Code (vai e volta). */
 const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
-/** Codex: um spinner neutro (pontos girando), com o mesmo número de quadros. */
-const CODEX_SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+/** Ferramentas externas (Codex, Antigravity): um spinner neutro (pontos girando), com o mesmo número de quadros. */
+const EXTERNAL_SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const SPINNER_MS = 120;
 /** "⏺" com seletor de variação de texto: nunca vira emoji colorido (a cor vem do CSS). */
 const DOT = '⏺︎';
@@ -337,7 +337,7 @@ export function entryTimeTitle(at: number, now: number): string {
 
 /** Quadros do spinner do rodapé de cada ferramenta. */
 export function spinnerFrames(provider: Provider): readonly string[] {
-  return provider === 'claude' ? SPINNER : CODEX_SPINNER;
+  return provider === 'claude' ? SPINNER : EXTERNAL_SPINNER;
 }
 
 /** Símbolo parado do rodapé (sem animação, ou fora do "trabalhando"). */

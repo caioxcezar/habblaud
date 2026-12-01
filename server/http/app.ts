@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NAME_MAX, parseAppearanceParts, parseCharacterName, parseSeed } from '../../shared/appearance';
 import type { AccessInfo, AgentInfo, ModSummary, OfficeSnapshot, SourceInfo, UpdateStatus } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
+import { handleAntigravityEvent } from '../antigravity/http';
 import { handleCodexEvent } from '../codex/http';
-import { handleProviderEvent, type ProviderEventSpec } from '../hooks/events';
 import type { DayStatsService } from '../history/daystats';
 import type { Office } from '../model/office';
 import type { CodexLive } from '../sources/codex/live';
@@ -65,7 +65,7 @@ export interface ApiDeps {
    * não dependem da trava do terminal).
    */
   codexLive?: CodexLive;
-  /** Fonte do Antigravity ao vivo: recebe os eventos dos hooks do Antigravity (POST /api/antigravity/events). */
+  /** Fonte do Antigravity ao vivo: recebe os eventos dos hooks do Antigravity (POST /api/antigravity/events, server/antigravity/http.ts). */
   antigravityLive?: HookLive;
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
@@ -493,8 +493,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
         sendJson(res, 403, { error: denied(req, tr('eventos do {0} só são aceitos pelo próprio computador (http://localhost ou http://127.0.0.1)', [label])) });
       } else if (isAgy) {
-        const spec: ProviderEventSpec = { homeKey: 'antigravityHome', eventNameKey: 'hookEventName', label: 'Antigravity', logKey: 'antigravity-event' };
-        handleProviderEvent(req, res, spec, { live: deps.antigravityLive, entries: () => accounts.entriesOf('antigravity') }).catch((err) => fail(res, err));
+        handleAntigravityEvent(req, res, { live: deps.antigravityLive, entries: () => accounts.entriesOf('antigravity') }).catch((err) => fail(res, err));
       } else {
         handleCodexEvent(req, res, { live: deps.codexLive, entries: () => accounts.entriesOf('codex') }).catch((err) => fail(res, err));
       }

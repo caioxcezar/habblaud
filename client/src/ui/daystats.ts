@@ -330,7 +330,7 @@ export class DayPanel implements UiComponent {
   private sections(res: DayStatsResponse): HTMLElement[] {
     const stats = res.stats;
     const clock = (t: number) => formatClock(t, false);
-    const hl = highlights(stats, clock, stats.accounts.some((a) => this.isCodexAccount(a.id) && a.counts.tokensIn + a.counts.tokensOut > 0));
+    const hl = highlights(stats, clock, stats.accounts.some((a) => this.isExternalAccount(a.id) && a.counts.tokensIn + a.counts.tokensOut > 0));
     const out: HTMLElement[] = [this.kpis(hl)];
     if (isEmptyDay(stats)) {
       const today = stats.day === res.today;
@@ -611,7 +611,7 @@ export class DayPanel implements UiComponent {
   // ---------------------------------------------------------------- por conta
 
   private accountsCard(res: DayStatsResponse): HTMLElement {
-    const cards = accountCards(res.stats.accounts, (id) => this.isCodexAccount(id));
+    const cards = accountCards(res.stats.accounts, (id) => this.isExternalAccount(id));
     const c = this.card('accounts', tr('Por conta'), tr('Cada conta na cor dela, com a fatia do tempo de trabalho do dia'));
     if (!cards.length) {
       c.body.append(h('p', { class: 'ui-day__muted', text: tr('Nenhuma conta com tempo neste dia.') }));
@@ -657,7 +657,7 @@ export class DayPanel implements UiComponent {
   }
 
   /** Conta externa sem custo em dólar (Codex / Antigravity: só tokens). */
-  private isCodexAccount(id: string): boolean {
+  private isExternalAccount(id: string): boolean {
     return this.accountProviderOf(id) !== 'claude';
   }
 

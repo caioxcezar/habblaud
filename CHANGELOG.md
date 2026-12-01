@@ -29,6 +29,8 @@ do meio (0.**3**.0).
 ### Corrigido
 
 - O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
+- **Windows, Antigravity:** com o App e a CLI juntos, um evento de hook sem conta reconhecida agora acha a conta pelo
+  `transcriptPath` também quando ele vem com `\` (antes só caminhos com `/` casavam e o evento era descartado).
 
 ## [1.0.3] - 2026-10-16
 

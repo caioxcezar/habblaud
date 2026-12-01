@@ -6527,7 +6527,7 @@ html.is-replay #world {
 }
 
 /* Dica dos hooks do Codex no fim da gaveta de um agente do Codex. */
-.ui-codex-hint {
+.ui-live-hint {
   margin: 4px 0 2px;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
@@ -6538,11 +6538,11 @@ html.is-replay #world {
   color: var(--ui-muted);
 }
 
-.ui-codex-hint[hidden] {
+.ui-live-hint[hidden] {
   display: none;
 }
 
-.ui-codex-hint .ui-usage-setup__inline {
+.ui-live-hint .ui-usage-setup__inline {
   white-space: normal;
 }
 
