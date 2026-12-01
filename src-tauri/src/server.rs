@@ -1,0 +1,476 @@
+//! Ciclo de vida do servidor local do Habblaud (`node dist/server/index.js`) e consultas HTTP
+//! mínimas em `127.0.0.1` (`/api/health` e `/api/mod/summary`) sem dependências extras de HTTP.
+
+use serde::Deserialize;
+use std::env;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub const DEFAULT_PORT: u16 = 4747;
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
+const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(150);
+const HTTP_TIMEOUT: Duration = Duration::from_millis(1_500);
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ModWaitingAgent {
+    pub id: String,
+    pub name: String,
+    pub room: String,
+    #[serde(rename = "waitingFor", default)]
+    pub waiting_for: String,
+    #[serde(default)]
+    pub answerable: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ModSummary {
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub agents: usize,
+    #[serde(default)]
+    pub working: usize,
+    #[serde(default)]
+    pub waiting: Vec<ModWaitingAgent>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerPaths {
+    /// Pasta raiz contendo `dist/server/index.js`, `dist/client/` e `package.json`.
+    pub root_dir: PathBuf,
+    pub entry_script: PathBuf,
+    pub port: u16,
+}
+
+impl ServerPaths {
+    pub fn resolve(resource_dir: Option<&Path>) -> Result<Self, String> {
+        let port = env::var("HABBLAUD_PORT")
+            .ok()
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(DEFAULT_PORT);
+
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(res) = resource_dir {
+            candidates.push(res.to_path_buf());
+        }
+        if let Ok(cwd) = env::current_dir() {
+            candidates.push(cwd.clone());
+            if let Some(parent) = cwd.parent() {
+                candidates.push(parent.to_path_buf());
+            }
+        }
+        if let Ok(exe) = env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.to_path_buf());
+                if let Some(p) = dir.parent() {
+                    candidates.push(p.to_path_buf());
+                }
+            }
+        }
+
+        for root in candidates {
+            let entry = root.join("dist").join("server").join("index.js");
+            if entry.is_file() {
+                return Ok(Self {
+                    root_dir: root,
+                    entry_script: entry,
+                    port,
+                });
+            }
+        }
+
+        Err(
+            "Não encontrei dist/server/index.js. Rode `npm run build` antes de abrir o aplicativo."
+                .to_string(),
+        )
+    }
+
+    pub fn app_url(&self) -> String {
+        format!("http://127.0.0.1:{}/?app=1", self.port)
+    }
+}
+
+struct ServerState {
+    child: Option<Child>,
+    /// `true` quando o próprio app desktop subiu o servidor; `false` se conectou a um servidor já ativo.
+    owned: bool,
+}
+
+#[derive(Clone)]
+pub struct ManagedServer {
+    paths: ServerPaths,
+    state: Arc<Mutex<ServerState>>,
+}
+
+impl ManagedServer {
+    pub fn new(paths: ServerPaths) -> Self {
+        Self {
+            paths,
+            state: Arc::new(Mutex::new(ServerState {
+                child: None,
+                owned: false,
+            })),
+        }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.paths.port
+    }
+
+    pub fn app_url(&self) -> String {
+        self.paths.app_url()
+    }
+
+    /// Garante que há um servidor Habblaud respondendo em `127.0.0.1:<port>`.
+    /// Se já existir um rodando, reaproveita-o sem duplicar o processo.
+    pub fn ensure_started(&self) -> Result<(), String> {
+        if check_health(self.paths.port) {
+            if let Ok(mut guard) = self.state.lock() {
+                guard.owned = guard.child.is_some();
+            }
+            return Ok(());
+        }
+        self.spawn_and_wait()
+    }
+
+    /// Reinicia o servidor gerenciado (ou sobe um novo se o anterior caiu).
+    pub fn restart(&self) -> Result<(), String> {
+        self.stop();
+        thread::sleep(Duration::from_millis(200));
+        self.ensure_started()
+    }
+
+    fn spawn_and_wait(&self) -> Result<(), String> {
+        let node_bin = find_node_bin().ok_or_else(|| {
+            "Executável `node` não encontrado (instale Node.js 22+ ou defina HABBLAUD_NODE_BIN)."
+                .to_string()
+        })?;
+
+        let mut cmd = Command::new(&node_bin);
+        cmd.arg(&self.paths.entry_script)
+            .current_dir(&self.paths.root_dir)
+            .env("HABBLAUD_HOST", "127.0.0.1")
+            .env("HABBLAUD_PORT", self.paths.port.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit());
+
+        // No modo desktop nativo, o terminal interativo funciona direto no host.
+        if env::var_os("HABBLAUD_PTY").is_none() {
+            cmd.env("HABBLAUD_PTY", "1");
+        }
+
+        let child = cmd
+            .spawn()
+            .map_err(|e| format!("Falha ao iniciar o servidor ({}): {e}", node_bin.display()))?;
+
+        {
+            let mut guard = self.state.lock().map_err(|_| "Mutex do servidor corrompido")?;
+            guard.child = Some(child);
+            guard.owned = true;
+        }
+
+        let deadline = Instant::now() + HEALTH_TIMEOUT;
+        while Instant::now() < deadline {
+            if check_health(self.paths.port) {
+                return Ok(());
+            }
+            // Falha rápida se o processo já encerrou.
+            if let Ok(mut guard) = self.state.lock() {
+                if let Some(child) = guard.child.as_mut() {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        guard.child = None;
+                        guard.owned = false;
+                        return Err(format!(
+                            "O servidor do Habblaud encerrou durante a inicialização (código {status})."
+                        ));
+                    }
+                }
+            }
+            thread::sleep(HEALTH_POLL_INTERVAL);
+        }
+
+        self.stop();
+        Err(format!(
+            "O servidor do Habblaud não respondeu em http://127.0.0.1:{} após {} s.",
+            self.paths.port,
+            HEALTH_TIMEOUT.as_secs()
+        ))
+    }
+
+    /// Encerra o processo Node se ele foi iniciado por este aplicativo.
+    pub fn stop(&self) {
+        let mut child = {
+            let Ok(mut guard) = self.state.lock() else {
+                return;
+            };
+            if !guard.owned {
+                return;
+            }
+            guard.owned = false;
+            guard.child.take()
+        };
+
+        if let Some(ref mut proc) = child {
+            #[cfg(unix)]
+            {
+                let pid = proc.id().to_string();
+                let _ = Command::new("kill")
+                    .args(["-TERM", &pid])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                let wait_until = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < wait_until {
+                    if matches!(proc.try_wait(), Ok(Some(_))) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+            let _ = proc.kill();
+            let _ = proc.wait();
+        }
+    }
+}
+
+/// Procura o executável `node`: `HABBLAUD_NODE_BIN`, `PATH`, caminhos padrão e shell de login (nvm/fnm/mise).
+pub fn find_node_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = env::var("HABBLAUD_NODE_BIN") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    if let Some(path_var) = env::var_os("PATH") {
+        let bin_name = if cfg!(windows) { "node.exe" } else { "node" };
+        for dir in env::split_paths(&path_var) {
+            let candidate = dir.join(bin_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    for fixed in ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"] {
+        let p = PathBuf::from(fixed);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+        if let Ok(out) = Command::new(shell)
+            .args(["-lc", "command -v node"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let p = PathBuf::from(s);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// GET HTTP/1.1 simples em `127.0.0.1:<port><path>` (somente loopback).
+pub fn http_get_local(port: u16, path: &str) -> Result<String, String> {
+    let addr: SocketAddr = format!("127.0.0.1:{port}")
+        .parse()
+        .map_err(|e| format!("Endereço inválido: {e}"))?;
+    let mut stream =
+        TcpStream::connect_timeout(&addr, HTTP_TIMEOUT).map_err(|e| format!("Conexão recusada: {e}"))?;
+    let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
+
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("Falha ao enviar GET: {e}"))?;
+
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("Falha ao ler resposta: {e}"))?;
+    parse_http_body(&raw)
+}
+
+pub fn parse_http_body(raw: &[u8]) -> Result<String, String> {
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "Resposta HTTP incompleta".to_string())?;
+    let head = String::from_utf8_lossy(&raw[..split]);
+    let status_line = head.lines().next().unwrap_or("");
+    let status_code = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    if !(200..300).contains(&status_code) {
+        return Err(format!("HTTP {status_code}"));
+    }
+
+    let is_chunked = head.lines().any(|line| {
+        let low = line.to_ascii_lowercase();
+        low.starts_with("transfer-encoding:") && low.contains("chunked")
+    });
+    let body_bytes = &raw[split + 4..];
+    if is_chunked {
+        decode_chunked(body_bytes)
+    } else {
+        Ok(String::from_utf8_lossy(body_bytes).into_owned())
+    }
+}
+
+fn decode_chunked(mut data: &[u8]) -> Result<String, String> {
+    let mut out = Vec::new();
+    loop {
+        let Some(crlf) = data.windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size_hex = String::from_utf8_lossy(&data[..crlf]);
+        let size = usize::from_str_radix(size_hex.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| "Chunk HTTP inválido".to_string())?;
+        data = &data[crlf + 2..];
+        if size == 0 {
+            break;
+        }
+        if data.len() < size {
+            return Err("Chunk HTTP truncado".to_string());
+        }
+        out.extend_from_slice(&data[..size]);
+        data = &data[size..];
+        if data.starts_with(b"\r\n") {
+            data = &data[2..];
+        }
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+pub fn check_health(port: u16) -> bool {
+    let Ok(body) = http_get_local(port, "/api/health") else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v.get("ok")?.as_bool())
+        .unwrap_or(false)
+}
+
+pub fn fetch_summary(port: u16) -> Option<ModSummary> {
+    let body = http_get_local(port, "/api/mod/summary").ok()?;
+    serde_json::from_str::<ModSummary>(&body).ok()
+}
+
+/// Linha curta de status para o menu da bandeja.
+pub fn format_tray_status(summary: &ModSummary) -> String {
+    let waiting = summary.waiting.len();
+    if waiting > 0 {
+        return if waiting == 1 {
+            format!(
+                "✋ {} ({}) precisa de você",
+                summary.waiting[0].name, summary.waiting[0].room
+            )
+        } else {
+            format!("✋ {waiting} agentes precisam de você")
+        };
+    }
+    if summary.agents == 0 {
+        return "Escritório vazio".to_string();
+    }
+    if summary.working > 0 {
+        format!(
+            "{} trabalhando · {} {}",
+            summary.working,
+            summary.agents,
+            if summary.agents == 1 { "agente" } else { "agentes" }
+        )
+    } else {
+        format!(
+            "{} {} à toa",
+            summary.agents,
+            if summary.agents == 1 { "agente" } else { "agentes" }
+        )
+    }
+}
+
+/// Dica (tooltip) do ícone na bandeja.
+pub fn format_tray_tooltip(summary: &ModSummary) -> String {
+    format!("Habblaud — {}", format_tray_status(summary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_plain_and_chunked_http() {
+        let plain = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\":true}";
+        assert_eq!(parse_http_body(plain).unwrap(), "{\"ok\":true}");
+
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{\"ok\"\r\n6\r\n:true}\r\n0\r\n\r\n";
+        assert_eq!(parse_http_body(chunked).unwrap(), "{\"ok\":true}");
+
+        let err = b"HTTP/1.1 503 Service Unavailable\r\n\r\nerr";
+        assert!(parse_http_body(err).is_err());
+    }
+
+    #[test]
+    fn formats_summary_status_lines() {
+        let empty = ModSummary {
+            version: "1.0.3".into(),
+            agents: 0,
+            working: 0,
+            waiting: vec![],
+        };
+        assert_eq!(format_tray_status(&empty), "Escritório vazio");
+
+        let busy = ModSummary {
+            version: "1.0.3".into(),
+            agents: 3,
+            working: 2,
+            waiting: vec![],
+        };
+        assert_eq!(format_tray_status(&busy), "2 trabalhando · 3 agentes");
+
+        let waiting_one = ModSummary {
+            version: "1.0.3".into(),
+            agents: 2,
+            working: 1,
+            waiting: vec![ModWaitingAgent {
+                id: "a1".into(),
+                name: "Marina".into(),
+                room: "habblaud".into(),
+                waiting_for: "aprovar uma permissão".into(),
+                answerable: true,
+            }],
+        };
+        assert_eq!(
+            format_tray_status(&waiting_one),
+            "✋ Marina (habblaud) precisa de você"
+        );
+        assert_eq!(
+            format_tray_tooltip(&waiting_one),
+            "Habblaud — ✋ Marina (habblaud) precisa de você"
+        );
+    }
+}

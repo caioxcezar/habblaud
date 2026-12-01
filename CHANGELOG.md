@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Aplicativo desktop nativo com Tauri v2 e ícone na bandeja (`npm run desktop:dev` / `npm run desktop:build`).**
+  Sobe e gerencia o servidor local (`dist/server/index.js`) em segundo plano, minimiza para a bandeja ao fechar a
+  janela (*close-to-tray*), evita instâncias duplicadas, oferece opção de iniciar com o sistema, mostra o status dos
+  agentes no menu/tooltip da bandeja e envia notificações nativas quando algum agente precisa de você.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido

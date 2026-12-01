@@ -1,0 +1,28 @@
+[package]
+name = "habblaud-desktop"
+version = "1.0.3"
+description = "Aplicativo desktop do Habblaud com ícone na bandeja (Tauri v2)"
+authors = ["Habblaud"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "habblaud_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"
