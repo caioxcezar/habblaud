@@ -13,6 +13,7 @@ Use a skill correspondente ao pedido:
 - [Desenvolver uma issue](skills/habblaud-develop-issue/SKILL.md)
 - [Preparar ou abrir um pull request](skills/habblaud-open-pr/SKILL.md)
 - [Revisar, integrar e limpar um pull request](skills/habblaud-review-pr/SKILL.md)
+- [Publicar uma versão (release)](skills/habblaud-release/SKILL.md)
 
 ## AVISO — Habblaud World: dados verdadeiros
 
