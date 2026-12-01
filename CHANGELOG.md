@@ -24,6 +24,15 @@ do meio (0.**3**.0).
 
 ## [1.0.3] - 2026-10-16
 
+- **Uso e cotas semanais do Antigravity no cartão de uso.** `npm run antigravity:install -- --uso` copia o statusline
+  (`mod/habblaud-antigravity/statusline.mjs`) para `~/.habblaud/` e acrescenta um `statusLine` (com `stack_with_default`,
+  então a linha padrão do `agy` continua) em `~/.gemini/antigravity-cli/settings.json`, com backup. O `agy` entrega a cota
+  semanal a esse comando; ele grava só `{fetchedAt, planTier, quota}` em `~/.habblaud/usage/antigravity-quota.json` (e-mail,
+  pasta e transcript são descartados) e o cartão do Antigravity CLI mostra a barra da cota principal (Gemini) e as outras
+  no balão, o mesmo número do `/usage` do `agy`. Com App e CLI, só a conta do CLI recebe a cota (com uma conta só, ela).
+  Um `statusLine` que já exista e não seja do Habblaud nunca é trocado (o instalador avisa e sai com 1); sem `--uso` o
+  `settings.json` não é tocado, e `antigravity:uninstall` remove o `statusLine`, a cópia e o arquivo da cota. Veio do
+  [PR #82 do upstream](https://github.com/marmottajr/habblaud/pull/82), adaptado à fonte do fork.
 ### Corrigido
 
 - **Cidade: “Responder” e “Mostrar no escritório” nos avisos voltam ao escritório e abrem o pedido do agente.** Com

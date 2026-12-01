@@ -2,11 +2,12 @@
 // App (`~/.gemini/antigravity`) e Antigravity CLI (`~/.gemini/antigravity-cli`). Alimenta o Office a partir dos
 // transcripts em `brain/<conversationId>/.system_generated/logs/transcript.jsonl` e recebe eventos ao vivo dos hooks
 // (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events).
-import { readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { maskSecrets, truncate } from '../../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService } from '../../accounts/service';
+import { toEpochMs, usageFromAntigravity } from '../../accounts/usage';
 import type { Office, TranscriptSummary } from '../../model/office';
 import type { HookLive } from '../live';
 import type { AgentSource } from '../source';
@@ -33,6 +34,10 @@ export const WORKING_QUIET_MS = 10 * 60_000;
 const DEFAULT_TAIL_BYTES = 1024 * 1024;
 /** Intervalo de varredura de `brain/` (fallback e novas conversas sem hook). */
 const DEFAULT_POLL_MS = 2_500;
+/** De quanto em quanto tempo conferir o arquivo das cotas (o número novo aparece em até 10 s). */
+export const USAGE_POLL_MS = 5_000;
+/** O arquivo das cotas tem ~300 bytes; maior que isto não é dele. */
+const USAGE_MAX_BYTES = 16 * 1024;
 const MAIN_ROLE = tr('Agente principal (Antigravity)');
 
 const HOOK_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']);
@@ -47,6 +52,10 @@ export interface AntigravitySourceOptions {
   now?: () => number;
   pollMs?: number;
   tailBytes?: number;
+  /** Arquivo das cotas gravado pelo statusline do agy (mod/habblaud-antigravity/statusline.mjs); sem ele, sem uso. */
+  usageFile?: string;
+  /** De quanto em quanto tempo conferir o arquivo das cotas (padrão 5 s). */
+  usagePollMs?: number;
 }
 
 interface AntigravityAccount {
@@ -106,6 +115,10 @@ export class AntigravitySource implements AgentSource, HookLive {
   private readonly pollMs: number;
   private readonly tailBytes: number;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private usageTimer: ReturnType<typeof setInterval> | null = null;
+  private usageMtime = 0;
+  /** Conta que já recebeu números (para limpá-los se o arquivo ficar inválido). */
+  private usageAccountId?: string;
 
   constructor(private readonly opts: AntigravitySourceOptions) {
     this.now = opts.now ?? Date.now;
@@ -142,12 +155,56 @@ export class AntigravitySource implements AgentSource, HookLive {
     }
     this.timer = setInterval(() => this.poll(), this.pollMs);
     this.timer.unref?.();
+    if (this.opts.usageFile) {
+      this.readUsage();
+      this.usageTimer = setInterval(() => this.readUsage(), this.opts.usagePollMs ?? USAGE_POLL_MS);
+      this.usageTimer.unref?.();
+    }
+  }
+
+  /**
+   * Conta que recebe as cotas: a do Antigravity CLI (o statusline é do agy); com uma conta só, ela; senão nenhuma
+   * (a cota é do login do agy e não dá para atribuí-la ao App).
+   */
+  private usageAccount(): AntigravityAccount | undefined {
+    return this.accounts.find((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli') ?? (this.accounts.length === 1 ? this.accounts[0] : undefined);
+  }
+
+  /**
+   * Lê as cotas que o statusline do agy gravou ({fetchedAt, quota}) e as leva à conta. Só relê se o arquivo mudou.
+   * Nunca lança: arquivo ausente, grande demais ou sem cota válida não muda nada (se havia números, saem).
+   */
+  readUsage(): void {
+    const file = this.opts.usageFile;
+    const acc = this.usageAccount();
+    if (!file || !acc) return;
+    try {
+      const st = statSync(file);
+      if (st.mtimeMs === this.usageMtime || st.size > USAGE_MAX_BYTES) return;
+      this.usageMtime = st.mtimeMs;
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { fetchedAt?: unknown; quota?: unknown };
+      const fetchedAt = Math.min(this.now(), toEpochMs(j.fetchedAt) ?? Math.round(st.mtimeMs));
+      const usage = usageFromAntigravity(j.quota, fetchedAt);
+      if (!usage) {
+        if (this.usageAccountId) this.opts.accounts.clearUsage(this.usageAccountId, 'antigravity');
+        this.usageAccountId = undefined;
+        return;
+      }
+      this.opts.accounts.setUsage(acc.id, usage);
+      this.usageAccountId = acc.id;
+    } catch {
+      // ausente ou ilegível: sem uso
+    }
   }
 
   stop(): void {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.usageTimer) {
+      clearInterval(this.usageTimer);
+      this.usageTimer = null;
     }
     this.tracked.clear();
   }

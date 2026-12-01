@@ -21,6 +21,7 @@ export const SOURCE_LABEL: Record<NonNullable<AccountInfo['usage']>['source'], s
   cache: tr('cache do /usage do Claude Code'),
   statusline: tr('ao vivo (statusline do Claude Code)'),
   codex: tr('arquivos do Codex'),
+  antigravity: tr('ao vivo (statusline do agy)'),
 };
 
 /** Origem para mostrar: o arquivo ao vivo pode ter sido gravado pelo mod do Habblaud ou pelo tap. */
@@ -52,6 +53,8 @@ export function richText(text: string): Node[] {
 
 interface Meter {
   el: HTMLElement;
+  labelLong: HTMLElement;
+  labelShort: HTMLElement;
   bar: HTMLElement;
   pct: HTMLElement;
   reset: HTMLElement;
@@ -91,14 +94,11 @@ function createMeter(long: string, short: string, title: string): Meter {
   const resetLong = h('span', { class: 'ui-meter__reset-long' });
   const resetShort = h('span', { class: 'ui-meter__reset-short' });
   const reset = h('span', { class: 'ui-meter__reset' }, resetLong, resetShort);
-  const label = h(
-    'span',
-    { class: 'ui-meter__label' },
-    h('span', { class: 'ui-meter__label-long', text: long }),
-    h('span', { class: 'ui-meter__label-short', text: short, attrs: { 'aria-hidden': 'true' } }),
-  );
+  const labelLong = h('span', { class: 'ui-meter__label-long', text: long });
+  const labelShort = h('span', { class: 'ui-meter__label-short', text: short, attrs: { 'aria-hidden': 'true' } });
+  const label = h('span', { class: 'ui-meter__label' }, labelLong, labelShort);
   const el = h('div', { class: 'ui-meter', role: 'img', attrs: { 'aria-label': title } }, label, bar, pct, reset);
-  return { el, bar, pct, reset, resetLong, resetShort };
+  return { el, labelLong, labelShort, bar, pct, reset, resetLong, resetShort };
 }
 
 function updateMeter(m: Meter, view: UsageWindowView | null, windowName: string): void {
@@ -186,9 +186,19 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
 export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): [string, string] {
   const state = cardState(a);
   if (state === 'noquota') return [tr('sem cota'), tr('sem cota')];
-  if (isAntigravity(a)) return [tr('só tokens'), tr('tokens')];
+  if (isAntigravity(a)) return [tr('sem dados: npm run antigravity:install -- --uso'), tr('sem dados')];
   if (isCodex(a)) return [tr('sem dados ainda'), tr('sem dados')];
   return [tr('sem dados de uso'), tr('sem dados')];
+}
+
+/** O botão "Como ativar" / "Como funciona" aparece? Sempre, menos sem cota (no Antigravity abre a ajuda dele, com o --uso). */
+export function usageHowVisible(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): boolean {
+  return cardState(a) !== 'noquota';
+}
+
+/** O passo a passo "Como ter o uso ao vivo" (statusline do Claude Code) aparece na dica? Só no Claude Code. */
+export function usageSetupVisible(a: Pick<AccountInfo, 'provider'>): boolean {
+  return !isCodex(a) && !isAntigravity(a);
 }
 
 /** Explicação do cartão de uma conta do Codex (dica); '' nas outras. */
@@ -360,9 +370,16 @@ export class UsageCards {
     const week = usage ? usageWindowView(usage.sevenDay, usage.fetchedAt, now, WEEK_MS) : null;
     const showMeters = hasWindows(a);
     setHidden(r.meters, !showMeters);
+    // Antigravity: só há cotas semanais, e a barra leva o nome da cota (ex.: "Gemini"); a de 5 h não existe.
+    setHidden(r.five.el, antigravity);
+    const weekName = antigravity ? (usage?.labels?.sevenDay ?? 'Semana') : 'Semana';
+    setText(r.week.labelLong, weekName);
+    // O nome da cota vai inteiro também na forma curta ("Gemini", não "Gemi"); a coluna do rótulo se alarga (is-single).
+    setText(r.week.labelShort, antigravity ? weekName : 'Sem.');
+    r.meters.classList.toggle('is-single', antigravity);
     if (usage && showMeters) {
-      updateMeter(r.five, five, tr('Sessão de 5 horas'));
-      updateMeter(r.week, week, tr('Semana'));
+      if (!antigravity) updateMeter(r.five, five, tr('Sessão de 5 horas'));
+      updateMeter(r.week, week, antigravity ? tr('{0} (semana)', [weekName]) : tr('Semana'));
     }
     r.meters.classList.toggle('is-dim', state !== 'ok');
 
@@ -391,7 +408,7 @@ export class UsageCards {
     setText(r.msgShort, msgShort);
     const external = provider !== 'claude';
     setHidden(r.msg, state !== 'empty' && state !== 'noquota');
-    setHidden(r.how, state === 'noquota');
+    setHidden(r.how, !usageHowVisible(a));
     r.msg.classList.toggle('is-noquota', state === 'noquota');
     setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
     setText(r.howLong, external ? tr('Como funciona') : tr('Como ativar'));
@@ -422,9 +439,18 @@ export class UsageCards {
     rows.push([tr('Pasta'), a.configDir]);
     rows.push([tr('Sessões abertas'), String(a.sessions)]);
     const u = a.usage;
+    const weekName = u?.labels?.sevenDay ?? tr('Semana');
     if (u && (u.fiveHour || u.sevenDay)) {
-      rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
-      rows.push([tr('Semana'), week?.summary ?? '—']);
+      if (antigravity) {
+        rows.push([tr('{0} (semana)', [weekName]), week?.summary ?? '—']);
+        for (const e of u.extra ?? []) {
+          const v = usageWindowView(e.window, u.fetchedAt, now, WEEK_MS);
+          if (v) rows.push([tr('{0} (semana)', [e.label]), v.summary]);
+        }
+      } else {
+        rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
+        rows.push([tr('Semana'), week?.summary ?? '—']);
+      }
       // Opus e Sonnet são janelas do Claude: no Codex não existem.
       const opus = codex ? null : usageWindowView(u.sevenDayOpus, u.fetchedAt, now, WEEK_MS);
       const sonnet = codex ? null : usageWindowView(u.sevenDaySonnet, u.fetchedAt, now, WEEK_MS);
@@ -440,10 +466,15 @@ export class UsageCards {
 
     // Codex / Antigravity: sem o passo a passo de statusline do Claude Code.
     if (codex || antigravity) {
-      const note = codex ? codexUsageNote(a, now) : tr('O Antigravity registra tokens por sessão (sem janelas de cota locais). Para hooks ao vivo: npm run antigravity:install.');
+      const hasQuota = !!u && state !== 'empty';
+      const note = codex
+        ? codexUsageNote(a, now)
+        : hasQuota
+          ? tr('É o mesmo número do /usage do agy (cota semanal por grupo de modelos), lido do statusline dele.')
+          : tr('Para mostrar o uso: npm run antigravity:install -- --uso (acrescenta um statusLine no settings.json do agy, com backup).');
       setText(r.tipNote, note);
       setHidden(r.tipNote, !note);
-      setHidden(r.tipSetup, true);
+      setHidden(r.tipSetup, !usageSetupVisible(a));
       return;
     }
 
