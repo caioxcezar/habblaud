@@ -4,6 +4,7 @@
 // (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events).
 import { readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { maskSecrets, truncate } from '../../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService } from '../../accounts/service';
 import type { Office, TranscriptSummary } from '../../model/office';
@@ -200,7 +201,7 @@ export class AntigravitySource implements AgentSource, HookLive {
     t.state.lastAt = now;
 
     const prompt = str(input.lastUserInput);
-    if (prompt && !t.state.title) t.state.title = prompt.replace(/\s+/g, ' ').slice(0, 80);
+    if (prompt && !t.state.title) t.state.title = truncate(maskSecrets(prompt), 80);
 
     // Lê eventuais linhas novas do transcript antes de aplicar o status do hook.
     this.readTail(t);
@@ -215,7 +216,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       status = 'working';
       if (prompt && prompt !== t.lastPrompt) {
         t.lastPrompt = prompt;
-        acts.push({ id: `h:${seq}:u`, kind: 'prompt', icon: '💬', text: prompt.replace(/\s+/g, ' ').slice(0, 46), at: now });
+        acts.push({ id: `h:${seq}:u`, kind: 'prompt', icon: '💬', text: truncate(maskSecrets(prompt), 46), at: now });
       }
     } else if (eventName === 'PreToolUse' || eventName === 'PostToolUse') {
       status = 'working';

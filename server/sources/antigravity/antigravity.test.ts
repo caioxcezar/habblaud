@@ -233,6 +233,19 @@ describe('AntigravitySource & AntigravityHistory', () => {
     expect('path' in resolved && resolved.path).toBe(transcript);
     expect(history.resolve('antigravity-cli', '../etc/passwd')).toMatchObject({ status: 400 });
 
+    // Sem transcript, tanto o título quanto a atividade vêm exclusivamente do hook.
+    const hookConversation = 'ab903190-6425-495f-8e70-0b8f70fc77be';
+    source.applyHookEvent('antigravity-cli', {
+      hookEventName: 'PreInvocation',
+      conversationId: hookConversation,
+      cwd: repo,
+      lastUserInput: `Teste com Bearer ${'a'.repeat(100)} agora`,
+    });
+    expect(office.get(`antigravity-cli:${hookConversation}`)).toMatchObject({
+      title: 'Teste com Bearer *** agora',
+      activity: { kind: 'prompt', text: 'Teste com Bearer *** agora' },
+    });
+
     source.stop();
   });
 });
