@@ -47,6 +47,7 @@
     "antigravity:status": "tsx scripts/antigravity-install.ts status",
     "remote:setup": "tsx scripts/remote-setup.ts",
     "remote:mdns": "tsx scripts/remote-mdns.ts",
+    "update": "tsx scripts/update.ts",
     "release": "tsx scripts/release.ts",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",

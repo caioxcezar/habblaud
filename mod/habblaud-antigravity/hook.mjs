@@ -3,6 +3,7 @@
 // ~/.gemini/config/hooks.json sob a chave "habblaud". Recebe o JSON do evento (camelCase) no stdin, envia para
 // POST http://127.0.0.1:<porta>/api/antigravity/events e sempre imprime `{}` e sai com 0 (nunca trava nem bloqueia
 // a sessão, mesmo se o Habblaud estiver fora do ar).
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
@@ -21,6 +22,75 @@ const MAX_BODY = 200_000;
 const debug = process.env.HABBLAUD_HOOK_DEBUG === '1' ? (msg) => process.stderr.write(`[habblaud-antigravity] ${msg}\n`) : () => {};
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65_536;
+const AGY_COMM_RE = /^agy(\.exe)?$/i;
+
+/** Analisa a saída de `ps -eo pid=,ppid=,comm=` (macOS) em um mapa `pid -> { ppid, comm }`. */
+export function parsePsTable(output) {
+  const table = new Map();
+  for (const line of output.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const pid = Number.parseInt(m[1], 10);
+    const ppid = Number.parseInt(m[2], 10);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    table.set(pid, { ppid, comm: basename(m[3].trim()) });
+  }
+  return table;
+}
+
+/**
+ * Sobe a árvore de processos a partir do pai do hook até achar o processo `agy` (pulando wrappers como sh/bash).
+ * Só devolve um PID quando o nome do processo é `agy`, evitando associar a sessão a um shell passageiro ou ao
+ * processo compartilhado do Antigravity App.
+ */
+export function findAgyPid(opts = {}) {
+  const platform = opts.platform ?? process.platform;
+  const startPid = opts.ppid ?? process.ppid;
+  if (!Number.isInteger(startPid) || startPid <= 1) return undefined;
+
+  let inspect = opts.inspect;
+  if (!inspect) {
+    if (platform === 'linux') {
+      inspect = (pid) => {
+        const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
+        const open = raw.indexOf('(');
+        const close = raw.lastIndexOf(')');
+        if (open < 0 || close <= open) return undefined;
+        const comm = raw.slice(open + 1, close);
+        const fields = raw.slice(close + 2).split(' ');
+        return { comm, ppid: Number.parseInt(fields[1] ?? '', 10) };
+      };
+    } else if (platform === 'darwin') {
+      try {
+        const out = execFileSync('ps', ['-eo', 'pid=,ppid=,comm='], {
+          encoding: 'utf8',
+          timeout: 200,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const table = parsePsTable(out);
+        inspect = (pid) => table.get(pid);
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
+  if (!inspect) return undefined;
+  let cur = startPid;
+  for (let depth = 0; depth < 8 && Number.isInteger(cur) && cur > 1; depth++) {
+    let info;
+    try {
+      info = inspect(cur);
+    } catch {
+      return undefined;
+    }
+    if (!info) return undefined;
+    if (typeof info.comm === 'string' && AGY_COMM_RE.test(info.comm)) return cur;
+    if (!Number.isInteger(info.ppid) || info.ppid <= 1 || info.ppid === cur) return undefined;
+    cur = info.ppid;
+  }
+  return undefined;
+}
 
 function expandHome(p, home) {
   const abs = resolve(p.trim().replace(/^~(?=[\\/]|$)/, home).replace(/\$\{HOME\}|\$HOME\b/g, home));
@@ -78,6 +148,7 @@ function fitBody(payload) {
   return JSON.stringify({
     account: payload.account,
     antigravityHome: payload.antigravityHome,
+    ...(payload.pid ? { pid: payload.pid } : {}),
     event: {
       hookEventName: ev.hookEventName,
       conversationId: ev.conversationId,
@@ -110,7 +181,7 @@ function readStdin(timeoutMs = STDIN_TIMEOUT_MS) {
   });
 }
 
-export async function run(rawStdin, env = process.env, fetchImpl = fetch) {
+export async function run(rawStdin, env = process.env, fetchImpl = fetch, pid = findAgyPid()) {
   let input;
   try {
     input = JSON.parse(rawStdin);
@@ -123,7 +194,8 @@ export async function run(rawStdin, env = process.env, fetchImpl = fetch) {
   const { port } = readConfig(env);
   const antigravityHome = antigravityHomeOf(env, input);
   const account = accountOf(antigravityHome);
-  const body = fitBody({ account, antigravityHome, event: trimInput(input) });
+  const validPid = Number.isInteger(pid) && pid > 1 ? pid : undefined;
+  const body = fitBody({ account, antigravityHome, ...(validPid ? { pid: validPid } : {}), event: trimInput(input) });
 
   try {
     await fetchImpl(`http://127.0.0.1:${port}/api/antigravity/events`, {

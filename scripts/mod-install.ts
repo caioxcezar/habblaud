@@ -899,6 +899,8 @@ export interface ModUpdateResult {
   installed: boolean;
   /** Não deu para consultar o Claude Code em nenhuma conta (ex.: `claude` fora do PATH). */
   unavailable: boolean;
+  /** Alguma conta com o mod não pôde ser lida ou atualizada (o npm run update usa para retomar depois). */
+  failed: boolean;
   lines: Array<{ level: 'info' | 'warn'; text: string }>;
 }
 
@@ -908,7 +910,7 @@ export interface ModUpdateResult {
  * mensagens, dá a dica de rodar o mod:install. Nunca instala nada e nunca lança: qualquer falha vira um aviso.
  */
 export function updateInstalledMods(accounts: Array<{ dir: string; label: string }>, ctx: ModUpdateContext): ModUpdateResult {
-  const res: ModUpdateResult = { installed: false, unavailable: false, lines: [] };
+  const res: ModUpdateResult = { installed: false, unavailable: false, failed: false, lines: [] };
   if (!accounts.length) return res;
   // Um runner que nunca lança: qualquer exceção vira uma falha comum (o docker:up não pode cair por isso).
   const claude: ClaudeRunner = (args, env) => {
@@ -929,6 +931,7 @@ export function updateInstalledMods(accounts: Array<{ dir: string; label: string
     const env = accountEnv(ctx.env, dir, ctx.home);
     const state = readAccountState(claude, env);
     if ('error' in state) {
+      res.failed = true;
       res.lines.push({ level: 'warn', text: tr('mod na {0}: {1}', [label, state.error]) });
       continue;
     }
@@ -938,7 +941,11 @@ export function updateInstalledMods(accounts: Array<{ dir: string; label: string
       res.lines.push({ level: 'warn', text: tr('mod na {0}: {1}', [label, plan.message]) });
       continue;
     }
-    if (plan.action === 'update') res.lines.push(applyUpdate(plan.steps, { claude, env, version: ctx.version, label }));
+    if (plan.action === 'update') {
+      const line = applyUpdate(plan.steps, { claude, env, version: ctx.version, label });
+      if (line.level === 'warn') res.failed = true;
+      res.lines.push(line);
+    }
     // Tem o mod e não o plugin de mensagens (que veio depois): o docker:up não o instala sozinho, só dá a dica.
     if (plan.hint) res.lines.push({ level: 'info', text: tr('Dica para a {0}: {1}', [label, plan.hint]) });
   }

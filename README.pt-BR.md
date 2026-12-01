@@ -322,10 +322,17 @@ botão de configurações. Em **Sobre** ficam o link do que mudou e o botão **V
 versão também estão no [`CHANGELOG.md`](CHANGELOG.md)). Para atualizar:
 
 ```bash
-git pull
-npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run update           # busca a versão nova, npm ci, build e atualiza o que já está instalado
+npm run docker:up        # no Docker; no modo Node: pare o servidor e rode npm start
 ```
+
+O `npm run update` só avança a branch atual até o remoto que ela segue (fast-forward): com alterações locais, sem remoto
+seguido ou com commits locais que o remoto não tem, ele para e explica. Antes de mudar a pasta cria a tag
+`pre-update-<data>` (desfazer: `git reset --hard <tag>`). Depois roda `npm ci` e o build e atualiza só o que já está
+instalado: o mod nas contas que o têm, os hooks do Codex (só nas contas que já os têm, com a porta e a espera
+configuradas) e os do Antigravity (e o `--uso`, se estiver ligado). Nunca instala nada novo nem sobe o servidor. Se algo
+falhar no meio (ex.: o `npm ci`), rode `npm run update` de novo: ele retoma as etapas que faltam. `--dry-run` mostra o que faria, `--force` refaz tudo mesmo sem versão nova e
+`--test` também roda os testes. O jeito manual continua valendo: `git pull`, `npm install` e `npm run build`.
 
 > Se o `git pull` parar com "Your local changes to the following files would be overwritten by merge:
 > package-lock.json", rode `git checkout -- package-lock.json` e repita: até a 0.4.0, o `npm install` alterava esse
@@ -775,6 +782,7 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `HABBLAUD_CODEX_BIN` | `codex` do PATH (no Windows, `codex.exe`) | O binário do Codex que entrega as mensagens (`codex queue`), no modo Node ou no `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | ligado | `0` desliga o Antigravity no escritório. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | detecção automática | Pastas do Antigravity, separadas por vírgula (no lugar de `~/.gemini/antigravity*`); uma conta por pasta. |
+| `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Tempo de inatividade (em segundos, mínimo 60) para sessões do Antigravity quando nem travas de presença nem PIDs do host estão visíveis (ex.: Docker ou Antigravity App). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | De quantos em quantos segundos o servidor lê o `/usage` do `agy` (mínimo 60); `0` desliga (sobra o statusline). |
 | `HABBLAUD_AGY_BIN` | `agy` do PATH ou do instalador oficial | O executável do `agy` usado para ler o `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | ligado | `0` desliga a verificação de versão nova (uma consulta às releases do repositório no GitHub a cada 6 h). |

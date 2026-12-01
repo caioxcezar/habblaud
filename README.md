@@ -324,10 +324,19 @@ settings button. **About** has the link to what changed and the **Check now** bu
 are also in [`CHANGELOG.md`](CHANGELOG.md)). To update:
 
 ```bash
-git pull
-npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run update           # fetches the new version, npm ci, build and updates what is already installed
+npm run docker:up        # on Docker; in Node mode: stop the server and run npm start
 ```
+
+`npm run update` only moves the current branch forward to the remote it tracks (fast-forward): with local changes, no
+tracked remote or local commits the remote doesn't have, it stops and explains why. Before changing the folder it
+creates the `pre-update-<date>` tag (undo: `git reset --hard <tag>`). Then it runs `npm ci` and the build and updates
+only what is already installed: the mod in the accounts that have it, the Codex hooks (only in the accounts that already
+have them, keeping the configured port and wait) and the Antigravity ones (and `--uso`, if it's on). It never installs
+anything new nor starts the server. If something fails midway (e.g. `npm ci`), run `npm run update` again: it resumes the
+steps that are left. `--dry-run` shows what it would do,
+`--force` redoes everything even without a new version and `--test` also runs the tests. The manual way still works:
+`git pull`, `npm install` and `npm run build`.
 
 > If `git pull` stops with "Your local changes to the following files would be overwritten by merge:
 > package-lock.json", run `git checkout -- package-lock.json` and try again: up to 0.4.0, `npm install` changed that
@@ -777,6 +786,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | on | `0` turns Antigravity off in the office. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | automatic detection | Antigravity folders, comma-separated (instead of `~/.gemini/antigravity*`); one account per folder. |
+| `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Inactivity timeout (seconds, minimum 60) for Antigravity sessions when neither presence locks nor host PIDs are visible (e.g. Docker or Antigravity App). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | How often (seconds) the server reads agy's `/usage` (minimum 60); `0` turns it off (the statusline remains). |
 | `HABBLAUD_AGY_BIN` | `agy` from PATH or the official installer | The `agy` executable used to read `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | on | `0` turns off the new-version check (a request to the repository's releases on GitHub every 6 h). |

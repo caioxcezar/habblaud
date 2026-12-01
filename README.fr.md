@@ -338,10 +338,18 @@ le bouton des réglages. Dans **À propos**, vous trouverez le lien vers ce qui 
 maintenant** (les notes de chaque version sont aussi dans [`CHANGELOG.md`](CHANGELOG.md)). Pour mettre à jour :
 
 ```bash
-git pull
-npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run update           # récupère la nouvelle version, npm ci, build et met à jour ce qui est déjà installé
+npm run docker:up        # sous Docker ; en mode Node : arrêtez le serveur et lancez npm start
 ```
+
+`npm run update` ne fait qu'avancer la branche actuelle jusqu'au distant qu'elle suit (fast-forward) : avec des
+modifications locales, sans distant suivi ou avec des commits locaux que le distant n'a pas, il s'arrête et explique
+pourquoi. Avant de modifier le dossier, il crée le tag `pre-update-<date>` (annuler : `git reset --hard <tag>`). Puis il
+lance `npm ci` et le build, et met à jour seulement ce qui est déjà installé : le mod dans les comptes qui l'ont, les
+hooks de Codex (seulement dans les comptes qui les ont déjà, en gardant le port et l'attente configurés) et ceux
+d'Antigravity (et le `--uso`, s'il est activé). Il n'installe jamais rien de nouveau et ne démarre pas le serveur. Si
+quelque chose échoue en cours de route (ex. : le `npm ci`), relancez `npm run update` : il reprend les étapes restantes. `--dry-run` montre ce qu'il ferait, `--force` refait tout même sans nouvelle version et `--test` lance
+aussi les tests. La méthode manuelle reste valable : `git pull`, `npm install` et `npm run build`.
 
 > Si `git pull` s'arrête avec « Your local changes to the following files would be overwritten by merge:
 > package-lock.json », lancez `git checkout -- package-lock.json` et recommencez : jusqu'à la 0.4.0, `npm install`
@@ -816,6 +824,7 @@ Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chos
 | `HABBLAUD_CODEX_BIN` | `codex` du PATH (sous Windows, `codex.exe`) | Le binaire de Codex qui remet les messages (`codex queue`), en mode Node ou dans `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | activé | `0` désactive Antigravity dans le bureau. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | détection automatique | Dossiers d'Antigravity, séparés par des virgules (au lieu de `~/.gemini/antigravity*`) ; un compte par dossier. |
+| `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Délai d'inactivité (en secondes, minimum 60) pour les sessions Antigravity lorsque ni les verrous de présence ni les PIDs de l'hôte ne sont visibles (ex. : Docker ou Antigravity App). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | Toutes les combien de secondes le serveur lit le `/usage` d'`agy` (minimum 60) ; `0` le désactive (reste le statusline). |
 | `HABBLAUD_AGY_BIN` | `agy` du PATH ou de l'installateur officiel | L'exécutable d'`agy` utilisé pour lire le `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | activé | `0` désactive la vérification de nouvelle version (une requête aux releases du dépôt sur GitHub toutes les 6 h). |

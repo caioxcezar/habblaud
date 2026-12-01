@@ -5,6 +5,15 @@ estão fazendo: servidor Node sem dependências de runtime (`server/`), página 
 (`shared/`). Todo texto visível passa por `tr('texto em PT')`, com as traduções em `shared/locales/` (`npm run
 i18n:check`), e toda mudança visível entra em "Não lançado" no `CHANGELOG.md`. O resto está no `CONTRIBUTING.md`.
 
+## Fluxos de contribuição
+
+Use a skill correspondente ao pedido:
+
+- [Criar uma issue](skills/habblaud-create-issue/SKILL.md)
+- [Desenvolver uma issue](skills/habblaud-develop-issue/SKILL.md)
+- [Preparar ou abrir um pull request](skills/habblaud-open-pr/SKILL.md)
+- [Revisar, integrar e limpar um pull request](skills/habblaud-review-pr/SKILL.md)
+
 ## AVISO — Habblaud World: dados verdadeiros
 
 O código em `shared/world/` e `server/world/` decide o que o Habblaud envia ao Habblaud World. Modificá-lo (ou qualquer

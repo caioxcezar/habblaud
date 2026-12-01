@@ -31,7 +31,7 @@ export const CONFIG_NAME = 'antigravity-hook.json';
 export const HOOK_TIMEOUT_S = 5;
 
 const USAGE = tr(
-  'Uso: npm run antigravity:<install|uninstall|status> [-- opções]\n\n  install     acrescenta o hook "habblaud" em ~/.gemini/config/hooks.json (faz backup antes)\n  uninstall   remove o hook "habblaud" (os outros hooks ficam intactos)\n  status      mostra se o hook está instalado e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda o hook\n  --uso            também mostra a cota semanal no cartão de uso: acrescenta um statusLine em\n                   ~/.gemini/antigravity-cli/settings.json (com backup; um statusLine que não seja do Habblaud não é trocado)\n  -h, --help       mostra esta ajuda',
+  'Uso: npm run antigravity:<install|uninstall|status> [-- opções]\n\n  install     acrescenta o hook "habblaud" em ~/.gemini/config/hooks.json (faz backup antes)\n  uninstall   remove o hook "habblaud" (os outros hooks ficam intactos)\n  status      mostra se o hook está instalado e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda o hook\n  --uso            também mostra a cota semanal no cartão de uso: acrescenta um statusLine em\n                   ~/.gemini/antigravity-cli/settings.json (com backup; um statusLine que não seja do Habblaud não é trocado)\n  --somente-uso    só o statusline de uso, sem tocar nos hooks (o npm run update usa quando só ele está instalado)\n  -h, --help       mostra esta ajuda',
   [DEFAULT_PORT, MIN_NODE_MAJOR],
 );
 
@@ -205,6 +205,16 @@ function usageStatus(home: string, env: NodeJS.ProcessEnv): string {
   }
 }
 
+/** Porta gravada por uma instalação anterior em ~/.habblaud/antigravity-hook.json (undefined = não há). */
+export function readHookPort(home: string): number | undefined {
+  try {
+    const j = JSON.parse(readFileSync(join(home, '.habblaud', CONFIG_NAME), 'utf8')) as { port?: unknown };
+    return typeof j.port === 'number' && Number.isInteger(j.port) && j.port > 0 && j.port < 65_536 ? j.port : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function probeNode(bin: string | undefined): string | undefined {
   try {
     if (!bin) {
@@ -224,6 +234,8 @@ export interface CliOptions {
   port: number;
   node?: string;
   usage: boolean;
+  /** Só o statusline de uso: os hooks e o antigravity-hook.json ficam como estão. */
+  onlyUsage: boolean;
   help: boolean;
 }
 
@@ -233,6 +245,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     cmd: 'status',
     dryRun: false,
     usage: false,
+    onlyUsage: false,
     port: Number.isInteger(envPort) && envPort > 0 && envPort < 65_536 ? envPort : DEFAULT_PORT,
     help: false,
   };
@@ -244,6 +257,10 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       gotCmd = true;
     } else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--uso') opts.usage = true;
+    else if (a === '--somente-uso') {
+      opts.usage = true;
+      opts.onlyUsage = true;
+    }
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--port') {
       const n = Number(argv[++i]);
@@ -290,6 +307,11 @@ async function main(): Promise<void> {
     console.log(tr('Pastas do Antigravity encontradas: {0}', [dirs.length ? dirs.map((d) => tildify(d, home)).join(', ') : tr('nenhuma')]));
     console.log(usageStatus(home, process.env));
     console.log(tr('Habblaud em 127.0.0.1:{0}: {1}', [opts.port, up ? tr('respondendo') : tr('fora do ar')]));
+    return;
+  }
+
+  if (opts.cmd === 'install' && opts.onlyUsage) {
+    if (!installUsage(home, opts, process.env)) process.exitCode = 1;
     return;
   }
 
