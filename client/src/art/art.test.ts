@@ -27,6 +27,16 @@ function digest(data: Uint8ClampedArray): string {
   }
   return `${h >>> 0}:${g >>> 0}`;
 }
+/**
+ * Índice do primeiro byte diferente entre duas imagens (-1 = iguais, o tamanho menor = tamanhos diferentes). Compara
+ * exatamente como `toEqual`, mas sem a comparação profunda do Vitest elemento a elemento: num bloco de piso (65 536
+ * bytes) o `toEqual` levava ~300 ms, e a suíte inteira passava dos 5 s do teste (#58).
+ */
+function firstDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
+  return a.length === b.length ? -1 : n;
+}
 /** Quantos pixels opacos do buffer têm exatamente a cor `hex` (#rrggbb). */
 function countColor(buf: PixelBuf, hex: string): number {
   const n = parseInt(hex.slice(1), 16);
@@ -150,7 +160,7 @@ describe('personagens', () => {
   it('a direção direita espelha a esquerda', () => {
     const l = renderCharacter({ appearance: a, dir: 'left', pose: 'walk', frame: 1 });
     const r = renderCharacter({ appearance: a, dir: 'right', pose: 'walk', frame: 1 });
-    expect(r.buf.flipped().data).toEqual(l.buf.data);
+    expect(firstDiff(r.buf.flipped().data, l.buf.data)).toBe(-1);
   });
 
   it('variações de estilo geram sprites diferentes', () => {
@@ -578,7 +588,7 @@ describe('pisos e paredes', () => {
     for (const k of floors) {
       const a = floorChunk(k, 2, -1, { seed: 3, tint: '#c9d1dc', tint2: '#bdc6d3' });
       expect(a.countOpaque(), k).toBe(CHUNK_PX * CHUNK_PX);
-      expect(floorChunk(k, 2, -1, { seed: 3, tint: '#c9d1dc', tint2: '#bdc6d3' }).data).toEqual(a.data);
+      expect(firstDiff(floorChunk(k, 2, -1, { seed: 3, tint: '#c9d1dc', tint2: '#bdc6d3' }).data, a.data), k).toBe(-1);
     }
   });
 

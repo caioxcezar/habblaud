@@ -386,6 +386,10 @@ describe('BuildingUplink: conexão e remessas', () => {
     clock.advance(FAST.pingMs!);
     await waitFor(() => h.world.ws.open.length === 0, 'fechou pelo silêncio');
     expect(h.world.ws.pings).toBe(2);
+    // O servidor falso vê o fechamento antes do cliente: só depois do close do lado do cliente (onClosed, que desliga o
+    // connected e agenda a volta na mesma chamada) o timer da reconexão existe. Avançar o relógio antes disso não o
+    // dispara, e o teste esperava a reconexão para sempre (aparecia sob carga da suíte inteira; #58).
+    await waitFor(() => !h.uplink.status().connected, 'o cliente viu o fechamento');
     clock.advance(FAST.backoffMaxMs!);
     await waitFor(() => h.world.ws.connections.length === 2, 'reconectou');
   });
