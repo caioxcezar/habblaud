@@ -3413,4 +3413,6 @@ export const EN: Readonly<Record<string, string>> = {
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Resuming the interrupted update (return point: tag {0}).",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "Couldn't secure the file or directory permissions.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "Could not apply a private ACL to {0}. On Windows, use an NTFS volume and check that local policy allows PowerShell.",
+  "Antigravity: o começo de um transcript tem {0} MB a ler (acima de {1} MB); os totais desta conversa ficam só com o fim do arquivo.": "Antigravity: the start of a transcript has {0} MB to read (above {1} MB); this conversation's totals only count the end of the file.",
+  "Antigravity: não foi possível guardar o começo de um transcript ({0}); ele será lido de novo na próxima abertura.": "Antigravity: couldn't save the start of a transcript ({0}); it will be read again next time.",
 };

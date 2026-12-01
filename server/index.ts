@@ -152,6 +152,7 @@ const antigravity = antigravityDirs.length
       env: process.env,
       home: config.home,
       usageFile: join(config.usageDir, 'antigravity-quota.json'),
+      prefixCacheDir: join(config.dataDir, 'antigravity-prefix'),
     })
   : undefined;
 if (antigravity) agents.add(antigravity);
