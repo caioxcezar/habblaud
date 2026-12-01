@@ -20,13 +20,13 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { discoverClaudeDirs } from '../server/accounts/detect';
 import { hooksFilePath, inspectInstalled, isOurStatusLine, readHookPort, settingsFile } from './antigravity-install';
-import { discoverCodexHomes, isOurHandler, readHookConfig } from './codex-install';
+import { discoverCodexHomes, isOurHandler, isValidWait, readHookConfig } from './codex-install';
 import { makeClaudeRunner, readPackageVersion, updateInstalledMods } from './mod-install';
-import { readSettings, tildify } from './statusline-install';
+import { readSettings, shellQuote, tildify } from './statusline-install';
 import { tr } from '../shared/i18n';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,8 +68,10 @@ export function parseArgs(argv: string[]): UpdateOptions {
 
 export interface GitState {
   branch: string;
-  /** O remoto que a branch segue (ex.: origin/main); undefined = não segue nenhum. */
+  /** A referência seguida pela branch (ex.: origin/main). */
   upstream?: string;
+  /** Nome configurado do remoto; "." indica outra branch do mesmo repositório. */
+  remote?: string;
   /** `git status --porcelain` não vazio. */
   dirty: boolean;
   /** Commits locais que o remoto não tem / commits do remoto que a pasta não tem (depois do fetch). */
@@ -108,15 +110,9 @@ export function planRun(git: GitPlan, pending: PendingUpdate | undefined, force:
   return { action: 'run', fastForward, resume: !!pending };
 }
 
-export interface CodexHome {
-  dir: string;
-  /** O nome da pasta (o que `codex:install -- --conta` espera, ex.: .codex). */
-  id: string;
-}
-
 export interface Installed {
   /** Pastas do Codex cujo hooks.json tem os hooks do Habblaud (só elas são atualizadas). */
-  codexHomes: CodexHome[];
+  codexHomes: string[];
   /** O hooks.json do Antigravity tem a chave "habblaud". */
   antigravity: boolean;
   /** O settings.json do agy tem o statusLine do Habblaud (antigravity:install -- --uso). */
@@ -142,26 +138,28 @@ export function codexHasOurHooks(file: Rec): boolean {
 
 const validPort = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 65_536;
 
-/**
- * Os instaladores a rodar de novo (os mesmos `npm run` que a pessoa rodaria), só para o que já existe e com a
- * configuração já gravada: o Codex uma vez por pasta que tem os hooks (`--conta`), com `--port` e `--espera`; o
- * Antigravity com hooks (e `--uso` se o statusline também está lá) ou, só com o statusline, `--somente-uso`.
- */
-export function reinstallSteps(i: Installed, cfg: SavedConfig = {}): Array<{ label: string; args: string[] }> {
-  const steps: Array<{ label: string; args: string[] }> = [];
-  const codexExtra = [...(validPort(cfg.codexPort) ? ['--port', String(cfg.codexPort)] : []), ...(typeof cfg.codexWaitS === 'number' && Number.isInteger(cfg.codexWaitS) ? ['--espera', String(cfg.codexWaitS)] : [])];
-  for (const h of i.codexHomes) {
-    steps.push({ label: tr('Hooks do Codex ({0})', [h.id]), args: ['run', 'codex:install', '--', '--conta', h.id, ...codexExtra] });
+interface ReinstallStep {
+  label: string;
+  installer: 'codex' | 'antigravity';
+  args: string[];
+}
+
+/** Planeja uma reinstalação por pasta do Codex já configurada e atualiza só as integrações existentes do Antigravity. */
+export function reinstallSteps(i: Installed, cfg: SavedConfig = {}): ReinstallStep[] {
+  const steps: ReinstallStep[] = [];
+  const codexExtra = [...(validPort(cfg.codexPort) ? ['--port', String(cfg.codexPort)] : []), ...(isValidWait(cfg.codexWaitS) ? ['--espera', String(cfg.codexWaitS)] : [])];
+  for (const dir of i.codexHomes) {
+    steps.push({ label: tr('Hooks do Codex ({0})', [dir]), installer: 'codex', args: ['--conta', dir, ...codexExtra] });
   }
   const agyPort = validPort(cfg.antigravityPort) ? ['--port', String(cfg.antigravityPort)] : [];
   if (i.antigravity) {
     steps.push(
       i.antigravityUsage
-        ? { label: tr('Hooks e uso do Antigravity'), args: ['run', 'antigravity:install', '--', '--uso', ...agyPort] }
-        : { label: tr('Hooks do Antigravity'), args: ['run', 'antigravity:install', ...(agyPort.length ? ['--', ...agyPort] : [])] },
+        ? { label: tr('Hooks e uso do Antigravity'), installer: 'antigravity', args: ['--uso', ...agyPort] }
+        : { label: tr('Hooks do Antigravity'), installer: 'antigravity', args: agyPort },
     );
   } else if (i.antigravityUsage) {
-    steps.push({ label: tr('Uso do Antigravity (statusline)'), args: ['run', 'antigravity:install', '--', '--somente-uso'] });
+    steps.push({ label: tr('Uso do Antigravity (statusline)'), installer: 'antigravity', args: ['--somente-uso'] });
   }
   return steps;
 }
@@ -175,8 +173,7 @@ export function detectInstalled(env: NodeJS.ProcessEnv, home: string): Installed
     .dirs.filter((dir) => {
       const read = readSettings(join(dir, 'hooks.json'));
       return 'settings' in read && codexHasOurHooks(read.settings);
-    })
-    .map((dir) => ({ dir, id: basename(dir) }));
+    });
   const agyHooks = readSettings(hooksFilePath(home));
   const agySettings = readSettings(settingsFile(home));
   return {
@@ -214,8 +211,8 @@ export function clearPending(gitDir: string): void {
   rmSync(join(gitDir, PENDING_FILE), { force: true });
 }
 
-function git(args: string[]): { code: number; out: string; err: string } {
-  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+function git(args: string[], cwd = ROOT): { code: number; out: string; err: string } {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
   return { code: r.status ?? 1, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
 }
 
@@ -226,8 +223,7 @@ function gitDir(): string {
 
 /**
  * npm com a saída à vista. Rodando por `npm run update`, usa o mesmo npm (npm_execpath) pelo Node, sem shell. Sem ele,
- * o `npm` do PATH: no Windows é um .cmd, que só roda pelo shell, então vai como uma linha só (os argumentos são fixos
- * ou nomes de pasta conferidos, nunca texto livre do usuário).
+ * o `npm` do PATH: os argumentos destas etapas são fixos. Os instaladores recebem seus argumentos diretamente pelo Node.
  */
 function npm(args: string[]): number {
   const cli = process.env.npm_execpath;
@@ -240,19 +236,33 @@ function npm(args: string[]): number {
   return r.status ?? 1;
 }
 
-function readGitState(): GitState {
-  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).out || 'HEAD';
-  const up = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+export function readGitState(cwd = ROOT): GitState {
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd).out || 'HEAD';
+  const up = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], cwd);
   const upstream = up.code === 0 && up.out ? up.out : undefined;
-  const dirty = git(['status', '--porcelain']).out.length > 0;
+  const remote = upstream ? git(['config', '--get', `branch.${branch}.remote`], cwd).out || undefined : undefined;
+  const dirty = git(['status', '--porcelain'], cwd).out.length > 0;
   let ahead = 0;
   let behind = 0;
   if (upstream) {
-    const [a, b] = git(['rev-list', '--left-right', '--count', `HEAD...${upstream}`]).out.split(/\s+/).map(Number);
+    const [a, b] = git(['rev-list', '--left-right', '--count', 'HEAD...@{u}'], cwd).out.split(/\s+/).map(Number);
     ahead = Number.isFinite(a) ? a : 0;
     behind = Number.isFinite(b) ? b : 0;
   }
-  return { branch, upstream, dirty, ahead, behind };
+  return { branch, upstream, remote, dirty, ahead, behind };
+}
+
+/** A referência de uma branch local já está disponível no repositório. */
+export function fetchArgs(state: GitState): string[] | undefined {
+  if (state.remote && state.remote !== '.') return ['fetch', '--tags', '--prune', '--', state.remote];
+}
+
+function manualCommand({ installer, args }: ReinstallStep): string {
+  const flags = args.map((arg, i) => {
+    if (args[i - 1] !== '--conta') return arg;
+    return process.platform === 'win32' ? `'${arg.replace(/'/g, "''")}'` : shellQuote(arg);
+  });
+  return `run ${installer}:install${flags.length ? ` -- ${flags.join(' ')}` : ''}`;
 }
 
 function stamp(d: Date): string {
@@ -279,9 +289,13 @@ function finalStep(env: NodeJS.ProcessEnv, home: string): number {
   let failed = 0;
   for (const s of reinstallSteps(installed, readSavedConfig(home))) {
     say(`\n==> ${s.label}`);
-    if (npm(s.args) !== 0) {
+    // Caminhos vindos da descoberta podem ter espaços ou caracteres especiais de shell.
+    const r = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'scripts', `${s.installer}-install.ts`), 'install', ...s.args], {
+      cwd: ROOT, stdio: 'inherit', windowsHide: true,
+    });
+    if (r.status !== 0) {
       failed++;
-      say(tr('  ! falhou; rode à mão: npm {0}', [s.args.join(' ')]));
+      say(tr('  ! falhou; rode à mão: npm {0}', [manualCommand(s)]));
     }
   }
 
@@ -311,10 +325,10 @@ async function main(): Promise<void> {
 
   // 1. O que há de novo no remoto (o fetch não mexe na pasta) e se há uma atualização pela metade.
   let state = readGitState();
-  if (state.upstream) {
-    const remote = state.upstream.split('/')[0];
-    say(tr('==> Buscando novidades em {0}', [state.upstream]));
-    const f = git(['fetch', remote, '--tags', '--prune']);
+  const fetch = fetchArgs(state);
+  if (fetch) {
+    say(tr('==> Buscando novidades em {0}', [state.upstream!]));
+    const f = git(fetch);
     if (f.code !== 0) throw new Fatal(tr('o git fetch falhou: {0}', [f.err || String(f.code)]));
     state = readGitState();
   }
@@ -335,7 +349,7 @@ async function main(): Promise<void> {
     say(tr('[dry-run] rodaria npm ci e npm run build{0}', [opts.test ? tr(' e npm test') : '']));
     say(tr('[dry-run] conferiria o mod do Habblaud em {0} conta(s) do Claude Code', [discoverClaudeDirs(env, home).length]));
     const steps = reinstallSteps(detectInstalled(env, home), readSavedConfig(home));
-    for (const s of steps) say(tr('[dry-run] {0}: npm {1}', [s.label, s.args.join(' ')]));
+    for (const s of steps) say(tr('[dry-run] {0}: npm {1}', [s.label, manualCommand(s)]));
     if (!steps.length) say(tr('[dry-run] nenhum hook do Codex ou do Antigravity instalado: nada a reinstalar'));
     return;
   }
@@ -350,7 +364,7 @@ async function main(): Promise<void> {
   }
   writePending(dir, { tag, from: pending?.from ?? before, startedAt: pending?.startedAt ?? Date.now() });
   if (run.fastForward) {
-    const m = git(['merge', '--ff-only', state.upstream!]);
+    const m = git(['merge', '--ff-only', '@{u}']);
     if (m.code !== 0) throw new Fatal(tr('o fast-forward falhou: {0}', [m.err || String(m.code)]));
   }
   const from = pending?.from ?? before;
