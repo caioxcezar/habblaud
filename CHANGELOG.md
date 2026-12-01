@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **`npm run update`: atualizar com um comando.** Busca a versão nova no remoto que a branch segue e só avança por
+  fast-forward (com alterações locais, sem remoto seguido ou com commits locais, para e explica), cria a tag
+  `pre-update-<data>` para desfazer, roda `npm ci` e o build e atualiza só o que já está instalado: o mod nas contas que o
+  têm, os hooks do Codex e os do Antigravity (com o `--uso`, se estiver ligado). Nunca instala nada novo nem sobe o
+  servidor. Opções: `--dry-run`, `--force` e `--test`.
+
 ## [1.2.0] - 2026-12-01
 
 ### Adicionado
