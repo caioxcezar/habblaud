@@ -294,7 +294,9 @@ credenciais › Instalar certificado › Certificado de CA), conferindo a impres
   Com o `codex` instalado (modo Node), o painel também oferece o **Codex**: o pedido começa um agente sem tela
   (`codex exec`) na pasta, que fica no escritório por até 2 h depois de cada turno e recebe as instruções seguintes
   pela caixa de mensagens (`codex exec resume`, um turno por vez). Valem o sandbox e as aprovações da sua configuração
-  do Codex, e a pasta precisa ser confiável para ele. **Vem desligado:** precisa de `HABBLAUD_PTY=1` (a mesma liberação do
+  do Codex, e a pasta precisa ser confiável para ele. Com o `agy` instalado, oferece também o **Antigravity**: uma
+  conversa nova do Antigravity CLI sem tela (`agy -p`), com o mesmo comportamento; as instruções seguintes vão pelas
+  mensagens ao agy, e o que precisaria de aprovação o `agy` nega sozinho. **Vem desligado:** precisa de `HABBLAUD_PTY=1` (a mesma liberação do
   [terminal interativo](#terminal-interativo-assumir-nova-sessão-e-encerrar); no Docker, ponha no `.env` e deixe o
   `npm run codex:bridge` rodando no computador) e, pelo celular, também de `spawn` no `HABBLAUD_REMOTE_ALLOW`.
 - **Ditado** (no Novo agente e na caixa de mensagem): precisa de `whisper-cli` e `ffmpeg` (`brew install whisper-cpp

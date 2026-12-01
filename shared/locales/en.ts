@@ -2357,7 +2357,6 @@ export const EN: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · answer in Claude Code: this request didn't reach Habblaud or timed out",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa um agente do Claude Code ou do Codex no computador": "New agent: starts a Claude Code or Codex agent on the computer",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Screenshot taken by the agent",
@@ -3526,5 +3525,10 @@ export const EN: Readonly<Record<string, string>> = {
   "o texto tem caracteres que não dá para mandar ao {0}": "the text has characters that can't be sent to {0}",
   "o turno do Codex falhou": "the Codex turn failed",
   "Precisou de permissão: continue no Codex": "Needed permission: continue in Codex",
-  "Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "Running: Codex has started on the computer and shows up in the office in a moment. Send further instructions through the agent's message box.",
+  "a pasta do Antigravity CLI (~/.gemini/antigravity-cli) não foi encontrada": "the Antigravity CLI folder (~/.gemini/antigravity-cli) wasn't found",
+  "Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.": "Starts a new headless Antigravity CLI conversation on the computer right away (agy -p), in the chosen folder, working on the request. Further instructions go through the agent's message box, one at a time. Anything that would need approval is denied by agy on its own, and the agent tells you.",
+  "Novo agente: começa um agente do Claude Code, do Codex ou do Antigravity no computador": "New agent: starts a Claude Code, Codex or Antigravity agent on the computer",
+  "   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).": "   New Antigravity agent: on ({0} -p; further instructions go through the agy messages).",
+  "o Antigravity precisa de um pedido": "Antigravity needs a request",
+  "Rodando: o {0} já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "Running: {0} has started on the computer and shows up in the office in a moment. Send further instructions through the agent's message box.",
 };

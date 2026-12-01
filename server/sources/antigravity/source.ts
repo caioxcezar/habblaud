@@ -1,7 +1,8 @@
 // Fonte de agentes do Antigravity (AgentSource 'antigravity', ver sources/source.ts): acompanha Google Antigravity
 // App (`~/.gemini/antigravity`) e Antigravity CLI (`~/.gemini/antigravity-cli`). Alimenta o Office a partir dos
 // transcripts em `brain/<conversationId>/.system_generated/logs/transcript.jsonl` e recebe eventos ao vivo dos hooks
-// (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events).
+// (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events). As conversas começadas pelo Novo agente
+// (`agy -p`; spawn/antigravity.ts) ficam presentes enquanto o Habblaud as segura (opção `held`), com a pasta escolhida.
 import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { rec, str, type Rec } from '../../json';
@@ -101,6 +102,11 @@ export interface AntigravitySourceOptions {
   maxPrefixBytes?: number;
   /** Sobrescreve a leitura do começo (testes contam as leituras). */
   scanPrefix?: typeof scanAntigravityPrefix;
+  /**
+   * Conversas sem tela começadas pelo Habblaud (Novo agente; spawn/headless.ts) numa conta (`configDir`), com a pasta
+   * do projeto: ficam no escritório mesmo sem a trava de presença, que o `agy -p` só segura durante o turno.
+   */
+  held?: (configDir: string) => ReadonlyArray<{ id: string; cwd: string }>;
 }
 
 /** Teto padrão do começo de um transcript lido de uma vez. */
@@ -422,6 +428,7 @@ export class AntigravitySource implements AgentSource, HookLive {
 
     for (const acc of this.accounts) {
       const accLocks = allLocks?.get(acc.dir);
+      const held = this.heldOf(acc);
       const brainDir = join(acc.dir, BRAIN_DIR);
       let entries;
       try {
@@ -455,9 +462,10 @@ export class AntigravitySource implements AgentSource, HookLive {
         const lockPid = accLocks?.get(ent.name);
         const locked = lockPid !== undefined;
         const recent = now - st.mtimeMs <= this.timeoutMs;
-        if (!locked && !recent && !existing) continue;
+        const heldCwd = held.get(ent.name);
+        if (!locked && !recent && !existing && heldCwd === undefined) continue;
 
-        if (locked) {
+        if (locked || heldCwd !== undefined) {
           this.closedAtMtime.delete(agentId);
         } else if (!existing) {
           // Conversa com arquivo de trava em presence/ mas sem trava ativa: já foi encerrada.
@@ -472,6 +480,8 @@ export class AntigravitySource implements AgentSource, HookLive {
         // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
         const t = existing ?? this.ensureTracked(acc, ent.name, now);
+        // A pasta em que o Habblaud começou a conversa vale mais que a adivinhada pelo primeiro arquivo.
+        if (heldCwd !== undefined && !t.entered) t.cwd = heldCwd;
         t.transcriptMtimeMs = Math.max(t.transcriptMtimeMs ?? 0, st.mtimeMs);
         if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
         if (locked) {
@@ -494,6 +504,9 @@ export class AntigravitySource implements AgentSource, HookLive {
       if (lockPid !== undefined) {
         t.hadLock = true;
         t.pid = lockPid;
+        t.missingSince = undefined;
+      } else if (this.heldOf(t.account).has(t.conversationId)) {
+        // Conversa sem tela do Habblaud entre um turno e outro: continua no escritório.
         t.missingSince = undefined;
       } else if (accLocks !== undefined && (t.hadLock || hasPresenceLockFile(t.account.dir, t.conversationId))) {
         if (t.missingSince === undefined) t.missingSince = now;
@@ -530,6 +543,18 @@ export class AntigravitySource implements AgentSource, HookLive {
    * (messages/antigravity.ts). Na dúvida, não: no Docker, no App, com a trava ou o PID de outro `agy`, com um evento
    * de hook recente que não é do Habblaud, ou sem trava legível nem PID conhecido. Devolve o id e a pasta da conversa.
    */
+  /** Pasta da conta do Antigravity CLI (`~/.gemini/antigravity-cli`), onde o `agy` grava as conversas. */
+  cliConfigDir(): string | undefined {
+    return this.accounts.find((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli')?.configDir;
+  }
+
+  /** Conversas que o Habblaud segura nesta conta (id → pasta). */
+  private heldOf(acc: AntigravityAccount): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const c of this.opts.held?.(acc.configDir) ?? []) if (isConversationId(c.id)) out.set(c.id, c.cwd);
+    return out;
+  }
+
   closedConversation(agentId: string, isOwn: (pid: number) => boolean): { conversationId: string; cwd: string } | undefined {
     const t = this.tracked.get(agentId);
     if (!t || !t.entered || !t.cwd || this.inDocker) return undefined;

@@ -8,10 +8,10 @@
 // - modo Node: o próprio servidor;
 // - Docker: o auxiliar do host (scripts/codex-bridge.ts, npm run codex:bridge) busca os pedidos em
 //   POST /api/host/spawn/poll, confere a pasta, roda e confirma em POST /api/host/spawn/ack.
-// Provedores (issue #36): o corpo pode trazer `provider` ('claude', o padrão, ou 'codex'). O do Codex roda só no modo
-// Node e precisa de pedido: `codex exec --json` na pasta (spawn/codex.ts), e a conversa fica com o Habblaud
-// (spawn/headless.ts) para receber as instruções seguintes pela caixa de mensagens. GET /api/spawn diz quais estão
-// disponíveis aqui.
+// Provedores (issues #36 e #37): o corpo pode trazer `provider` ('claude', o padrão, 'codex' ou 'antigravity'). Os
+// outros rodam só no modo Node e precisam de pedido: `codex exec --json` (spawn/codex.ts) ou `agy -p` (spawn/
+// antigravity.ts) na pasta, e a conversa fica com o Habblaud (spawn/headless.ts) para receber as instruções seguintes
+// pela caixa de mensagens. GET /api/spawn diz quais estão disponíveis aqui.
 // Anexos (spawn/attachments.ts): quem roda grava os arquivos em ~/.habblaud/attachments/ e põe os caminhos no fim
 // do pedido. Sem shell (execFile), com prazo, e o pedido vai depois de `--` (nunca vira opção nem subcomando).
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
@@ -50,7 +50,7 @@ export interface SpawnRequest {
 }
 
 /** Ferramentas que o Novo agente sabe começar. */
-export const SPAWN_PROVIDERS = ['claude', 'codex'] as const;
+export const SPAWN_PROVIDERS = ['claude', 'codex', 'antigravity'] as const;
 export type SpawnProvider = (typeof SPAWN_PROVIDERS)[number];
 
 /** Começa um agente de um provedor que não é o Claude Code (modo Node). */
@@ -65,7 +65,7 @@ export function parseProvider(raw: unknown): SpawnProvider | undefined {
 
 /** Nome da ferramenta para as mensagens. */
 export function providerName(p: SpawnProvider): string {
-  return p === 'codex' ? 'Codex' : 'Claude Code';
+  return p === 'codex' ? 'Codex' : p === 'antigravity' ? 'Antigravity' : 'Claude Code';
 }
 
 export type SpawnStatus = 'queued' | 'sent' | 'opened' | 'failed';

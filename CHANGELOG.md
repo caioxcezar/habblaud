@@ -21,6 +21,14 @@ do meio (0.**3**.0).
   dele: sem `--dangerously-*`, `--skip-git-repo-check`, `--trust`, `-c`, `--sandbox`; uma pasta que o Codex não acha
   confiável é recusada com a explicação. Erros do turno (ex.: limite de uso) aparecem no agente. Só no modo Node (no
   Docker, o Novo agente continua só com o Claude Code). O Novo agente do Claude Code não muda. (#36)
+- **Novo agente do Antigravity.** Com o `agy` instalado (modo Node), o painel **Novo agente** também oferece o
+  **Antigravity**: a pasta e o pedido começam uma conversa nova do Antigravity CLI sem tela
+  (`agy --print=<pedido> --output-format=stream-json`), que aparece no escritório na pasta escolhida e continua lá por
+  até 2 h depois de cada turno. As instruções seguintes vão pela caixa **Mandar mensagem**, pelo entregador da #18
+  (`agy --conversation <id> -p`), uma de cada vez e só depois que o turno anterior termina, então o histórico não
+  bifurca. O que precisaria de aprovação o `agy` sem tela nega sozinho, e isso aparece no agente como **Precisou de
+  permissão**. Nunca usa `--dangerously-skip-permissions`, `--mode`, `--settings` nem `--model`. O Antigravity App fica
+  de fora (não tem CLI). (#37)
 
 ## [1.5.0] - 2026-12-01
 
