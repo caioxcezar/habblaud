@@ -40,6 +40,8 @@ export const RECENT_SESSION_MS = 30 * 60_000;
 export const MIN_SESSION_TIMEOUT_S = 60;
 /** Folga antes de fechar uma sessão cuja trava ou PID sumiu (mesmo padrão de Claude Code e Codex). */
 export const CLOSE_AFTER_MISSING_MS = 1_500;
+/** Evento de hook de um `agy` que não é do Habblaud há menos que isto: a conversa pode estar aberta. */
+export const HOOK_QUIET_MS = 2 * 60_000;
 /** 'working' sem nenhuma escrita no transcript nem evento de hook por este tempo: volta para ocioso. */
 export const WORKING_QUIET_MS = 10 * 60_000;
 /** Janela inicial lida do fim de transcripts grandes ao abrir uma conversa (1 MB). */
@@ -135,6 +137,12 @@ interface TrackedConversation {
   hadLock: boolean;
   /** Quando a trava ou o processo sumiu (folga CLOSE_AFTER_MISSING_MS antes de fechar). */
   missingSince?: number;
+  /** Quem segura a trava de presença na última varredura (undefined = ninguém ou sem como ler). */
+  lockPid?: number;
+  /** A última varredura conseguiu ler as travas de presença desta conta (Linux, fora do Docker, com `presence/`). */
+  locksKnown?: boolean;
+  /** PID mandado pelo último evento de hook (undefined = o hook não mandou). */
+  lastHookPid?: number;
 }
 
 
@@ -333,6 +341,7 @@ export class AntigravitySource implements AgentSource, HookLive {
     t.lastHookAt = now;
     t.missingSince = undefined;
     const pid = !this.inDocker && meta?.pid !== undefined && Number.isInteger(meta.pid) && meta.pid > 1 ? meta.pid : undefined;
+    t.lastHookPid = pid;
     if (pid !== undefined) {
       // Sem trava de presença (ex.: macOS), o mesmo `agy` pode trocar de conversa (`/new`, `/resume`):
       // SessionStart encerra a anterior na hora; outros eventos devolvem-na ao timeout de inatividade.
@@ -479,6 +488,8 @@ export class AntigravitySource implements AgentSource, HookLive {
       const accLocks = allLocks?.get(t.account.dir);
       const lockPid = accLocks?.get(t.conversationId);
       const lastActivity = Math.max(t.lastSeenAt, t.lastHookAt);
+      t.lockPid = lockPid;
+      t.locksKnown = accLocks !== undefined;
 
       if (lockPid !== undefined) {
         t.hadLock = true;
@@ -511,6 +522,26 @@ export class AntigravitySource implements AgentSource, HookLive {
         this.opts.office.setStatus(id, 'idle');
       }
     }
+  }
+
+  /**
+   * Conversa do Antigravity CLI que comprovadamente nenhum `agy` mantém aberta agora, fora os `agy -p` do próprio
+   * Habblaud (`isOwn`): só nela dá para mandar mensagem por `agy --conversation <id> -p` sem bifurcar o histórico
+   * (messages/antigravity.ts). Na dúvida, não: no Docker, no App, com a trava ou o PID de outro `agy`, com um evento
+   * de hook recente que não é do Habblaud, ou sem trava legível nem PID conhecido. Devolve o id e a pasta da conversa.
+   */
+  closedConversation(agentId: string, isOwn: (pid: number) => boolean): { conversationId: string; cwd: string } | undefined {
+    const t = this.tracked.get(agentId);
+    if (!t || !t.entered || !t.cwd || this.inDocker) return undefined;
+    // O `agy` só retoma conversas da pasta dele (~/.gemini/antigravity-cli); as do App ficam de fora.
+    if (basename(t.account.configDir).toLowerCase() !== 'antigravity-cli') return undefined;
+    const foreign = (pid: number | undefined): boolean => pid !== undefined && !isOwn(pid);
+    if (foreign(t.lockPid)) return undefined;
+    if (foreign(t.pid) && this.isAlive(t.pid!)) return undefined;
+    if (t.lastHookAt && this.now() - t.lastHookAt < HOOK_QUIET_MS && (t.lastHookPid === undefined || !isOwn(t.lastHookPid))) return undefined;
+    // Sem trava legível, só um PID conhecido (já morto ou do Habblaud) prova que a conversa fechou.
+    if (!t.locksKnown && t.pid === undefined) return undefined;
+    return { conversationId: t.conversationId, cwd: t.cwd };
   }
 
   private closeTracked(t: TrackedConversation): void {

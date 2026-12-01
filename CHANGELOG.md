@@ -10,6 +10,18 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Antigravity: mandar mensagens às conversas fechadas do `agy` pelo escritório.** Com o `agy` instalado e o Habblaud
+  fora do Docker, a caixa **Mandar mensagem** passa a funcionar para conversas da CLI que não estão abertas em nenhum
+  `agy` (conferido pela trava de presença ou pelo PID do `agy`, e sem eventos de hook recentes de outro `agy`): o
+  servidor roda `agy --conversation <id> -p <texto> --output-format json` na pasta da conversa, sem shell, e a resposta
+  aparece no agente. Com a conversa aberta num `agy` interativo, a caixa continua mandando responder no Antigravity,
+  porque um turno vindo de fora bifurcaria o histórico. Uma mensagem por vez por conversa; nunca aprova ferramentas
+  (o que o `agy` sem tela nega vira a atividade **Precisou de permissão** no agente) nem muda a configuração do `agy`
+  (`--disable-slash-commands`). `HABBLAUD_ANTIGRAVITY_MENSAGENS=0` desliga só isso. É a base para o Novo agente do
+  Antigravity (#37). (#18)
+
 ## [1.4.0] - 2026-12-01
 
 ### Adicionado
