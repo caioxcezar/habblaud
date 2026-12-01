@@ -2,13 +2,13 @@
 // resolve a conta pelo caminho do diretório no host (ou no container) e entrega o evento à fonte ao vivo (HookLive).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAbsolute, resolve } from 'node:path';
+import { rec, type Rec } from '../json';
 import type { AccountEntry } from '../accounts/service';
 import { HttpError, readJson, sendJson } from '../http/app';
 import { errMsg, log } from '../log';
 import type { HookLive } from '../sources/live';
 import { tr } from '../../shared/i18n';
 
-type Rec = Record<string, unknown>;
 
 export interface ProviderHookEvent {
   account?: string;
@@ -25,10 +25,6 @@ export interface ProviderEventSpec {
   label: string;
   /** Prefixo para log.warnOnce (ex.: 'codex-event', 'antigravity-event'). */
   logKey: string;
-}
-
-function rec(v: unknown): Rec | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
 }
 
 function shortStr(v: unknown, max: number): string | undefined {

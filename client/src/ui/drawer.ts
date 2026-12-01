@@ -206,7 +206,8 @@ class AgentView {
   private accProv: HTMLElement;
   private accEmail: HTMLElement;
   /** Dica dos hooks do Codex (ao vivo e aprovar pelo escritório), na gaveta de um agente do Codex. */
-  private codexHint: HTMLElement;
+  /** Dica "como ter o ao vivo" de uma ferramenta externa (Codex / Antigravity). */
+  private liveHint: HTMLElement;
   private roomBtn: HTMLButtonElement;
   private roomName: HTMLElement;
   private gone: HTMLElement;
@@ -401,7 +402,7 @@ class AgentView {
       ['bg', tr('Execução')],
     ]);
     const statsSec = section(tr('Estatísticas'), this.stats.el);
-    this.codexHint = h('p', { class: 'ui-codex-hint', hidden: true }, ...richText(CODEX_LIVE_HINT));
+    this.liveHint = h('p', { class: 'ui-live-hint', hidden: true }, ...richText(CODEX_LIVE_HINT));
 
     this.el = h(
       'div',
@@ -424,7 +425,7 @@ class AgentView {
       this.teamSec.el,
       this.timelineSec.el,
       statsSec.el,
-      this.codexHint,
+      this.liveHint,
     );
   }
 
@@ -664,11 +665,11 @@ class AgentView {
 
     // Codex / Antigravity: como ter o ao vivo pelos hooks locais.
     const showLiveHint = external && a.kind === 'main' && !!live && !this.ctx.store.replaying;
-    if (showLiveHint && this.codexHint.dataset.provider !== provider) {
-      this.codexHint.dataset.provider = provider;
-      this.codexHint.replaceChildren(...richText(codex ? CODEX_LIVE_HINT : ANTIGRAVITY_LIVE_HINT));
+    if (showLiveHint && this.liveHint.dataset.provider !== provider) {
+      this.liveHint.dataset.provider = provider;
+      this.liveHint.replaceChildren(...richText(codex ? CODEX_LIVE_HINT : ANTIGRAVITY_LIVE_HINT));
     }
-    setHidden(this.codexHint, !showLiveHint);
+    setHidden(this.liveHint, !showLiveHint);
   }
 
   /** Lista as perguntas pendentes com as opções, só para leitura (sem o pedido no escritório, a resposta é no Claude Code). */

@@ -4,6 +4,7 @@
 // (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { rec, str, type Rec } from '../../json';
 import { maskSecrets, truncate } from '../../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService } from '../../accounts/service';
@@ -84,14 +85,17 @@ interface TrackedConversation {
   hookSeq: number;
 }
 
-type Rec = Record<string, unknown>;
 
-function rec(v: unknown): Rec | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : undefined;
+/** Separadores unificados em `/`, sem barra no fim; letra de drive (C:/...) sem diferenciar maiúsculas. */
+function normPath(p: string): string {
+  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[A-Za-z]:\//.test(s) ? s.toLowerCase() : s;
 }
 
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+/** `path` está dentro de `dir`? Aceita `/` e `\\` nos dois (o hook do Windows manda caminhos com `\\`). */
+export function isInsideDir(path: string, dir: string): boolean {
+  const d = normPath(dir);
+  return !!d && normPath(path).startsWith(`${d}/`);
 }
 
 function cwdFromHook(input: Rec): string | undefined {
@@ -352,7 +356,7 @@ export class AntigravitySource implements AgentSource, HookLive {
 
         // Só escrita recente segura a conversa: um transcript antigo que ainda existe não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
-        const t = existing ?? this.ensureTracked(acc, ent.name, Math.max(st.mtimeMs, now));
+        const t = existing ?? this.ensureTracked(acc, ent.name, now);
         if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
         this.readTail(t);
       }
@@ -377,9 +381,9 @@ export class AntigravitySource implements AgentSource, HookLive {
   private resolveAccount(account: string | undefined, transcriptPath: string | undefined): AntigravityAccount | undefined {
     if (account && this.byId.has(account)) return this.byId.get(account);
     if (transcriptPath) {
-      const abs = resolve(transcriptPath);
+      const candidates = [transcriptPath, resolve(transcriptPath)];
       for (const acc of this.accounts) {
-        if (abs.startsWith(`${acc.configDir}/`) || abs.startsWith(`${acc.dir}/`)) return acc;
+        if (candidates.some((p) => isInsideDir(p, acc.configDir) || isInsideDir(p, acc.dir))) return acc;
       }
     }
     return this.accounts.length === 1 ? this.accounts[0] : undefined;
@@ -427,7 +431,7 @@ export class AntigravitySource implements AgentSource, HookLive {
     let latestStatusAt = 0;
 
     for (const line of lines) {
-      const r = parseAntigravityLine(line, t.state);
+      const r = parseAntigravityLine(line, t.state, this.now);
       if (r.activities.length) activities.push(...r.activities);
       if (r.status) {
         latestStatus = r.status;

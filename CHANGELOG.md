@@ -33,6 +33,8 @@ do meio (0.**3**.0).
 
 - **Windows:** os comandos que `npm run codex:install` e `npm run antigravity:install` gravam nos hooks agora são
   `node C:/caminho/hook.mjs` (sem aspas, com `/`); antes, as aspas simples quebravam no cmd e no PowerShell.
+- **Windows, Antigravity:** com o App e a CLI juntos, um evento de hook sem conta reconhecida agora acha a conta pelo
+  `transcriptPath` também quando ele vem com `\` (antes só caminhos com `/` casavam e o evento era descartado).
 
 ## [1.1.0] - 2026-12-01
 

@@ -12,7 +12,7 @@ import type { UiContext } from './context';
 import { h, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import { FIVE_HOURS_MS, relativeTime, usageLevel, usageWindowView, WEEK_MS, type UsageWindowView } from './format';
 import { ICONS } from './icons';
-import { isAntigravity, isCodex, PROVIDER_NAME, providerOf } from './provider';
+import { isAntigravity, isCodex, PROVIDER_NAME, providerOf, showsProviderTag } from './provider';
 import { usageRowFits } from './usage-row';
 import { createAccountChip, createProviderTag, updateAccountChip, updateProviderTag } from './widgets';
 import { tr } from '../../../shared/i18n';
@@ -432,7 +432,7 @@ export class UsageCards {
     const provider = providerOf(a);
     const codex = provider === 'codex';
     const antigravity = provider === 'antigravity';
-    const toolTag = provider !== 'claude' && !new RegExp(provider, 'i').test(a.name) ? ` · ${PROVIDER_NAME[provider]}` : '';
+    const toolTag = showsProviderTag(provider, a.name) ? ` · ${PROVIDER_NAME[provider]}` : '';
     setText(r.tipTitle, `${a.name}${toolTag}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
     const rows: [string, string][] = [];
     if (provider !== 'claude') rows.push([tr('Ferramenta'), PROVIDER_NAME[provider]]);

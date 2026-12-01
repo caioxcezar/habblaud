@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4747;
 export const CONFIG_FILE = 'antigravity-hook.json';
-export const OBSERVED = new Set(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']);
+// Os eventos que antigravity:install registra (sem PreToolUse: o hook nunca entra nas regras de permissão do agy).
+export const OBSERVED = new Set(['SessionStart', 'PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop']);
 const EVENT_TIMEOUT_MS = 1_500;
 const STDIN_TIMEOUT_MS = 5_000;
 const MAX_STDIN = 8 * 1024 * 1024;
