@@ -65,3 +65,38 @@ describe('uso do Antigravity na exibição', () => {
     expect(store.view('antigravity', NOW + STALE_AFTER_MS + 1).status).toBe('stale');
   });
 });
+
+describe('usageFromAntigravity: agy 1.5.20 (cotas de 5 h e semanais)', () => {
+  // Formato capturado num agy 1.5.20 real (Windows): `<grupo>-5h` e `<grupo>-weekly`; cota nunca usada vem com a época zero.
+  const Q15 = {
+    '3p-5h': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+    '3p-weekly': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+    'gemini-5h': { remaining_fraction: 0.943859, reset_time: '2026-10-10T19:39:47Z' },
+    'gemini-weekly': { remaining_fraction: 0.0013138333, reset_time: '2026-10-12T13:41:02Z' },
+  };
+
+  it('gemini-5h vai para fiveHour e gemini-weekly para sevenDay, com o nome do grupo', () => {
+    const u = usageFromAntigravity(Q15, NOW)!;
+    expect(u.labels).toEqual({ sevenDay: 'Gemini' });
+    expect(u.fiveHour!.utilization).toBeCloseTo(5.61, 1);
+    expect(u.fiveHour!.resetsAt).toBe(Date.parse('2026-10-10T19:39:47Z'));
+    expect(u.sevenDay!.utilization).toBeCloseTo(99.87, 1);
+    expect(u.sevenDay!.resetsAt).toBe(Date.parse('2026-10-12T13:41:02Z'));
+  });
+
+  it('os outros grupos vão em extra (a de 5 h marcada com span) e a época zero vale como sem data', () => {
+    const u = usageFromAntigravity(Q15, NOW)!;
+    expect(u.extra).toEqual([
+      { label: 'Terceiros', window: { utilization: 0 }, span: 'fiveHour' },
+      { label: 'Terceiros', window: { utilization: 0 } },
+    ]);
+    // sem data de renovação, o rollover não as descarta
+    expect(rollover(u, NOW).extra).toHaveLength(2);
+  });
+
+  it('só a de 5 h: fiveHour sem sevenDay', () => {
+    const u = usageFromAntigravity({ 'gemini-5h': { remaining_fraction: 0.5 } }, NOW)!;
+    expect(u.fiveHour!.utilization).toBe(50);
+    expect(u.sevenDay).toBeUndefined();
+  });
+});

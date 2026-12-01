@@ -370,16 +370,19 @@ export class UsageCards {
     const week = usage ? usageWindowView(usage.sevenDay, usage.fetchedAt, now, WEEK_MS) : null;
     const showMeters = hasWindows(a);
     setHidden(r.meters, !showMeters);
-    // Antigravity: só há cotas semanais, e a barra leva o nome da cota (ex.: "Gemini"); a de 5 h não existe.
-    setHidden(r.five.el, antigravity);
-    const weekName = antigravity ? (usage?.labels?.sevenDay ?? 'Semana') : 'Semana';
+    // Antigravity: com a cota de 5 h (agy recente), as duas linhas de sempre (5h e Sem.); só com a semanal, uma barra
+    // única que leva o nome do grupo de modelos (ex.: "Gemini").
+    const single = antigravity && !usage?.fiveHour;
+    const groupName = antigravity ? (usage?.labels?.sevenDay ?? 'Semana') : '';
+    setHidden(r.five.el, single);
+    const weekName = single ? groupName : 'Semana';
     setText(r.week.labelLong, weekName);
     // O nome da cota vai inteiro também na forma curta ("Gemini", não "Gemi"); a coluna do rótulo se alarga (is-single).
-    setText(r.week.labelShort, antigravity ? weekName : 'Sem.');
-    r.meters.classList.toggle('is-single', antigravity);
+    setText(r.week.labelShort, single ? weekName : 'Sem.');
+    r.meters.classList.toggle('is-single', single);
     if (usage && showMeters) {
-      if (!antigravity) updateMeter(r.five, five, tr('Sessão de 5 horas'));
-      updateMeter(r.week, week, antigravity ? tr('{0} (semana)', [weekName]) : tr('Semana'));
+      if (!single) updateMeter(r.five, five, antigravity ? tr('{0} (5 h)', [groupName]) : tr('Sessão de 5 horas'));
+      updateMeter(r.week, week, antigravity ? tr('{0} (semana)', [groupName]) : tr('Semana'));
     }
     r.meters.classList.toggle('is-dim', state !== 'ok');
 
@@ -442,10 +445,12 @@ export class UsageCards {
     const weekName = u?.labels?.sevenDay ?? tr('Semana');
     if (u && (u.fiveHour || u.sevenDay)) {
       if (antigravity) {
-        rows.push([tr('{0} (semana)', [weekName]), week?.summary ?? '—']);
+        if (u.fiveHour) rows.push([tr('{0} (5 h)', [weekName]), five?.summary ?? '—']);
+        if (u.sevenDay) rows.push([tr('{0} (semana)', [weekName]), week?.summary ?? '—']);
         for (const e of u.extra ?? []) {
-          const v = usageWindowView(e.window, u.fetchedAt, now, WEEK_MS);
-          if (v) rows.push([tr('{0} (semana)', [e.label]), v.summary]);
+          const fiveH = e.span === 'fiveHour';
+          const v = usageWindowView(e.window, u.fetchedAt, now, fiveH ? FIVE_HOURS_MS : WEEK_MS);
+          if (v) rows.push([fiveH ? tr('{0} (5 h)', [e.label]) : tr('{0} (semana)', [e.label]), v.summary]);
         }
       } else {
         rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);

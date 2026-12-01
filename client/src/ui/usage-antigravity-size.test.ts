@@ -24,7 +24,7 @@ describe('cartão de uso do Antigravity: tamanho', () => {
     expect(css).not.toMatch(/data-provider='antigravity'\][^{]*ui-usage-card/);
   });
   it('rótulo: a forma curta leva o nome inteiro e a coluna comporta "Gemini" (mais larga que a de "5h")', () => {
-    expect(src).toContain("setText(r.week.labelShort, antigravity ? weekName : 'Sem.')");
+    expect(src).toContain("setText(r.week.labelShort, single ? weekName : 'Sem.')");
     expect(src).not.toContain('weekName.slice');
     const normal = Number(rule('.ui-usage-card__meters').match(/grid-template-columns:\s*(\d+)px/)?.[1]);
     const single = Number(rule('.ui-usage-card__meters.is-single').match(/grid-template-columns:\s*(\d+)px/)?.[1]);

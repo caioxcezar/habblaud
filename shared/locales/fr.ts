@@ -3333,6 +3333,7 @@ export const FR: Readonly<Record<string, string>> = {
   "ao vivo (statusline do agy)": "en direct (statusline d'agy)",
   "sem dados: npm run antigravity:install -- --uso": "pas de données : npm run antigravity:install -- --uso",
   "{0} (semana)": "{0} (semaine)",
+  "{0} (5 h)": "{0} (5 h)",
   "É o mesmo número do /usage do agy (cota semanal por grupo de modelos), lido do statusline dele.": "C'est le même nombre que le /usage d'agy (quota hebdomadaire par groupe de modèles), lu depuis son statusline.",
   "Para mostrar o uso: npm run antigravity:install -- --uso (acrescenta um statusLine no settings.json do agy, com backup).": "Pour afficher l'utilisation : npm run antigravity:install -- --uso (ajoute un statusLine au settings.json d'agy, avec une sauvegarde).",
   "o caminho {0} tem espaço ou aspas: o statusline não rodaria": "le chemin {0} contient un espace ou des guillemets : le statusline ne s'exécuterait pas",
