@@ -53,7 +53,8 @@
     "desktop:build": "tauri build",
     "desktop:check": "cargo check --manifest-path src-tauri/Cargo.toml",
     "desktop:test": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "desktop:strings": "tsx scripts/desktop-strings.ts"
+    "desktop:strings": "tsx scripts/desktop-strings.ts",
+    "desktop:runtime": "tsx scripts/desktop-runtime.ts"
   },
   "devDependencies": {
     "@fontsource/pixelify-sans": "^5.3.0",

@@ -21,6 +21,10 @@ do meio (0.**3**.0).
   habilitada para desligar caso já estivesse ligada. (#16; contexto relacionado: terminal interativo em
   [marmottajr/habblaud#24](https://github.com/marmottajr/habblaud/issues/24) /
   [marmottajr/habblaud#37](https://github.com/marmottajr/habblaud/pull/37)).
+- **Desktop (Tauri): o terminal interativo funciona no app instalado.** O AppImage e o instalador do Windows passam a
+  levar o `node-pty` (com o binário nativo da plataforma), o `@xterm/headless` e o `@xterm/addon-serialize`, só os
+  arquivos de execução (`npm run desktop:runtime`, antes do `tauri build`). Antes, a caixa "Terminal interativo" da
+  bandeja ficava sempre "(indisponível)" no app instalado. Continua desligado por padrão. (#60)
 
 ### Corrigido
 
