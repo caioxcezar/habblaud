@@ -219,6 +219,10 @@ const ALIAS_TOOLS: Record<Provider, { invokes: RegExp; dir: RegExp }> = {
     invokes: /(?:^|[\s;&|(])(?:[\w.~/-]*\/)?codex(?=$|[\s;&|)])/,
     dir: /\bCODEX_HOME=(?:"([^"]*)"|'([^']*)'|([^\s;&|]+))/,
   },
+  antigravity: {
+    invokes: /(?:^|[\s;&|(])(?:[\w.~/-]*\/)?agy(?=$|[\s;&|)])/,
+    dir: /\bANTIGRAVITY_DATA_DIR=(?:"([^"]*)"|'([^']*)'|([^\s;&|]+))/,
+  },
 };
 
 /**
@@ -391,6 +395,67 @@ export function detectAccounts(dirs: string[], opts: { home?: string; env?: Node
     if (organization) acc.organization = organization;
     if (plan) acc.plan = plan;
     if (cachedUsage !== undefined) acc.cachedUsage = cachedUsage;
+    return acc;
+  });
+}
+
+export interface ExternalAccountOptions {
+  provider: Provider;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  /** Pasta padrão para resolver aliases sem variável (omitida = não lê aliases do shell). */
+  defaultDir?: string;
+  /** Letras e cores já usadas pelas outras ferramentas (não se repetem). */
+  taken?: { shorts?: Iterable<string>; colors?: Iterable<string> };
+  /** Letras candidatas quando não há override nem alias de shell. */
+  letterCandidates: (dir: string) => readonly string[];
+  /** Nome padrão quando não há override em HABBLAUD_ACCOUNTS. */
+  defaultName: (dir: string, short: string, count: number) => string;
+}
+
+/**
+ * Monta contas de uma ferramenta externa (Codex, Antigravity...) na mesma ordem de `dirs`: aplica overrides de
+ * HABBLAUD_ACCOUNTS (Docker), atalhos de shell opcionais e escolhe letra e cor sem colidir com `taken`.
+ */
+export function detectExternalAccounts(dirs: string[], opts: ExternalAccountOptions): DetectedAccount[] {
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? (env.HOME || homedir());
+  const overrides = parseAccountOverrides(env.HABBLAUD_ACCOUNTS).filter((o) => o.provider === opts.provider);
+  const shortcuts = opts.defaultDir ? shortcutsByDir(readShellAliases(home, opts.provider), home, opts.defaultDir) : new Map<string, string>();
+  const ids = accountIds(dirs);
+  const usedShorts = new Set([...(opts.taken?.shorts ?? [])].map((s) => s.toUpperCase()));
+  const usedColors = new Set(opts.taken?.colors ?? []);
+
+  const matchExt = (id: string, dir: string): AccountOverride | undefined => {
+    const norm = (p: unknown) => (typeof p === 'string' && p.trim() ? expandHome(p, home) : undefined);
+    return overrides.find((o) => norm(o.mountDir) === dir) ?? overrides.find((o) => norm(o.configDir) === dir) ?? overrides.find((o) => o.id === id);
+  };
+
+  const partial = dirs.map((dir, i) => {
+    const ov = matchExt(ids[i], resolve(dir));
+    const short = str(ov?.short)?.slice(0, 3) ?? shortcuts.get(resolve(dir));
+    return { dir, id: str(ov?.id) ?? ids[i], ov, short: short && !usedShorts.has(short.toUpperCase()) ? short : undefined };
+  });
+  for (const p of partial) if (p.short) usedShorts.add(p.short.toUpperCase());
+
+  return partial.map((p) => {
+    const short = p.short ?? opts.letterCandidates(p.dir).find((l) => !usedShorts.has(l.toUpperCase())) ?? '?';
+    usedShorts.add(short.toUpperCase());
+    let color = str(p.ov?.color);
+    if (!color) {
+      color = ACCOUNT_COLORS.find((c) => !usedColors.has(c)) ?? ACCOUNT_COLORS[usedColors.size % ACCOUNT_COLORS.length];
+      usedColors.add(color);
+    }
+    const acc: DetectedAccount = {
+      id: p.id,
+      provider: opts.provider,
+      configDir: str(p.ov?.configDir) ?? p.dir,
+      short,
+      name: str(p.ov?.name) ?? opts.defaultName(p.dir, short, dirs.length),
+      color,
+    };
+    const plan = str(p.ov?.plan);
+    if (plan) acc.plan = plan;
     return acc;
   });
 }

@@ -87,4 +87,20 @@ describe('ferramenta (Claude Code ou Codex)', () => {
     expect(codexApprovalLabel('outra')).toBe('outra');
     expect(codexApprovalLabel(undefined)).toBe('—');
   });
+
+  it('suporta Antigravity em accountProvider, fallbackShort, selo e dica de escritório vazio', () => {
+    expect(accountProvider(undefined, 'antigravity')).toBe('antigravity');
+    expect(accountProvider(undefined, 'antigravity-cli')).toBe('antigravity');
+    expect(fallbackShort('antigravity')).toBe('A');
+    expect(fallbackShort('antigravity-cli')).toBe('C');
+    expect(showsProviderTag('antigravity', 'Conta A')).toBe(true);
+    expect(showsProviderTag('antigravity', 'Antigravity CLI')).toBe(false);
+    expect(accountChipLabel(undefined, 'antigravity-cli', 'antigravity')).toBe('antigravity-cli · Antigravity');
+    expect(emptyOfficeHint([{ short: 'A', provider: 'antigravity' }])).toBe(
+      'Abra o Claude Code ou o Antigravity em qualquer projeto e veja seu agente chegar.',
+    );
+    expect(emptyOfficeHint([{ short: 'C' }, { short: 'X', provider: 'codex' }, { short: 'A', provider: 'antigravity' }])).toBe(
+      'Abra o Claude Code (atalho c), o Codex ou o Antigravity em qualquer projeto e veja seu agente chegar.',
+    );
+  });
 });

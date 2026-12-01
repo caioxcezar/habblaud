@@ -355,6 +355,25 @@ describe('projeção: regras', () => {
     const u = project(input([], [], { theme: 'halloween', version: '1.2.3' }), new FakeIds(), NOW);
     expect(u).toEqual({ v: 1, version: '1.2.3', theme: 'halloween', floors: [] });
   });
+
+  it('ferramentas fora do schema do World (antigravity) ficam só no escritório local', () => {
+    const u = project(
+      input(
+        [room('/p/a'), room('/p/b')],
+        [
+          agent('c1', '/p/a', { provider: 'claude' }),
+          agent('g1', '/p/a', { provider: 'antigravity' }),
+          agent('g2', '/p/b', { provider: 'antigravity' }),
+        ],
+      ),
+      new FakeIds(),
+      NOW,
+    );
+    expect(validate(u)).toEqual([]);
+    expect(u.floors).toHaveLength(1);
+    expect(agentsOf(u)).toHaveLength(1);
+    expect(agentsOf(u)[0].provider).toBe('claude');
+  });
 });
 
 describe('projeção: limites', () => {

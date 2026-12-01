@@ -12,6 +12,12 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Suporte ao Google Antigravity (App e CLI `agy`) ao lado do Claude Code e do Codex.** O servidor descobre
+  automaticamente `~/.gemini/antigravity` e `~/.gemini/antigravity-cli` (ou `HABBLAUD_ANTIGRAVITY_DIRS`;
+  `HABBLAUD_ANTIGRAVITY=0` desliga), lê os transcripts em `brain/`, acompanha sessões ao vivo via hooks globais
+  (`npm run antigravity:install`, `POST /api/antigravity/events`), mostra tarefas (`update_steps`), tokens, terminal
+  somente leitura e histórico, e monta somente `brain/` (somente leitura) no Docker (`npm run docker:up`).
+
 - **Aplicativo desktop nativo com Tauri v2 e ícone na bandeja (`npm run desktop:dev` / `npm run desktop:build`).**
   Sobe e gerencia o servidor local (`dist/server/index.js`) em segundo plano, minimiza para a bandeja ao fechar a
   janela (*close-to-tray*), evita instâncias duplicadas, oferece opção de iniciar com o sistema, mostra o status dos
@@ -19,6 +25,10 @@ do meio (0.**3**.0).
   notificações e a tela de carregamento seguem o idioma do servidor (`HABBLAUD_LANG` ou o do sistema). O terminal
   interativo e o Novo agente continuam desligados por padrão: o app só os liga com `HABBLAUD_PTY=1` no ambiente,
   como o `npm start`.
+
+### Corrigido
+
+- O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
 
 ## [1.0.3] - 2026-10-16
 

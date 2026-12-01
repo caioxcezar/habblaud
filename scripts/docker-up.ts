@@ -37,9 +37,10 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync,
 import { homedir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { AccountInfo, SourceInfo } from '../shared/types';
+import type { AccountInfo, Provider, SourceInfo } from '../shared/types';
 import { codexDirsRefused, detectAccounts, discoverClaudeDirs, type DetectedAccount } from '../server/accounts/detect';
 import { detectCodexAccounts, discoverCodexDirs } from '../server/sources/codex/accounts';
+import { detectAntigravityAccounts, discoverAntigravityDirs } from '../server/sources/antigravity/accounts';
 import { describeStateMigration, LEGACY_NAME, legacyEnvWarning, migrateLegacyStateDir } from '../server/legacy';
 import { makeClaudeRunner, MIN_CLAUDE_VERSION, readPackageVersion, updateInstalledMods, type ModUpdateResult } from './mod-install';
 import { tr } from '../shared/i18n';
@@ -71,6 +72,10 @@ const CODEX_CONTAINER_ROOT = '/codex';
  * auth.json, config.toml, shell_snapshots/, history.jsonl, logs e os SQLite ficam no host.
  */
 export const CODEX_MOUNTED_SUBDIRS = ['sessions', 'archived_sessions', 'thread-writer-locks'] as const;
+/** Raiz das montagens do Antigravity dentro do container: /antigravity/<conta>/brain. */
+const ANTIGRAVITY_CONTAINER_ROOT = '/antigravity';
+/** Somente `brain/` entra no container (os transcripts); credenciais e configurações ficam no host. */
+export const ANTIGRAVITY_MOUNTED_SUBDIRS = ['brain'] as const;
 const DEFAULT_PORT = 4747;
 const HEALTH_TIMEOUT_MS = 120_000;
 /** Imagem e volume de dados como o Compose os nomeia (`name: habblaud` no docker-compose.yml). */
@@ -166,8 +171,8 @@ type CachedUsage = { fetchedAtMs: unknown; utilization: Partial<Record<(typeof U
 
 export interface AccountPayload {
   id: string;
-  /** Só nas contas do Codex (ausente = Claude Code). */
-  provider?: 'codex';
+  /** Ferramenta externa ('codex' ou 'antigravity'); ausente = Claude Code. */
+  provider?: Exclude<Provider, 'claude'>;
   configDir: string;
   mountDir: string;
   short: string;
@@ -194,19 +199,29 @@ function realDir(p: string): string | undefined {
  * detectAccounts(dirs) e está na mesma ordem de `dirs`; o id (basename desambiguado) vira o
  * nome da pasta no container, então o servidor lá dentro deriva exatamente o mesmo id.
  */
-export function planMounts(dirs: string[], accounts: DetectedAccount[], resolveDir: (p: string) => string | undefined = realDir): AccountMount[] {
+export function planProviderMounts(
+  dirs: string[],
+  accounts: DetectedAccount[],
+  containerRoot: string,
+  subdirs: readonly string[],
+  resolveDir: (p: string) => string | undefined = realDir,
+): AccountMount[] {
   const out: AccountMount[] = [];
   dirs.forEach((hostDir, i) => {
     const account = accounts[i];
-    const mountDir = posix.join(CONTAINER_ROOT, account.id);
+    const mountDir = posix.join(containerRoot, account.id);
     const binds: BindMount[] = [];
-    for (const sub of MOUNTED_SUBDIRS) {
+    for (const sub of subdirs) {
       const source = resolveDir(join(hostDir, sub));
       if (source) binds.push({ source, target: posix.join(mountDir, sub) });
     }
     if (binds.length) out.push({ account, hostDir, mountDir, binds });
   });
   return out;
+}
+
+export function planMounts(dirs: string[], accounts: DetectedAccount[], resolveDir: (p: string) => string | undefined = realDir): AccountMount[] {
+  return planProviderMounts(dirs, accounts, CONTAINER_ROOT, MOUNTED_SUBDIRS, resolveDir);
 }
 
 /**
@@ -215,33 +230,38 @@ export function planMounts(dirs: string[], accounts: DetectedAccount[], resolveD
  * container, então o servidor lá dentro deriva o mesmo id.
  */
 export function planCodexMounts(dirs: string[], accounts: DetectedAccount[], resolveDir: (p: string) => string | undefined = realDir): AccountMount[] {
-  const out: AccountMount[] = [];
-  dirs.forEach((hostDir, i) => {
-    const account = accounts[i];
-    const mountDir = posix.join(CODEX_CONTAINER_ROOT, account.id);
-    const binds: BindMount[] = [];
-    for (const sub of CODEX_MOUNTED_SUBDIRS) {
-      const source = resolveDir(join(hostDir, sub));
-      if (source) binds.push({ source, target: posix.join(mountDir, sub) });
-    }
-    if (binds.length) out.push({ account, hostDir, mountDir, binds });
-  });
-  return out;
+  return planProviderMounts(dirs, accounts, CODEX_CONTAINER_ROOT, CODEX_MOUNTED_SUBDIRS, resolveDir);
+}
+
+/** Monta só brain/ de cada pasta do Antigravity (as que existirem), em /antigravity/<id>/brain. */
+export function planAntigravityMounts(dirs: string[], accounts: DetectedAccount[], resolveDir: (p: string) => string | undefined = realDir): AccountMount[] {
+  return planProviderMounts(dirs, accounts, ANTIGRAVITY_CONTAINER_ROOT, ANTIGRAVITY_MOUNTED_SUBDIRS, resolveDir);
 }
 
 /** Metadados das contas do Codex para HABBLAUD_ACCOUNTS: `provider: 'codex'` e a pasta do HOST em `configDir`. */
-export function codexAccountsPayload(mounts: AccountMount[]): AccountPayload[] {
+export function providerAccountsPayload(mounts: AccountMount[], provider: Exclude<Provider, 'claude'>): AccountPayload[] {
   return mounts.map(({ account: a, hostDir, mountDir }) => {
-    const p: AccountPayload = { id: a.id, provider: 'codex', configDir: hostDir, mountDir, short: a.short, name: a.name, color: a.color };
+    const p: AccountPayload = { id: a.id, provider, configDir: hostDir, mountDir, short: a.short, name: a.name, color: a.color };
     if (a.plan) p.plan = a.plan;
     return p;
   });
 }
 
-/** HABBLAUD_CODEX desligado (0, false, off, no) no ambiente de quem roda o docker:up. */
-export function codexDisabled(env: NodeJS.ProcessEnv): boolean {
-  const v = env.HABBLAUD_CODEX?.trim();
+export function codexAccountsPayload(mounts: AccountMount[]): AccountPayload[] {
+  return providerAccountsPayload(mounts, 'codex');
+}
+
+export function isFlagDisabled(env: NodeJS.ProcessEnv, key: string): boolean {
+  const v = env[key]?.trim();
   return !!v && !/^(1|true|yes|sim|on)$/i.test(v);
+}
+
+export function codexDisabled(env: NodeJS.ProcessEnv): boolean {
+  return isFlagDisabled(env, 'HABBLAUD_CODEX');
+}
+
+export function antigravityDisabled(env: NodeJS.ProcessEnv): boolean {
+  return isFlagDisabled(env, 'HABBLAUD_ANTIGRAVITY');
 }
 
 /**
@@ -316,12 +336,17 @@ export function renderOverride(
   codex: AccountMount[] = [],
   remoteTlsDir?: string,
   extraPorts: string[] = [],
+  antigravity: AccountMount[] = [],
 ): string {
   const env: Array<[string, string]> = [
     ['HABBLAUD_CLAUDE_DIRS', mounts.map((m) => m.mountDir).join(',')],
-    ['HABBLAUD_ACCOUNTS', JSON.stringify([...accountsPayload(mounts), ...codexAccountsPayload(codex)])],
+    [
+      'HABBLAUD_ACCOUNTS',
+      JSON.stringify([...accountsPayload(mounts), ...codexAccountsPayload(codex), ...providerAccountsPayload(antigravity, 'antigravity')]),
+    ],
   ];
   if (codex.length) env.push(['HABBLAUD_CODEX_DIRS', codex.map((m) => m.mountDir).join(',')]);
+  if (antigravity.length) env.push(['HABBLAUD_ANTIGRAVITY_DIRS', antigravity.map((m) => m.mountDir).join(',')]);
   if (usageDir) env.push(['HABBLAUD_USAGE_DIR', CONTAINER_USAGE_DIR]);
   if (timeZone) env.push(['TZ', timeZone]);
   const lines = [
@@ -329,6 +354,7 @@ export function renderOverride(
     '# Contém caminhos do host e e-mails das contas: fica fora do git e com permissão 600.',
     '# Montagens: SOMENTE <conta>/projects, <conta>/sessions e a pasta do uso do statusline, todas somente leitura.',
     ...(codex.length ? ['# Codex: SOMENTE <pasta>/sessions, <pasta>/archived_sessions e <pasta>/thread-writer-locks, somente leitura.'] : []),
+    ...(antigravity.length ? ['# Antigravity: SOMENTE <pasta>/brain, somente leitura.'] : []),
     'services:',
     `  ${SERVICE}:`,
     '    environment:',
@@ -336,7 +362,7 @@ export function renderOverride(
   ];
   // O Compose junta estas portas às do docker-compose.yml.
   if (extraPorts.length) lines.push('    ports:', ...extraPorts.map((p) => `      - ${yamlString(p)}`));
-  const binds = [...mounts, ...codex].flatMap((m) => m.binds);
+  const binds = [...mounts, ...codex, ...antigravity].flatMap((m) => m.binds);
   if (usageDir) binds.push({ source: usageDir, target: CONTAINER_USAGE_DIR });
   // Acesso remoto: SÓ a pasta do certificado do servidor (a chave da CA fica no host).
   if (remoteTlsDir) binds.push({ source: remoteTlsDir, target: CONTAINER_REMOTE_TLS_DIR });
@@ -706,6 +732,20 @@ async function up(opts: Options, port: number): Promise<void> {
       warn(tr('{0} ainda não tem thread-writer-locks/: no container, sessão aberta = conversa modificada nos últimos 30 min (rode o docker:up de novo depois de usar o Codex).', [tildify(m.hostDir)]));
     }
   }
+  const antigravityDirs = antigravityDisabled(process.env) ? [] : discoverAntigravityDirs(process.env, HOME);
+  const antigravityAccounts = detectAntigravityAccounts(antigravityDirs, {
+    home: HOME,
+    env: process.env,
+    taken: {
+      shorts: [...accounts, ...codexAccounts].map((a) => a.short),
+      colors: [...accounts, ...codexAccounts].map((a) => a.color),
+    },
+  });
+  const antigravityMounts = planAntigravityMounts(antigravityDirs, antigravityAccounts);
+  for (const m of antigravityMounts) {
+    const subdirs = m.binds.map((b) => posix.basename(b.target)).join(', ');
+    say(tr('Antigravity {0} ({1}): monta {2} de {3}, somente leitura.', [m.account.short, m.account.id, subdirs, tildify(m.hostDir)]));
+  }
 
   migrateStateDir();
   const usageDir = ensureUsageDir();
@@ -713,7 +753,7 @@ async function up(opts: Options, port: number): Promise<void> {
   const remoteTlsDir = prepareRemoteTls();
   const remotePorts = remoteTlsDir || remoteInsecure() ? remotePortsToPublish() : [];
   const tmp = `${OVERRIDE_FILE}.tmp`;
-  writeFileSync(tmp, renderOverride(mounts, new Date(), usageDir, hostTimeZone(), codexMounts, remoteTlsDir, remotePorts), { mode: 0o600 });
+  writeFileSync(tmp, renderOverride(mounts, new Date(), usageDir, hostTimeZone(), codexMounts, remoteTlsDir, remotePorts, antigravityMounts), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, OVERRIDE_FILE);
   say(tr('docker-compose.override.yml gerado.'));
@@ -740,6 +780,12 @@ async function up(opts: Options, port: number): Promise<void> {
     const usage = health.accounts?.find((a) => a.id === m.account.id)?.usageStatus;
     const state = src.ok ? plural(src.sessions, tr('sessão aberta'), tr('sessões abertas')) : tr('erro ao ler ({0})', [src.error ?? tr('desconhecido')]);
     say(`  Codex ${m.account.short} (${m.account.id}): ${state}${usage ? ` · ${USAGE_STATUS[usage]}` : ''}`);
+  }
+  for (const m of antigravityMounts) {
+    const src = health.sources?.find((s) => s.label === m.account.id && s.provider === 'antigravity');
+    if (!src) continue;
+    const state = src.ok ? plural(src.sessions, tr('sessão aberta'), tr('sessões abertas')) : tr('erro ao ler ({0})', [src.error ?? tr('desconhecido')]);
+    say(`  Antigravity ${m.account.short} (${m.account.id}): ${state}`);
   }
   for (const line of modHint(updateMods(dirs, accounts))) say(line);
   // Com a cópia falha, os dados só existem no volume antigo: nada de sugerir apagá-lo.
