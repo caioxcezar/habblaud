@@ -10,6 +10,17 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Instalação e gerenciamento dos plugins do Claude Code pela própria interface (desktop e modo Node).** Os pacotes
+  desktop (AppImage e `.deb`) passam a incluir `mod/` e `.claude-plugin/marketplace.json`. Ao instalar pela interface
+  (rotas locais `/api/mod/status`, `/api/mod/install`, `/api/mod/update` e `/api/mod/uninstall`, com a mesma trava do
+  terminal), os plugins são copiados atomicamente para a pasta de dados do app (`XDG_DATA_HOME/habblaud/mod`) antes de
+  serem registrados no Claude Code, mantendo o funcionamento mesmo após reabrir um AppImage. O diálogo permite escolher
+  os plugins por checkbox (com opt-in explícito e aviso para `habblaud-mensagens`), informar um caminho personalizado
+  do comando `claude`, atualizar e desinstalar. Em novas versões do app, os plugins já instalados são atualizados
+  automaticamente na inicialização. No Docker, a dica do `npm run mod:install` continua igual. (#62)
+
 ## [1.4.0] - 2026-12-01
 
 ### Adicionado

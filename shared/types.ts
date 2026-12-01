@@ -365,6 +365,11 @@ export interface OfficeSnapshot {
      */
     messages?: boolean;
     /**
+     * Instalação/gerenciamento dos plugins do Claude Code (mod/) pela própria interface (/api/mod/*): só fora do
+     * Docker, com bind local e plugins empacotados presentes. Ausente/false = a interface mostra a dica do npm.
+     */
+    modInstall?: boolean;
+    /**
      * Terminal interativo (abrir/assumir sessões e encerrar agentes pelo escritório): só fora do Docker, com
      * node-pty e acesso local. Ausente = recurso desligado.
      */

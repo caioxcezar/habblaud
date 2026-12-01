@@ -32,6 +32,9 @@ import { codexAccountOf } from './codex/http';
 import { createCodexQueueRunner, findCodexBin } from './messages/codex';
 import { createMessageRoutes } from './messages/http';
 import { MessageRegistry } from './messages/registry';
+import { createModRoutes } from './mod/http';
+import { ModService } from './mod/service';
+import { hasBundledMod } from './mod/stage';
 import type { CodexLive } from './sources/codex/live';
 import { ClaudeWatcher } from './sources/watcher';
 import { discoverCodexDirs } from './sources/codex/accounts';
@@ -117,6 +120,16 @@ const accounts = new AccountsService({
   usageDir: config.usageDir,
   onChange: () => late.office?.markDirty(),
 });
+const modService =
+  !config.inDocker && config.terminal && hasBundledMod(config.rootDir)
+    ? new ModService({
+        rootDir: config.rootDir,
+        version: config.version,
+        home: config.home,
+        env: process.env,
+        log,
+      })
+    : undefined;
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
@@ -128,6 +141,7 @@ const office = new Office({
   sources: () => late.agents?.sources() ?? [],
   accountName: (id) => accounts.find(id)?.detected.name,
   terminal: config.terminal,
+  modInstall: !!modService,
   permissions: () => late.permissions?.snapshot() ?? new Map(),
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
@@ -368,6 +382,9 @@ messages?.start();
 stats.start();
 updates.start();
 worldUplink?.start();
+if (modService) {
+  void modService.autoUpdateOnBoot().catch((err) => log.warn(tr('Falha ao conferir atualização dos plugins: {0}', [errMsg(err)])));
+}
 const ticker = setInterval(() => {
   try {
     office.tick();
@@ -416,6 +433,7 @@ const api = createApiHandler({
   updates,
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
+  modInstall: modService ? createModRoutes(modService) : undefined,
 });
 
 const server = http.createServer();

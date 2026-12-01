@@ -18,6 +18,7 @@ import { h } from './dom';
 import { Drawer } from './drawer';
 import { FeedPanel } from './feed';
 import { HelpDialog } from './help';
+import { ModDialog } from './mod-dialog';
 import { HistoryPopover } from './history';
 import { Deliveries } from './deliveries';
 import { HoverTip } from './hovertip';
@@ -78,6 +79,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   let settings: SettingsPopover;
   let worldDialog: WorldDialog;
   let help: HelpDialog;
+  let modDialog: ModDialog;
   let area: FreeArea;
   let timelapse: TimelapsePlayer;
   /** A seleção em curso partiu da UI (lista, feed, aviso...), não de um clique no canvas. */
@@ -158,6 +160,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
       requestAnimationFrame(() => sidebar.focusSearch());
     },
     openHelp: (section) => help.open(section),
+    openPlugins: (focus) => modDialog.open(focus),
+    canInstallPlugins: () => !store.mock && !store.replaying && !!store.snapshot?.meta.modInstall && access().local,
     toggleSettings: () => settings.toggle(topbar.settingsBtn),
     toggleWorld: () => worldDialog.toggle(topbar.worldBtn),
     openAbout: () => settings.showAbout(topbar.settingsBtn),
@@ -272,7 +276,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
       void sw.visitOwn();
     };
   }
-  help = new HelpDialog();
+  help = new HelpDialog(ctx);
+  modDialog = new ModDialog(ctx);
   const day = new DayLauncher(ctx, (el) => root.append(el));
   topbar.addPanelButton(day.button);
   // Botão direito numa sala (lista lateral ou escritório): renomear.
@@ -288,7 +293,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const scrim = h('div', { class: 'ui-scrim', attrs: { 'aria-hidden': 'true' }, on: { click: () => ctx.togglePanel('sidebar', false) } });
 
   root.classList.add('ui-root');
-  root.append(timelapse.vignette, topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, timelapse.el, timelapse.badge, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, help.el, renamer.el, live, splash.el);
+  root.append(timelapse.vignette, topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, timelapse.el, timelapse.badge, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, help.el, modDialog.el, renamer.el, live, splash.el);
   area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el }, () => ({
     sidebar: panels.sidebar,
     feed: panels.feed,

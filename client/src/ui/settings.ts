@@ -91,6 +91,7 @@ export class SettingsPopover implements UiComponent {
   private theme: ReturnType<typeof segmented<UiPrefs['theme']>>;
   private language: ReturnType<typeof segmented<LanguageChoice>>;
   private soundGroup: SoundSettingsGroup;
+  private pluginsGroup: HTMLElement;
   private demoGroup: HTMLElement;
   /** Só na página do celular (porta remota com login): sair deste aparelho. */
   private remoteGroup: HTMLElement;
@@ -190,6 +191,32 @@ export class SettingsPopover implements UiComponent {
 
     this.theme.row.append(world.themeNote);
     this.about = new AboutGroup(ctx);
+    this.pluginsGroup = h(
+      'div',
+      { class: 'ui-set-group', hidden: true },
+      h('h3', { text: tr('Plugins do Claude Code') }),
+      h(
+        'div',
+        { class: 'ui-set' },
+        h(
+          'div',
+          { class: 'ui-set__text' },
+          h('span', { class: 'ui-set__label', text: tr('Mod do Habblaud') }),
+          h('span', { class: 'ui-set__hint', text: tr('Instalar, atualizar ou remover os plugins de uso ao vivo, permissões e mensagens.') }),
+        ),
+        h('button', {
+          class: 'ui-btn',
+          type: 'button',
+          text: tr('Gerenciar'),
+          on: {
+            click: () => {
+              this.hide();
+              ctx.openPlugins?.();
+            },
+          },
+        }),
+      ),
+    );
 
     const close = iconButton(ICONS.close, tr('Fechar configurações'), () => this.hide(), 'ui-icon-btn--sm');
     this.el = h(
@@ -214,6 +241,7 @@ export class SettingsPopover implements UiComponent {
       ),
       this.soundGroup.el,
       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Idioma') }), this.language.row),
+      this.pluginsGroup,
       this.demoGroup,
       this.remoteGroup,
       this.about.el,
@@ -287,6 +315,7 @@ export class SettingsPopover implements UiComponent {
     this.theme.set(p.theme);
     this.language.set(savedLanguage());
     this.soundGroup.render();
+    setHidden(this.pluginsGroup, !this.ctx.canInstallPlugins?.());
     setHidden(this.demoGroup, this.ctx.store.mock || access().remote);
     setHidden(this.remoteGroup, !access().remote);
     this.about.render();
