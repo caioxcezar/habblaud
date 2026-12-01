@@ -52,7 +52,7 @@ describe.runIf(process.platform === 'win32')('lançadores do Claude no Windows',
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(bin, '');
     writeFileSync(join(dir, rel), 'console.log(JSON.stringify(process.argv.slice(2)))');
-    const lengthsAndFlags = String.fromCharCode((rel.length + 1) * 2, 0, 10, 0, 0xab37);
+    const lengthsAndFlags = String.fromCharCode(rel.length * 2, 0, 10, 0, 0xab37);
     writeFileSync(join(dir, 'bin', 'claude.bunx'), `${rel}"\0node ${lengthsAndFlags}`, 'utf16le');
     const args = ['ação', 'duas\nlinhas'];
     const result = await makeAsyncClaudeRunner(bin)(args, process.env);

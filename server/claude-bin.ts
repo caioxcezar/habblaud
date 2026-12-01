@@ -81,7 +81,7 @@ function bunTarget(file: string): string | undefined {
   const native = kind !== 'cli.js' && flags === (0xab30 | absolute) && source === '';
   // Um cli.js com shebang de Node sem argumentos também pode ser executado diretamente.
   const node = kind === 'cli.js' && flags === (0xab37 | absolute) && source.slice(0, -4) === 'node '
-    && source.charCodeAt(5) === (path.length + 1) * 2 && source.charCodeAt(6) === 0
+    && source.charCodeAt(5) === path.length * 2 && source.charCodeAt(6) === 0
     && source.charCodeAt(7) === 10 && source.charCodeAt(8) === 0;
   return native || node ? resolve(dirname(dirname(file)), path) : undefined;
 }
