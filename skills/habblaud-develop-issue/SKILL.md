@@ -17,7 +17,9 @@ Escreva os textos visíveis, inclusive logs e erros dos instaladores, em portugu
 
 Verifique o resultado com um teste focado ou repetindo os passos da issue pelo ponto de entrada afetado. Com Node.js 22.12 ou superior, rode `npm run typecheck`, `npm test` e `npm run build`. Para um plugin do Claude Code alterado, rode também `claude plugin validate <caminho-do-plugin>` e `claude plugin test <caminho-do-plugin>`. Para mudanças em Rust no desktop, use `npm run desktop:check` ou `npm run desktop:test`, conforme a mudança.
 
-Faça o commit das alterações da issue, publique a branch e abra o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md). Entregue o link do PR com a referência à issue, as verificações feitas e eventuais pendências. Informe ao revisor a branch e o caminho local da worktree e libere-a para limpeza após o merge.
+Após concluir e commitar as alterações da issue, e antes de abrir ou atualizar o PR, atualize a referência da branch de destino com `git fetch <remoto>` e verifique se há conflitos de merge com `<remoto>/<base>`. Se a base tiver avançado ou houver conflitos, atualize a branch (com `git merge <remoto>/<base>` ou `git rebase <remoto>/<base>`), resolva todos os conflitos preservando as mudanças de ambos os lados e rode novamente as verificações (incluindo `npm run i18n:check` se textos tiverem sido tocados) antes de publicar.
+
+Publique a branch e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md). Entregue o link do PR com a referência à issue, as verificações feitas e eventuais pendências. Informe ao revisor a branch e o caminho local da worktree e libere-a para limpeza após o merge.
 
 ## AVISO — Habblaud World: dados verdadeiros
 
