@@ -24,7 +24,7 @@ afterEach(() => {
   cleanups = [];
 });
 
-function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv } = {}) {
+function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[] } = {}) {
   const homes = (opts.names ?? ['.codex']).map((n) => codexHome(n));
   const home = homes[0];
   cleanups.push(...homes.map((h) => h.cleanup));
@@ -44,7 +44,7 @@ function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[
   });
   late.office = office;
   const dirs = homes.map((h) => h.dir);
-  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false });
+  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false, held: opts.held });
   // Para antes de apagar as pastas (nenhum ciclo agendado roda depois).
   cleanups.unshift(() => source.stop());
   const notices: Notice[] = [];
@@ -314,6 +314,58 @@ describe('fonte do Codex: presença pelos locks', () => {
     ctx.home.rollout(C, [R.meta(C, { at: old }), R.user(C, 't', 'u', 'velha', old)], { mtime: old });
     ctx.source.boot();
     expect(ctx.agents().map((a) => a.id)).toEqual([KEY]);
+  });
+});
+
+describe('fonte do Codex: conversas sem tela do Habblaud (Novo agente)', () => {
+  it('thread do `codex exec` fica no escritório sem lock (e depois do SessionEnd) enquanto o Habblaud o segura', () => {
+    let held = true;
+    const ctx = setup({ held: (dir) => (held && dir === ctx.home.dir ? [T] : []) });
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [R.meta(T, { at: t0 - 10_000, cwd: '/projetos/novo' }), R.taskStarted('turn1', t0 - 9_000), R.user(T, 'turn1', 'u1', 'faça X', t0 - 9_000), R.taskComplete('turn1', t0 - 1_000)]);
+    ctx.home.lock(T, t0 - 10_000);
+    ctx.source.boot();
+    expect(ctx.agent()?.status).toBe('idle');
+    expect(ctx.source.threadOf(KEY)).toEqual({ threadId: T, configDir: ctx.home.dir, cwd: '/projetos/novo', locked: true });
+    // Fim do turno: o processo solta o lock e o hook manda SessionEnd.
+    ctx.home.unlock(T);
+    ctx.source.applyHookEvent(undefined, { hook_event_name: 'SessionEnd', session_id: T, cwd: '/projetos/novo', transcript_path: null, reason: 'other' });
+    ctx.advance(10_000);
+    ctx.poll();
+    ctx.advance(10_000);
+    ctx.poll();
+    expect(ctx.agent()?.status).toBe('idle');
+    expect(ctx.source.threadOf(KEY)?.locked).toBe(false);
+    // O Habblaud soltou (HOLD_MS venceu): sai como qualquer sessão fechada.
+    held = false;
+    ctx.poll();
+    ctx.advance(2_000);
+    ctx.poll();
+    expect(ctx.agent()?.status).toBe('offline');
+    expect(ctx.source.threadOf(KEY)).toBeUndefined();
+  });
+
+  it('turno curto demais para o lock ser visto: o thread entra mesmo assim, pelo rollout', () => {
+    const ctx = setup({ held: () => [T] });
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [R.meta(T, { at: t0 - 2_000, cwd: '/projetos/rapido' }), R.taskStarted('turn1', t0 - 2_000), R.taskComplete('turn1', t0 - 1_000)]);
+    ctx.source.boot();
+    ctx.poll();
+    expect(ctx.agent()).toMatchObject({ status: 'idle', roomId: '/projetos/rapido' });
+  });
+
+  it('sem a opção, o thread sem lock sai do escritório (comportamento de sempre)', () => {
+    const ctx = setup();
+    const t0 = ctx.now();
+    ctx.home.rollout(T, [R.meta(T, { at: t0 - 10_000, cwd: '/projetos/novo' })]);
+    ctx.home.lock(T, t0 - 10_000);
+    ctx.source.boot();
+    expect(ctx.agent()?.status).not.toBe('offline');
+    ctx.home.unlock(T);
+    ctx.poll();
+    ctx.advance(2_000);
+    ctx.poll();
+    expect(ctx.agent()?.status).toBe('offline');
   });
 });
 
