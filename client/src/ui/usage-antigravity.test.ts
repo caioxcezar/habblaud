@@ -20,32 +20,45 @@ describe('cartão de uso: Antigravity', () => {
   });
 });
 
-describe('barra de uso: um cartão só do Antigravity', () => {
+describe('barra de uso: Antigravity App e CLI conforme o que está em uso', () => {
   const acc = (id: string, provider: string, configDir: string, extra: Record<string, unknown> = {}) =>
-    ({ id, name: id, provider, configDir, usageStatus: 'ok', ...extra }) as unknown as AccountInfo;
+    ({ id, name: id, provider, configDir, sessions: 0, usageStatus: 'ok', ...extra }) as unknown as AccountInfo;
   const usage = { fetchedAt: 1, sevenDay: { utilization: 10 } };
+  const claude = acc('claude', 'claude', '/h/.claude');
+  const codex = acc('codex', 'codex', '/h/.codex');
+  const app = (extra: Record<string, unknown> = {}) => acc('antigravity', 'antigravity', 'C:\\Users\\a\\.gemini\\antigravity', extra);
+  const cli = (extra: Record<string, unknown> = {}) => acc('antigravity-cli', 'antigravity', 'C:\\Users\\a\\.gemini\\antigravity-cli', { usage, ...extra });
 
-  it('App e CLI viram um cartão "Antigravity" no lugar do primeiro; fica o que tem números', () => {
-    const list = [
-      acc('claude', 'claude', '/h/.claude'),
-      acc('antigravity', 'antigravity', 'C:\Users\a\.gemini\antigravity'),
-      acc('codex', 'codex', '/h/.codex'),
-      acc('antigravity-cli', 'antigravity', 'C:\Users\a\.gemini\antigravity-cli', { usage }),
-    ];
-    const out = usageBarAccounts(list);
-    expect(out.map((a) => a.id)).toEqual(['claude', 'antigravity-cli', 'codex']);
-    expect(out[1].name).toBe('Antigravity');
+  it('só o App em uso: um cartão "Antigravity" (o do App) no lugar do primeiro, com a cota que veio do agy', () => {
+    const out = usageBarAccounts([claude, app(), codex, cli()], [{ account: 'antigravity', status: 'working' }]);
+    expect(out.map((a) => [a.id, a.name])).toEqual([['claude', 'claude'], ['antigravity', 'Antigravity'], ['codex', 'codex']]);
     expect(out[1].usage).toBe(usage);
   });
 
-  it('sem números em nenhuma: fica a do CLI (também com barra normal)', () => {
-    const out = usageBarAccounts([acc('antigravity', 'antigravity', 'C:\\Users\\a\\.gemini\\antigravity'), acc('antigravity-cli', 'antigravity', 'C:\\Users\\a\\.gemini\\antigravity-cli\\')]);
-    expect(usageBarAccounts([acc('x', 'antigravity', '/h/.gemini/antigravity'), acc('y', 'antigravity', '/h/.gemini/antigravity-cli')])[0].id).toBe('y');
+  it('só o CLI em uso (sessão aberta): um cartão "Antigravity", o do CLI', () => {
+    const out = usageBarAccounts([app(), cli({ sessions: 1 })], [{ account: 'antigravity', status: 'offline' }]);
     expect(out.map((a) => [a.id, a.name])).toEqual([['antigravity-cli', 'Antigravity']]);
   });
 
+  it('App e CLI em uso: os dois cartões, separados, e o do App mostra a mesma cota', () => {
+    const out = usageBarAccounts([claude, app(), cli()], [
+      { account: 'antigravity', status: 'idle' },
+      { account: 'antigravity-cli', status: 'working' },
+    ]);
+    expect(out.map((a) => [a.id, a.name])).toEqual([['claude', 'claude'], ['antigravity', 'antigravity'], ['antigravity-cli', 'antigravity-cli']]);
+    expect(out[1].usage).toBe(usage);
+  });
+
+  it('nenhum em uso: um cartão "Antigravity", o que tem números; sem números, o do CLI (Windows e Unix)', () => {
+    expect(usageBarAccounts([app(), cli()]).map((a) => [a.id, a.name])).toEqual([['antigravity-cli', 'Antigravity']]);
+    const noUsage = [app(), cli({ usage: undefined })];
+    expect(usageBarAccounts(noUsage).map((a) => a.id)).toEqual(['antigravity-cli']);
+    const unix = [acc('x', 'antigravity', '/h/.gemini/antigravity'), acc('y', 'antigravity', '/h/.gemini/antigravity-cli/')];
+    expect(usageBarAccounts(unix).map((a) => a.id)).toEqual(['y']);
+  });
+
   it('uma conta só do Antigravity: nada muda (nem o nome)', () => {
-    const list = [acc('claude', 'claude', '/h/.claude'), acc('antigravity-cli', 'antigravity', '/h/.gemini/antigravity-cli')];
+    const list = [claude, cli()];
     expect(usageBarAccounts(list)).toEqual(list);
   });
 });

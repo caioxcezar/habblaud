@@ -7,7 +7,7 @@
 // Conta do Codex: os números vêm dos arquivos de sessão dele, que só se renovam enquanto alguma sessão roda; por isso
 // a idade ("há 12 min") fica sempre à mostra. Sem cota nem créditos ("sem cota") nunca vira 0%. Não há o que
 // instalar para o uso: "Como funciona" abre a ajuda na seção do Codex. Sem Opus/Sonnet nem e-mail (só o plano).
-import type { AccountInfo } from '../../../shared/types';
+import type { AccountInfo, AgentStatus } from '../../../shared/types';
 import type { UiContext } from './context';
 import { h, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
 import { FIVE_HOURS_MS, relativeTime, usageLevel, usageWindowView, WEEK_MS, type UsageWindowView } from './format';
@@ -213,24 +213,33 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
   return tr('O Codex só grava o uso enquanto alguma sessão roda: estes números são da última leitura ({0}).', [age]);
 }
 
+/** Agente que conta como "em uso" para a barra (no escritório e não encerrado). */
+type UsageAgent = { account: string; status: AgentStatus };
+
 /**
- * Contas que viram cartão na barra de uso. O Antigravity App e a CLI agy usam a mesma conta Google (a mesma cota):
- * com mais de uma conta do Antigravity, a barra mostra um cartão só, chamado "Antigravity", no lugar da primeira.
- * Fica a que tem números; sem números, a do CLI; senão a primeira. As outras partes do Habblaud seguem com as contas
- * separadas (os agentes do App e do CLI no escritório).
+ * Contas que viram cartão na barra de uso. O Antigravity App e a CLI agy usam a mesma conta Google (a mesma cota, que
+ * chega pelo /usage do agy). Uma conta do Antigravity está "em uso" se tem sessão aberta ou agente no escritório:
+ * - App e CLI em uso: os dois cartões, e o que não tem números mostra os da outra (é a mesma cota);
+ * - só um em uso (ou nenhum): um cartão só, "Antigravity", no lugar do primeiro — o da conta em uso (ou o que tem
+ *   números, ou o do CLI), com a cota.
+ * As outras partes do Habblaud seguem com as contas separadas (os agentes do App e do CLI no escritório).
  */
-export function usageBarAccounts(accounts: readonly AccountInfo[]): AccountInfo[] {
+export function usageBarAccounts(accounts: readonly AccountInfo[], agents: readonly UsageAgent[] = []): AccountInfo[] {
   const agy = accounts.filter((a) => isAntigravity(a));
   if (agy.length < 2) return [...accounts];
-  const isCli = (a: AccountInfo) => a.configDir.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase() === 'antigravity-cli';
-  const pick = agy.find((a) => a.usage) ?? agy.find(isCli) ?? agy[0];
-  const merged: AccountInfo = { ...pick, name: 'Antigravity' };
-  const out: AccountInfo[] = [];
-  for (const a of accounts) {
-    if (!isAntigravity(a)) out.push(a);
-    else if (a === agy[0]) out.push(merged);
+  const usage = agy.find((a) => a.usage);
+  const withQuota = (a: AccountInfo): AccountInfo =>
+    a.usage || !usage ? a : { ...a, usage: usage.usage, usageStatus: usage.usageStatus };
+  const inUse = (a: AccountInfo) =>
+    a.sessions > 0 || agents.some((g) => g.account === a.id && g.status !== 'offline' && g.status !== 'done');
+  const active = agy.filter(inUse);
+  if (active.length >= 2) {
+    return accounts.flatMap((a) => (!isAntigravity(a) ? [a] : inUse(a) ? [withQuota(a)] : []));
   }
-  return out;
+  const isCli = (a: AccountInfo) => a.configDir.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase() === 'antigravity-cli';
+  const pick = active[0] ?? usage ?? agy.find(isCli) ?? agy[0];
+  const single: AccountInfo = { ...withQuota(pick), name: 'Antigravity' };
+  return accounts.flatMap((a) => (!isAntigravity(a) ? [a] : a === agy[0] ? [single] : []));
 }
 
 export class UsageCards {
@@ -250,7 +259,8 @@ export class UsageCards {
   }
 
   render(): void {
-    const accounts = usageBarAccounts(this.ctx.store.snapshot?.accounts ?? []);
+    const snap = this.ctx.store.snapshot;
+    const accounts = usageBarAccounts(snap?.accounts ?? [], snap?.agents ?? []);
     this.list.sync(accounts);
     this.el.classList.toggle('is-empty', accounts.length === 0);
     setStyleVar(this.el, '--count', String(accounts.length));
