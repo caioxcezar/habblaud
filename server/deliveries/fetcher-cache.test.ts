@@ -65,4 +65,70 @@ describe('FileFetcher: contabilidade do cache', () => {
     expect(countedBytes(f)).toBe(FIFTH);
     expect(cache.size).toBe(1);
   });
+
+  it('leituras simultâneas da mesma chave não duplicam cacheBytes', async () => {
+    const f = new FileFetcher({ check: ok });
+    (f as unknown as { host: { seen(): void } }).host.seen();
+    const cache = (f as unknown as { cache: Map<string, Buffer> }).cache;
+
+    const p1 = f.get('/a/concurrent.png');
+    const p2 = f.get('/a/concurrent.png');
+    const polled = f.poll();
+    expect(polled).toHaveLength(2);
+    const payload = Buffer.alloc(FIFTH).toString('base64');
+    f.ack({ results: polled.map((r) => ({ id: r.id, ok: true, data: payload })) });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect('data' in r1 && 'data' in r2).toBe(true);
+    expect(cache.size).toBe(1);
+    expect(realBytes(f)).toBe(FIFTH);
+    expect(countedBytes(f)).toBe(FIFTH);
+  });
+
+  it('substituir uma entrada por outro tamanho desconta o tamanho anterior', () => {
+    const f = new FileFetcher({ check: ok });
+    const remember = (path: string, data: Buffer) =>
+      (f as unknown as { remember(p: string, d: Buffer): void }).remember(path, data);
+
+    const small = FIFTH / 4;
+    const medium = FIFTH / 2;
+
+    remember('/a/resized.png', Buffer.alloc(FIFTH));
+    expect(countedBytes(f)).toBe(FIFTH);
+
+    remember('/a/resized.png', Buffer.alloc(small));
+    expect(realBytes(f)).toBe(small);
+    expect(countedBytes(f)).toBe(small);
+
+    remember('/a/resized.png', Buffer.alloc(medium));
+    expect(realBytes(f)).toBe(medium);
+    expect(countedBytes(f)).toBe(medium);
+  });
+
+  it('respeita o teto de 80 MB, devolve bytes na expulsão e não esvazia indevidamente', () => {
+    const f = new FileFetcher({ check: ok });
+    const cache = (f as unknown as { cache: Map<string, Buffer> }).cache;
+    const remember = (path: string, data: Buffer) =>
+      (f as unknown as { remember(p: string, d: Buffer): void }).remember(path, data);
+
+    // 5 arquivos de 1/5 do teto enchem exatamente os 80 MB sem expulsar nenhum.
+    for (let i = 1; i <= 5; i++) remember(`/a/${i}.png`, Buffer.alloc(FIFTH));
+    expect(cache.size).toBe(5);
+    expect(countedBytes(f)).toBe(CACHE_MAX_BYTES);
+    expect(realBytes(f)).toBe(CACHE_MAX_BYTES);
+
+    // Reinserir uma chave existente várias vezes não infla o contador nem expulsa as demais.
+    for (let i = 0; i < 6; i++) remember('/a/1.png', Buffer.alloc(FIFTH));
+    expect(cache.size).toBe(5);
+    expect(countedBytes(f)).toBe(CACHE_MAX_BYTES);
+    expect(realBytes(f)).toBe(CACHE_MAX_BYTES);
+
+    // Inserir o 6º arquivo expulsa apenas a entrada mais antiga e devolve os bytes dela.
+    remember('/a/6.png', Buffer.alloc(FIFTH));
+    expect(cache.size).toBe(5);
+    expect(cache.has('/a/2.png')).toBe(false);
+    expect(cache.has('/a/6.png')).toBe(true);
+    expect(countedBytes(f)).toBe(CACHE_MAX_BYTES);
+    expect(realBytes(f)).toBe(CACHE_MAX_BYTES);
+  });
 });
