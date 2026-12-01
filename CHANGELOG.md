@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.3.0] - 2026-12-01
+
 ### Adicionado
 
 - **`npm run update`: atualizar com um comando.** Busca a versão nova no remoto que a branch segue e só avança por
@@ -650,7 +652,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.2.0...HEAD
+[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/caioxcezar/habblaud/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/caioxcezar/habblaud/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/caioxcezar/habblaud/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/marmottajr/habblaud/compare/v1.0.2...v1.0.3
