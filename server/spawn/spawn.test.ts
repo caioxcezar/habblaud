@@ -8,6 +8,7 @@ import {
   folderProblem,
   HOST_PRESENCE_MS,
   launch,
+  parseProvider,
   parseSpawn,
   QUEUED_TIMEOUT_MS,
   SENT_TIMEOUT_MS,
@@ -83,6 +84,45 @@ describe('SpawnService', () => {
     s.submit({ folder: '/p', prompt: 'c' });
     now += QUEUED_TIMEOUT_MS + 1;
     expect(s.get('id3')).toMatchObject({ status: 'failed', error: 'o auxiliar do computador não buscou o pedido' });
+  });
+
+  it('provedores: só os disponíveis aqui; Codex pelo lançador dele, com pedido; o Claude segue igual', async () => {
+    const opened: string[] = [];
+    const opener: Opener = async (url) => (opened.push(url), { ok: true });
+    const launched: Array<{ folder: string; prompt: string }> = [];
+    let n = 0;
+    const s = new SpawnService({
+      opener,
+      folderProblem: () => undefined,
+      newId: () => `p${++n}`,
+      launchers: { codex: async (req) => (launched.push(req), { ok: true, how: 'cli' }) },
+    });
+    expect(s.providers()).toEqual(['claude', 'codex']);
+    expect(parseProvider({})).toBe('claude');
+    expect(parseProvider({ provider: 'codex' })).toBe('codex');
+    expect(parseProvider({ provider: 'gemini' })).toBeUndefined();
+    expect(s.submit({ folder: '/p', prompt: 'x', provider: 'gemini' })).toMatchObject({ error: 'invalid', reason: 'ferramenta desconhecida' });
+    expect(s.submit({ folder: '/p', prompt: '  ', provider: 'codex' })).toMatchObject({ error: 'invalid' });
+    expect(s.submit({ folder: '/p', prompt: 'faça X', provider: 'codex' })).toMatchObject({ spawn: { id: 'p1', provider: 'codex' } });
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(s.get('p1')).toMatchObject({ status: 'opened', how: 'cli', provider: 'codex' });
+    expect(launched).toEqual([{ folder: '/p', prompt: 'faça X' }]);
+    expect(opened).toEqual([]);
+    // Lançador que falha (ou lança): o pedido falha com o motivo.
+    const bad = new SpawnService({ opener, folderProblem: () => undefined, newId: () => 'b1', launchers: { codex: async () => Promise.reject(new Error('boom')) } });
+    bad.submit({ folder: '/p', prompt: 'x', provider: 'codex' });
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(bad.get('b1')).toMatchObject({ status: 'failed', error: 'boom' });
+    // Sem lançador do Codex: só o Claude, e pedir o Codex é recusado.
+    const plain = new SpawnService({ opener, folderProblem: () => undefined });
+    expect(plain.providers()).toEqual(['claude']);
+    expect(plain.submit({ folder: '/p', prompt: 'x', provider: 'codex' })).toMatchObject({ error: 'unavailable' });
+    // Docker: só o Claude (pelo auxiliar); a fila do auxiliar nunca leva pedidos de outro provedor.
+    const docker = new SpawnService({ launchers: { codex: async () => ({ ok: true, how: 'cli' }) } });
+    expect(docker.providers()).toEqual([]);
+    docker.poll();
+    expect(docker.providers()).toEqual(['claude']);
+    expect(docker.submit({ folder: '/p', prompt: 'x', provider: 'codex' })).toMatchObject({ error: 'unavailable' });
   });
 
   it('no máximo 5 abrindo ao mesmo tempo', () => {
