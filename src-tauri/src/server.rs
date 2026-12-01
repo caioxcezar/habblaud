@@ -155,6 +155,14 @@ impl ManagedServer {
             .stdin(Stdio::null())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+        // No Windows, o app é de janela (sem console): sem esta flag, o node.exe abriria uma janela de console própria,
+        // e fechá-la derrubaria o servidor.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
         // HABBLAUD_PTY (terminal interativo e Novo agente) segue o ambiente, como no `npm start`: desligado por
         // padrão. O app não o liga por conta própria (ver o aviso em "Privacidade e segurança" no README).
 
