@@ -21,7 +21,7 @@ Mantenha a mesma versão `X.Y.Z` em todos os manifestos e lockfiles do projeto:
 
 - **Node / TypeScript:** atualize `package.json` e `package-lock.json` com `npm version <X.Y.Z> --no-git-tag-version`.
 - **Plugins e marketplace do Claude Code:** atualize o campo `"version"` em `.claude-plugin/marketplace.json`, `mod/habblaud/.claude-plugin/plugin.json`, `mod/habblaud-permissoes/.claude-plugin/plugin.json` e `mod/habblaud-mensagens/.claude-plugin/plugin.json`.
-- **Desktop Rust / Tauri:** atualize `version` em `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`, e sincronize `src-tauri/Cargo.lock` rodando `npm run desktop:check` (ou `cargo update -p habblaud-desktop --offline --manifest-path src-tauri/Cargo.toml`).
+- **Desktop Rust / Tauri:** nada a fazer. O `src-tauri/tauri.conf.json` lê a versão do `package.json` (`"version": "../package.json"`) e o `src-tauri/Cargo.toml` fica em `0.0.0` de propósito; o teste `scripts/desktop-version.test.ts` impede que voltem a ter um número escrito à mão.
 
 Confira com `git grep "<versao-anterior>"` se ficou algum manifesto de versão para trás (ignore referências históricas no `CHANGELOG.md` e em testes).
 
