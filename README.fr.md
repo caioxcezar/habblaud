@@ -346,8 +346,9 @@ npm run docker:up        # sous Docker ; en mode Node : arrêtez le serveur et l
 modifications locales, sans distant suivi ou avec des commits locaux que le distant n'a pas, il s'arrête et explique
 pourquoi. Avant de modifier le dossier, il crée le tag `pre-update-<date>` (annuler : `git reset --hard <tag>`). Puis il
 lance `npm ci` et le build, et met à jour seulement ce qui est déjà installé : le mod dans les comptes qui l'ont, les
-hooks de Codex et ceux d'Antigravity (et le `--uso`, s'il est activé). Il n'installe jamais rien de nouveau et ne démarre
-pas le serveur. `--dry-run` montre ce qu'il ferait, `--force` refait tout même sans nouvelle version et `--test` lance
+hooks de Codex (seulement dans les comptes qui les ont déjà, en gardant le port et l'attente configurés) et ceux
+d'Antigravity (et le `--uso`, s'il est activé). Il n'installe jamais rien de nouveau et ne démarre pas le serveur. Si
+quelque chose échoue en cours de route (ex. : le `npm ci`), relancez `npm run update` : il reprend les étapes restantes. `--dry-run` montre ce qu'il ferait, `--force` refait tout même sans nouvelle version et `--test` lance
 aussi les tests. La méthode manuelle reste valable : `git pull`, `npm install` et `npm run build`.
 
 > Si `git pull` s'arrête avec « Your local changes to the following files would be overwritten by merge:

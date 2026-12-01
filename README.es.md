@@ -340,8 +340,10 @@ npm run docker:up        # en Docker; en modo Node: detén el servidor y ejecuta
 `npm run update` solo avanza la rama actual hasta el remoto que sigue (fast-forward): con cambios locales, sin remoto
 seguido o con commits locales que el remoto no tiene, se detiene y explica por qué. Antes de cambiar la carpeta crea la
 tag `pre-update-<fecha>` (deshacer: `git reset --hard <tag>`). Luego ejecuta `npm ci` y el build y actualiza solo lo que
-ya está instalado: el mod en las cuentas que lo tienen, los hooks de Codex y los de Antigravity (y el `--uso`, si está
-activo). Nunca instala nada nuevo ni arranca el servidor. `--dry-run` muestra lo que haría, `--force` rehace todo aunque
+ya está instalado: el mod en las cuentas que lo tienen, los hooks de Codex (solo en las cuentas que ya los tienen, con el
+puerto y la espera configurados) y los de Antigravity (y el `--uso`, si está activo). Nunca instala nada nuevo ni arranca
+el servidor. Si algo falla a mitad de camino (ej.: el `npm ci`), ejecuta `npm run update` de nuevo: retoma los pasos que
+faltan. `--dry-run` muestra lo que haría, `--force` rehace todo aunque
 no haya versión nueva y `--test` también ejecuta las pruebas. La forma manual sigue valiendo: `git pull`,
 `npm install` y `npm run build`.
 

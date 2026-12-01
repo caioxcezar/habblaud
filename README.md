@@ -331,8 +331,10 @@ npm run docker:up        # on Docker; in Node mode: stop the server and run npm 
 `npm run update` only moves the current branch forward to the remote it tracks (fast-forward): with local changes, no
 tracked remote or local commits the remote doesn't have, it stops and explains why. Before changing the folder it
 creates the `pre-update-<date>` tag (undo: `git reset --hard <tag>`). Then it runs `npm ci` and the build and updates
-only what is already installed: the mod in the accounts that have it, the Codex hooks and the Antigravity ones (and
-`--uso`, if it's on). It never installs anything new nor starts the server. `--dry-run` shows what it would do,
+only what is already installed: the mod in the accounts that have it, the Codex hooks (only in the accounts that already
+have them, keeping the configured port and wait) and the Antigravity ones (and `--uso`, if it's on). It never installs
+anything new nor starts the server. If something fails midway (e.g. `npm ci`), run `npm run update` again: it resumes the
+steps that are left. `--dry-run` shows what it would do,
 `--force` redoes everything even without a new version and `--test` also runs the tests. The manual way still works:
 `git pull`, `npm install` and `npm run build`.
 

@@ -329,8 +329,9 @@ npm run docker:up        # no Docker; no modo Node: pare o servidor e rode npm s
 O `npm run update` só avança a branch atual até o remoto que ela segue (fast-forward): com alterações locais, sem remoto
 seguido ou com commits locais que o remoto não tem, ele para e explica. Antes de mudar a pasta cria a tag
 `pre-update-<data>` (desfazer: `git reset --hard <tag>`). Depois roda `npm ci` e o build e atualiza só o que já está
-instalado: o mod nas contas que o têm, os hooks do Codex e os do Antigravity (e o `--uso`, se estiver ligado). Nunca
-instala nada novo nem sobe o servidor. `--dry-run` mostra o que faria, `--force` refaz tudo mesmo sem versão nova e
+instalado: o mod nas contas que o têm, os hooks do Codex (só nas contas que já os têm, com a porta e a espera
+configuradas) e os do Antigravity (e o `--uso`, se estiver ligado). Nunca instala nada novo nem sobe o servidor. Se algo
+falhar no meio (ex.: o `npm ci`), rode `npm run update` de novo: ele retoma as etapas que faltam. `--dry-run` mostra o que faria, `--force` refaz tudo mesmo sem versão nova e
 `--test` também roda os testes. O jeito manual continua valendo: `git pull`, `npm install` e `npm run build`.
 
 > Se o `git pull` parar com "Your local changes to the following files would be overwritten by merge:
