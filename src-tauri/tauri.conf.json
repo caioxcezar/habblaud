@@ -40,6 +40,10 @@
     "resources": {
       "../dist": "dist",
       "../package.json": "package.json",
+      "../.claude-plugin/marketplace.json": ".claude-plugin/marketplace.json",
+      "../mod/habblaud": "mod/habblaud",
+      "../mod/habblaud-permissoes": "mod/habblaud-permissoes",
+      "../mod/habblaud-mensagens": "mod/habblaud-mensagens",
       "runtime": "node_modules"
     },
     "linux": {
