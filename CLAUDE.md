@@ -13,6 +13,11 @@ Use a skill correspondente ao pedido:
 - [Desenvolver uma issue](skills/habblaud-develop-issue/SKILL.md)
 - [Preparar ou abrir um pull request](skills/habblaud-open-pr/SKILL.md)
 - [Revisar, integrar e limpar um pull request](skills/habblaud-review-pr/SKILL.md)
+- [Portar um pull request do repositório original](skills/habblaud-port-upstream-pr/SKILL.md)
+- [Auditar as contribuições do repositório original](skills/habblaud-audit-upstream/SKILL.md)
+- [Publicar uma versão (release)](skills/habblaud-release/SKILL.md)
+
+As regras para registrar contribuições vindas do upstream estão em [`docs/upstream/README.md`](docs/upstream/README.md).
 
 ## AVISO — Habblaud World: dados verdadeiros
 

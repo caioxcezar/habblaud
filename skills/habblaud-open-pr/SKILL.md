@@ -11,6 +11,8 @@ Com Node.js 22.12 ou superior, rode as verificações do guia de contribuição 
 
 Use um título claro. No corpo do PR, explique o problema, o que muda para quem usa o Habblaud e como você verificou o resultado. Referencie a issue relacionada, se houver. Use uma referência de fechamento automático apenas quando a mudança resolver a issue. Quando uma captura ou um GIF ajudar a entender a mudança, use o modo demonstração (`?mock=1` ou `npm run demo`) para preservar a privacidade das sessões reais.
 
+Se o PR derivar do upstream, inclua a seção **Contribuição de origem** do modelo das [regras de rastreabilidade](../../docs/upstream/README.md) e rode `npx tsx scripts/upstream-catalog.ts check` depois de atualizar o catálogo.
+
 Se o pedido for pelo texto do PR, entregue o rascunho. Se for para abrir o PR, confira antes se já existe um entre as mesmas branches de origem e destino. Indique explicitamente o repositório e as branches ao publicar. Para um PR a partir de um fork, use `gh pr create --repo DONO/REPO --base BASE --head DONO_DO_FORK:BRANCH --body-file ARQUIVO`. Entregue o link do PR e o resultado das verificações. Se a criação tiver resultado incerto, consulte o repositório antes de tentar novamente.
 
 ## AVISO — Habblaud World: dados verdadeiros

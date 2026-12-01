@@ -5,6 +5,8 @@ description: Desenvolver uma issue do Habblaud em uma worktree e branch própria
 
 Leia a issue e os comentários no repositório indicado. Use os passos de reprodução e as decisões dos mantenedores para definir como verificar o resultado. Se uma decisão em aberto puder mudar o comportamento esperado, esclareça esse ponto antes de implementar.
 
+Se a issue vier de uma contribuição do upstream, leia o registro dela em [`docs/upstream/catalog.json`](../../docs/upstream/catalog.json), siga a [skill de portar PRs](../habblaud-port-upstream-pr/SKILL.md) e atualize o catálogo no mesmo PR, conforme as [regras de rastreabilidade](../../docs/upstream/README.md).
+
 Antes de começar, verifique se a issue já tem responsável (`assignees`) ou a label `working`. Se já estiver atribuída ou marcada com `working`, não inicie o trabalho e avise o usuário, salvo se o pedido for explicitamente para retomar essa tarefa. Se estiver livre, reivindique a issue atribuindo-a ao usuário atual e adicionando a label `working` (criando a label no repositório se ainda não existir), por exemplo com `gh issue edit <numero> --repo DONO/REPO --add-assignee @me --add-label working`.
 
 Outros agentes podem estar usando o mesmo clone. Antes de editar, identifique o remoto e a branch de destino, atualize a referência com `git fetch <remoto>` e confira as branches e os caminhos ocupados com `git worktree list`. Crie uma worktree fora do checkout principal, com caminho livre e branch nova, por exemplo `git worktree add -b issue/42-status ../habblaud-42-status <remoto>/<base>`. Se o nome estiver ocupado por outra tarefa, escolha outro; se já existir branch ou worktree para a mesma issue, pare e avise o usuário. Ao retomar sua própria tarefa, use a worktree já criada para ela.
