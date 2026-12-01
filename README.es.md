@@ -333,10 +333,19 @@ punto en el botón de configuración. En **Acerca de** están el enlace a lo que
 (las notas de cada versión también están en el [`CHANGELOG.md`](CHANGELOG.md)). Para actualizar:
 
 ```bash
-git pull
-npm install
-npm run docker:up        # ou: npm run build && npm start (e depois npm run mod:install)
+npm run update           # busca la versión nueva, npm ci, build y actualiza lo que ya está instalado
+npm run docker:up        # en Docker; en modo Node: detén el servidor y ejecuta npm start
 ```
+
+`npm run update` solo avanza la rama actual hasta el remoto que sigue (fast-forward): con cambios locales, sin remoto
+seguido o con commits locales que el remoto no tiene, se detiene y explica por qué. Antes de cambiar la carpeta crea la
+tag `pre-update-<fecha>` (deshacer: `git reset --hard <tag>`). Luego ejecuta `npm ci` y el build y actualiza solo lo que
+ya está instalado: el mod en las cuentas que lo tienen, los hooks de Codex (solo en las cuentas que ya los tienen, con el
+puerto y la espera configurados) y los de Antigravity (y el `--uso`, si está activo). Nunca instala nada nuevo ni arranca
+el servidor. Si algo falla a mitad de camino (ej.: el `npm ci`), ejecuta `npm run update` de nuevo: retoma los pasos que
+faltan. `--dry-run` muestra lo que haría, `--force` rehace todo aunque
+no haya versión nueva y `--test` también ejecuta las pruebas. La forma manual sigue valiendo: `git pull`,
+`npm install` y `npm run build`.
 
 > Si `git pull` se detiene con "Your local changes to the following files would be overwritten by merge:
 > package-lock.json", ejecuta `git checkout -- package-lock.json` y repite: hasta la 0.4.0, `npm install` modificaba ese
