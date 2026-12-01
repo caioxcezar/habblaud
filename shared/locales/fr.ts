@@ -2373,7 +2373,7 @@ export const FR: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · répondez dans Claude Code : cette demande n'est pas arrivée à Habblaud ou a dépassé le délai d'attente",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa uma sessão do Claude Code no computador": "Nouvel agent : lance une session Claude Code sur l'ordinateur",
+  "Novo agente: começa um agente do Claude Code ou do Codex no computador": "Nouvel agent : lance un agent Claude Code ou Codex sur l'ordinateur",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Capture d'écran prise par l'agent",
@@ -3524,4 +3524,24 @@ export const FR: Readonly<Record<string, string>> = {
   "marketplace {0}: atualizado para a pasta do app": "marketplace {0} : mis à jour vers le dossier de l'application",
   "mod: não consegui atualizar a cópia estável em {0}: {1}": "mod : impossible de mettre à jour la copie stable dans {0} : {1}",
   "mod na {0}: não consegui atualizar ({1})": "mod sur {0} : impossible de mettre à jour ({1})",
+  "a pasta não é confiável para o Codex (ou não é um repositório git): rode `codex` nela uma vez no computador e aceite o aviso": "le dossier n'est pas approuvé par Codex (ou n'est pas un dépôt git) : lancez `codex` dedans une fois sur l'ordinateur et acceptez l'avertissement",
+  "Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.": "Lance tout de suite un agent Codex sans écran sur l'ordinateur (codex exec), dans le dossier choisi, qui travaille sur la demande. Les instructions suivantes passent par la boîte de messages de l'agent. Habblaud n'approuve rien pour Codex : le sandbox et les approbations de votre configuration s'appliquent. Le dossier doit être approuvé par Codex.",
+  "Escreva o pedido: o {0} começa a trabalhar nele sozinho.": "Écrivez la demande : {0} commence à y travailler tout seul.",
+  "escreva o pedido: o agente começa a trabalhar nele sozinho": "écrivez la demande : l'agent commence à y travailler tout seul",
+  "ferramenta desconhecida": "outil inconnu",
+  "não consegui rodar o {0} ({1})": "impossible de lancer {0} ({1})",
+  "nenhuma conta do Codex encontrada neste computador": "aucun compte Codex trouvé sur cet ordinateur",
+  "   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).": "   Nouvel agent Codex : activé ({0} exec ; les instructions suivantes passent par codex exec resume).",
+  "o {0} falhou (código {1})": "{0} a échoué (code {1})",
+  "o {0} não começou a conversa": "{0} n'a pas démarré la conversation",
+  "o {0} não começou a conversa em {1} s": "{0} n'a pas démarré la conversation en {1} s",
+  "o {0} não está disponível para o Novo agente neste computador": "{0} n'est pas disponible pour Nouvel agent sur cet ordinateur",
+  "o {0} não terminou o turno em {1} min": "{0} n'a pas terminé le tour en {1} min",
+  "o agente ainda está trabalhando no turno anterior começado pelo Habblaud": "l'agent travaille encore sur le tour précédent lancé par Habblaud",
+  "o Codex precisa de um pedido": "Codex a besoin d'une demande",
+  "O que o agente deve fazer": "Ce que l'agent doit faire",
+  "o texto tem caracteres que não dá para mandar ao {0}": "le texte contient des caractères impossibles à envoyer à {0}",
+  "o turno do Codex falhou": "le tour de Codex a échoué",
+  "Precisou de permissão: continue no Codex": "Permission requise : continuez dans Codex",
+  "Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "En cours : Codex a démarré sur l'ordinateur et apparaît dans le bureau dans un instant. Envoyez les instructions suivantes par la boîte de messages de l'agent.",
 };

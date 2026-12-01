@@ -3,6 +3,9 @@
 // (GET /api/spawn/folders: histórico de sessões + salas), para escolher com um toque; "Outra pasta" aceita um caminho
 // digitado. O pedido pode levar anexos (POST /api/spawn/attachments, um por arquivo, antes do pedido) e ser ditado
 // (ui/dictation.ts, Whisper local no Mac). Pasta que o Claude Code não conhece cai no app (Enter lá).
+// Ferramenta (issue #36): GET /api/spawn diz quais dá para começar aqui; com mais de uma, o painel mostra a escolha
+// (Claude Code ou Codex). O Codex roda sozinho a partir do pedido (`codex exec`) e recebe as instruções seguintes pela
+// caixa de mensagens do agente.
 import { tr } from '../../../shared/i18n';
 import { isDemoId } from '../../../shared/timeline';
 import type { OfficeSnapshot } from '../../../shared/types';
@@ -21,6 +24,29 @@ const POLL_MS = 700;
  */
 const WAIT_MS = 90_000;
 const LAST_FOLDER_KEY = 'habblaud.spawn.folder';
+const LAST_PROVIDER_KEY = 'habblaud.spawn.provider';
+
+/** Ferramentas que o Novo agente sabe começar (server/spawn/spawn.ts). */
+export type SpawnProvider = 'claude' | 'codex';
+const PROVIDERS: readonly SpawnProvider[] = ['claude', 'codex'];
+
+export function providerLabel(p: SpawnProvider): string {
+  return p === 'codex' ? 'Codex' : 'Claude Code';
+}
+
+/** Lista de GET /api/spawn: só os conhecidos, sem repetir, com o Claude como reserva. */
+export function spawnProviders(raw: unknown): SpawnProvider[] {
+  const list = Array.isArray(raw) ? raw.filter((p): p is SpawnProvider => (PROVIDERS as readonly unknown[]).includes(p)) : [];
+  const out = [...new Set(list)];
+  return out.length ? out : ['claude'];
+}
+
+/** Explicação embaixo do pedido, conforme a ferramenta. */
+export function spawnHint(p: SpawnProvider): string {
+  return p === 'codex'
+    ? tr('Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.')
+    : tr('Começa na hora uma sessão do Claude Code em segundo plano no computador, na pasta escolhida; as permissões chegam aqui. Pasta que o Claude Code ainda não conhece abre no app do Claude e espera o Enter lá. Anexos vão para ~/.habblaud/attachments e o pedido leva os caminhos.');
+}
 
 interface SpawnInfo {
   id: string;
@@ -100,11 +126,19 @@ function readPref(): string {
   }
 }
 
-function writePref(path: string): void {
+function writePref(path: string, key = LAST_FOLDER_KEY): void {
   try {
-    localStorage.setItem(LAST_FOLDER_KEY, path);
+    localStorage.setItem(key, path);
   } catch {
     // sem armazenamento: só não lembra
+  }
+}
+
+function readProviderPref(): string {
+  try {
+    return localStorage.getItem(LAST_PROVIDER_KEY) ?? '';
+  } catch {
+    return '';
   }
 }
 
@@ -131,8 +165,14 @@ export class SpawnPanel {
   private selected = '';
   private typing = false;
   private files: PendingFile[] = [];
+  private readonly providerSeg: HTMLElement;
+  private readonly hint: HTMLElement;
+  private providers: SpawnProvider[] = ['claude'];
+  private provider: SpawnProvider = 'claude';
 
   constructor(private readonly ctx: UiContext) {
+    this.providerSeg = h('div', { class: 'ui-seg ui-spawn__providers', role: 'radiogroup', hidden: true, attrs: { 'aria-label': tr('Ferramenta') } });
+    this.hint = h('p', { class: 'ui-rename__hint', text: spawnHint('claude') });
     this.folderList = h('div', { class: 'ui-spawn__folders', role: 'radiogroup', attrs: { 'aria-label': tr('Projetos recentes') } });
     this.otherBtn = h('button', { class: 'ui-spawn__other', type: 'button', on: { click: () => this.showOther(true) } }, tr('+ Outra pasta'));
     this.folder = h('input', {
@@ -188,6 +228,7 @@ export class SpawnPanel {
       h(
         'div',
         { class: 'ui-set-group ui-spawn__body' },
+        this.providerSeg,
         h('p', { class: 'ui-spawn__label', attrs: { id: 'ui-spawn-folders-label' }, text: tr('Projeto') }),
         this.folderList,
         this.otherBtn,
@@ -196,7 +237,7 @@ export class SpawnPanel {
         this.prompt,
         h('div', { class: 'ui-spawn__tools' }, this.dictate.el, attachBtn, this.fileInput),
         this.fileList,
-        h('p', { class: 'ui-rename__hint', text: tr('Começa na hora uma sessão do Claude Code em segundo plano no computador, na pasta escolhida; as permissões chegam aqui. Pasta que o Claude Code ainda não conhece abre no app do Claude e espera o Enter lá. Anexos vão para ~/.habblaud/attachments e o pedido leva os caminhos.') }),
+        this.hint,
         this.submitBtn,
         this.status,
       ),
@@ -221,6 +262,7 @@ export class SpawnPanel {
     // Primeiro com o que o escritório já sabe; a lista do servidor (histórico) chega logo depois.
     if (!this.folders.length) this.setFolders(spawnFolders(this.ctx.store.snapshot).map((path) => ({ path, name: path.split(/[\\/]/).pop() || path, lastAt: 0 })));
     void this.loadFolders();
+    void this.loadProviders();
     void this.checkDictation();
     if (!this.busy) setText(this.status, '');
     const r = anchor.getBoundingClientRect();
@@ -247,6 +289,47 @@ export class SpawnPanel {
     } catch {
       // fica a lista das salas
     }
+  }
+
+  private async loadProviders(): Promise<void> {
+    try {
+      const r = await api<{ providers?: unknown }>('/api/spawn');
+      this.setProviders(spawnProviders(r.providers));
+    } catch {
+      // fica só o Claude Code
+    }
+  }
+
+  private setProviders(list: SpawnProvider[]): void {
+    this.providers = list;
+    if (!list.includes(this.provider)) {
+      const pref = readProviderPref();
+      this.provider = (list as string[]).includes(pref) ? (pref as SpawnProvider) : list[0];
+    }
+    this.renderProviders();
+  }
+
+  private pickProvider(p: SpawnProvider): void {
+    this.provider = p;
+    this.renderProviders();
+  }
+
+  private renderProviders(): void {
+    setHidden(this.providerSeg, this.providers.length < 2);
+    this.providerSeg.replaceChildren(
+      ...this.providers.map((p) =>
+        h('button', {
+          class: 'ui-seg__opt',
+          type: 'button',
+          role: 'radio',
+          text: providerLabel(p),
+          attrs: { 'aria-checked': String(p === this.provider) },
+          on: { click: () => this.pickProvider(p) },
+        }),
+      ),
+    );
+    setText(this.hint, spawnHint(this.provider));
+    this.prompt.placeholder = this.provider === 'claude' ? tr('O que o agente deve fazer (opcional)') : tr('O que o agente deve fazer');
   }
 
   private async checkDictation(): Promise<void> {
@@ -352,6 +435,8 @@ export class SpawnPanel {
     if (this.dictate.busy) return this.say(tr('Espere o ditado terminar.'), true);
     const folder = (this.typing ? this.folder.value : this.selected).trim();
     if (!folder) return this.say(tr('Escolha o projeto.'), true);
+    const provider = this.provider;
+    if (provider !== 'claude' && !this.prompt.value.trim()) return this.say(tr('Escreva o pedido: o {0} começa a trabalhar nele sozinho.', [providerLabel(provider)]), true);
     this.busy = true;
     this.submitBtn.disabled = true;
     try {
@@ -369,7 +454,7 @@ export class SpawnPanel {
       let info = await api<SpawnInfo>('/api/spawn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder, prompt: this.prompt.value, ...(ids.length ? { attachments: ids } : {}) }),
+        body: JSON.stringify({ folder, prompt: this.prompt.value, ...(provider !== 'claude' ? { provider } : {}), ...(ids.length ? { attachments: ids } : {}) }),
       });
       const end = Date.now() + WAIT_MS;
       while ((info.status === 'queued' || info.status === 'sent') && Date.now() < end) {
@@ -379,7 +464,9 @@ export class SpawnPanel {
       if (info.status === 'opened') {
         const running = info.how === 'cli';
         this.say(
-          running
+          running && provider === 'codex'
+            ? tr('Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.')
+            : running
             ? tr('Rodando: a sessão já começou no computador e aparece no escritório em instantes.')
             : info.note
               ? tr('Abri no app do Claude: aperte Enter lá para começar. Não rodou sozinho: {0}.', [info.note])
@@ -389,6 +476,7 @@ export class SpawnPanel {
         this.prompt.value = '';
         this.clearFiles();
         writePref(folder);
+        writePref(provider, LAST_PROVIDER_KEY);
         this.ctx.announce(running ? tr('Agente novo rodando.') : tr('Agente novo aberto no app do Claude.'));
       } else this.say(info.error ? tr('Não abriu: {0}', [info.error]) : tr('O computador não confirmou a abertura.'), true);
     } catch (err) {

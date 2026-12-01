@@ -10,6 +10,18 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Novo agente: escolher a ferramenta e começar agentes do Codex pelo escritório.** O painel **Novo agente** ganha a
+  escolha entre **Claude Code** e **Codex** (só aparecem as disponíveis neste computador; `GET /api/spawn` diz quais).
+  Com o Codex, a pasta e o pedido começam um thread sem tela (`codex exec --json -- <pedido>`, na conta principal do
+  Codex), que aparece no escritório e continua lá, ocioso, por até 2 h depois de cada turno. As instruções seguintes vão
+  pela caixa **Mandar mensagem** e retomam o mesmo thread por `codex exec resume <thread> -- <texto>`, um turno por vez
+  (o `codex queue` fica parado sem um processo dono do thread). Nunca aprova nada pelo Codex nem muda a configuração
+  dele: sem `--dangerously-*`, `--skip-git-repo-check`, `--trust`, `-c`, `--sandbox`; uma pasta que o Codex não acha
+  confiável é recusada com a explicação. Erros do turno (ex.: limite de uso) aparecem no agente. Só no modo Node (no
+  Docker, o Novo agente continua só com o Claude Code). O Novo agente do Claude Code não muda. (#36)
+
 ### Corrigido
 
 - **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo

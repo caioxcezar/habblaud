@@ -73,7 +73,7 @@ Se precisar adicionar commits extras de ajuste (testes, traduções, correções
 ## 5. Sincronização final e entrega
 
 1. Antes de publicar, atualize a referência da base no fork (`git fetch origin`), verifique se há conflitos com `origin/<base>`, sincronize se necessário e rode novamente as verificações.
-2. Publique a branch no fork e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md).
+2. Publique a branch no repositório de destino (`caioxcezar/habblaud` quando este for o projeto solicitado e houver permissão de escrita direta; não confundir o fork do projeto com um fork pessoal de contribuição) e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md).
 3. Na descrição do PR, inclua a seção **Contribuição de origem** do modelo das [regras de rastreabilidade](../../docs/upstream/README.md) (PR e commits originais, autores, o que foi reaproveitado, adaptado e descartado, testes originais e novos), o resultado das verificações e a branch e o caminho local da worktree para limpeza após o merge.
 4. No mesmo PR, atualize os itens e a microtarefa em `docs/upstream/catalog.json` (issue, PR, estado e uma entrada em `history`) e rode `npx tsx scripts/upstream-catalog.ts format` e `check`.
 
