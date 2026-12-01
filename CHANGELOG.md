@@ -18,6 +18,10 @@ do meio (0.**3**.0).
   (`npm run antigravity:install`, `POST /api/antigravity/events`), mostra tarefas (`update_steps`), tokens, terminal
   somente leitura e histórico, e monta somente `brain/` (somente leitura) no Docker (`npm run docker:up`).
 
+### Corrigido
+
+- O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido
