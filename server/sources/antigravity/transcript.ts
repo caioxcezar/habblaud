@@ -374,16 +374,18 @@ export function parseAntigravityLine(
 }
 
 /**
- * Lê em stream (sem travar o event loop) os bytes [0, end) de um transcript grande só para somar
+ * Lê em stream (sem travar o event loop) os bytes [start, end) de um transcript grande só para somar
  * tokens/chamadas e recuperar metadados (título, modelo, pasta, tarefas, início) sem gerar atividades.
  */
 export async function scanAntigravityPrefix(
   path: string,
   end: number,
   skipSteps?: ReadonlySet<number>,
+  /** Início do trecho (o fim do que já está no cache); sempre no começo de uma linha. */
+  start = 0,
 ): Promise<AntigravityState> {
   const state = createAntigravityState();
-  if (end <= 0) return state;
+  if (end <= start) return state;
   const opts: ParseAntigravityOptions = { activities: false, skipSteps };
   const take = (line: string) => {
     if (!line.includes('PLANNER_RESPONSE') && !line.includes('USER_INPUT')) return;
@@ -391,7 +393,7 @@ export async function scanAntigravityPrefix(
   };
   const pending = new LineBuffer();
   let discarded = 0;
-  const stream = createReadStream(path, { start: 0, end: end - 1, highWaterMark: 1024 * 1024 });
+  const stream = createReadStream(path, { start, end: end - 1, highWaterMark: 1024 * 1024 });
   for await (const chunk of stream as AsyncIterable<Buffer>) {
     const fed = pending.push(chunk);
     discarded += fed.discarded;

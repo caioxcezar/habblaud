@@ -2,7 +2,7 @@
 // App (`~/.gemini/antigravity`) e Antigravity CLI (`~/.gemini/antigravity-cli`). Alimenta o Office a partir dos
 // transcripts em `brain/<conversationId>/.system_generated/logs/transcript.jsonl` e recebe eventos ao vivo dos hooks
 // (`~/.gemini/config/hooks.json`, via POST /api/antigravity/events).
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { rec, str, type Rec } from '../../json';
 import { maskSecrets, truncate } from '../../../shared/activity';
@@ -17,6 +17,8 @@ import type { AgentSource } from '../source';
 import { FileTail } from '../tail';
 import type { TerminalParser } from '../terminal';
 import { detectAntigravityAccounts } from './accounts';
+import { ensurePrivateDirectory } from '../../private-files';
+import { cloneAntigravityPrefix, loadPrefixCache, prunePrefixCache, savePrefixCache } from './prefix-cache';
 import { hasPresenceLockFile, readPresenceLocks } from './presence';
 import {
   BRAIN_DIR,
@@ -88,7 +90,19 @@ export interface AntigravitySourceOptions {
   usageFile?: string;
   /** De quanto em quanto tempo conferir o arquivo das cotas (padrão 5 s). */
   usagePollMs?: number;
+  /**
+   * Pasta do cache do começo dos transcripts grandes (ex.: <dataDir>/antigravity-prefix). Sem ela, cada abertura relê
+   * o começo inteiro.
+   */
+  prefixCacheDir?: string;
+  /** Teto de bytes do começo lidos de uma vez (padrão 256 MB); acima disso, os totais ficam só com o fim. */
+  maxPrefixBytes?: number;
+  /** Sobrescreve a leitura do começo (testes contam as leituras). */
+  scanPrefix?: typeof scanAntigravityPrefix;
 }
+
+/** Teto padrão do começo de um transcript lido de uma vez. */
+export const MAX_PREFIX_BYTES = 256 * 1_048_576;
 
 interface AntigravityAccount {
   id: string;
@@ -169,11 +183,15 @@ export class AntigravitySource implements AgentSource, HookLive {
   private usageAccountId?: string;
   private prefixChain: Promise<void> = Promise.resolve();
   private stopped = false;
+  private readonly maxPrefixBytes: number;
+  /** A pasta do cache do começo já foi criada e protegida (uma vez por processo). */
+  private prefixDirReady = false;
 
   constructor(private readonly opts: AntigravitySourceOptions) {
     this.now = opts.now ?? Date.now;
     this.pollMs = opts.pollMs ?? DEFAULT_POLL_MS;
     this.tailBytes = opts.tailBytes ?? DEFAULT_TAIL_BYTES;
+    this.maxPrefixBytes = opts.maxPrefixBytes ?? MAX_PREFIX_BYTES;
     this.inDocker = opts.inDocker === true;
     this.isAlive = opts.isAlive ?? pidAlive;
     this.readLocks = opts.readLocks ?? ((dirs) => readPresenceLocks(dirs));
@@ -201,6 +219,8 @@ export class AntigravitySource implements AgentSource, HookLive {
   }
 
   start(): void {
+    // Começos guardados de transcripts que não abriram mais há 30 dias saem antes de tudo.
+    if (this.opts.prefixCacheDir) prunePrefixCache(this.opts.prefixCacheDir, this.now());
     this.opts.office.beginBoot();
     try {
       this.poll(true);
@@ -602,27 +622,67 @@ export class AntigravitySource implements AgentSource, HookLive {
       }
     }
 
-    if (prefixEnd > 0) this.queuePrefix(t, t.transcriptPath, prefixEnd);
+    if (prefixEnd > 0) this.queuePrefix(t, t.transcriptPath, prefixEnd, st);
   }
 
   /**
    * Começo de um transcript grande (antes da janela lida): soma tokens, chamadas de ferramenta
    * e recupera metadados sem gerar atividades.
    */
-  private queuePrefix(t: TrackedConversation, path: string, end: number): void {
+  private queuePrefix(t: TrackedConversation, path: string, end: number, st: Stats): void {
     const state = t.state;
+    const cacheDir = this.opts.prefixCacheDir;
+    // Começo guardado de uma abertura anterior: entra na hora (sem totais que "saltam") e só falta ler o que veio
+    // depois dele. Um cache que passa do início da janela de agora somaria passos duas vezes: fica de fora.
+    const hit = cacheDir ? loadPrefixCache(cacheDir, path, st) : undefined;
+    const base = hit && hit.end <= end ? hit : undefined;
+    if (base) this.applyPrefix(t, cloneAntigravityPrefix(base.state));
+    const start = base?.end ?? 0;
+    if (start >= end) return;
+    if (end - start > this.maxPrefixBytes) {
+      log.warnOnce(
+        `antigravity-prefix-cap:${path}`,
+        tr('Antigravity: o começo de um transcript tem {0} MB a ler (acima de {1} MB); os totais desta conversa ficam só com o fim do arquivo.', [
+          Math.round((end - start) / 1_048_576),
+          Math.round(this.maxPrefixBytes / 1_048_576),
+        ]),
+      );
+      return;
+    }
     const skipSteps = new Set(state.seenSteps);
+    const scan = this.opts.scanPrefix ?? scanAntigravityPrefix;
     this.prefixChain = this.prefixChain
       .then(async () => {
         if (this.stopped) return;
-        const prefix = await scanAntigravityPrefix(path, end, skipSteps);
+        const delta = await scan(path, end, skipSteps, start);
         if (this.stopped || this.tracked.get(t.agentId) !== t || t.state !== state) return;
-        mergeAntigravityPrefix(state, prefix);
-        if (!t.cwd && state.inferredCwd) t.cwd = state.inferredCwd;
-        if (!t.entered) this.ensureEntered(t, state.status ?? 'idle');
-        this.syncSummary(t);
+        if (cacheDir) this.savePrefix(cacheDir, path, st, end, base?.state, delta);
+        this.applyPrefix(t, delta);
       })
       .catch((err) => log.warnOnce(`antigravity-prefix:${path}`, tr('Não foi possível ler o início de um transcript ({0}).', [errMsg(err)])));
+  }
+
+  /** Soma um trecho do começo do transcript à conversa e atualiza o escritório. */
+  private applyPrefix(t: TrackedConversation, prefix: AntigravityState): void {
+    mergeAntigravityPrefix(t.state, prefix);
+    if (!t.cwd && t.state.inferredCwd) t.cwd = t.state.inferredCwd;
+    if (!t.entered) this.ensureEntered(t, t.state.status ?? 'idle');
+    this.syncSummary(t);
+  }
+
+  /** Guarda o começo [0, end) já somado (o que estava no cache mais o trecho novo). Falhar só custa reler depois. */
+  private savePrefix(dir: string, path: string, st: Stats, end: number, cached: AntigravityState | undefined, delta: AntigravityState): void {
+    try {
+      if (!this.prefixDirReady) {
+        ensurePrivateDirectory(dir);
+        this.prefixDirReady = true;
+      }
+      const whole = cached ? cloneAntigravityPrefix(cached) : createAntigravityState();
+      mergeAntigravityPrefix(whole, delta);
+      savePrefixCache(dir, path, st, end, whole);
+    } catch (err) {
+      log.warnOnce('antigravity-prefix-cache', tr('Antigravity: não foi possível guardar o começo de um transcript ({0}); ele será lido de novo na próxima abertura.', [errMsg(err)]));
+    }
   }
 
   private ensureEntered(t: TrackedConversation, status: AgentStatus): void {

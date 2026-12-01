@@ -3414,4 +3414,6 @@ export const ES: Readonly<Record<string, string>> = {
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Retomando la actualización interrumpida (punto de retorno: tag {0}).",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "No se pudieron proteger los permisos del archivo o de la carpeta.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "No se pudo aplicar una ACL privada a {0}. En Windows, usa un volumen NTFS y comprueba que la directiva local permite PowerShell.",
+  "Antigravity: o começo de um transcript tem {0} MB a ler (acima de {1} MB); os totais desta conversa ficam só com o fim do arquivo.": "Antigravity: el inicio de un transcript tiene {0} MB por leer (por encima de {1} MB); los totales de esta conversación solo cuentan el final del archivo.",
+  "Antigravity: não foi possível guardar o começo de um transcript ({0}); ele será lido de novo na próxima abertura.": "Antigravity: no se pudo guardar el inicio de un transcript ({0}); se volverá a leer la próxima vez.",
 };
