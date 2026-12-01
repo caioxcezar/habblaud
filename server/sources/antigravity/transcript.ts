@@ -9,11 +9,12 @@
 //
 // Reaproveita describeTool/maskSecrets/truncate (shared/activity.ts) e toolView/prepare (sources/terminal.ts) mapeando
 // as ferramentas do Antigravity para os nomes canônicos do Habblaud (DRY).
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { rec, str, type Rec } from '../../json';
 import type { Activity, AgentStats, AgentStatus, TaskItem, TaskStatus, TerminalEntry } from '../../../shared/types';
 import { describeTool, maskSecrets, truncate } from '../../../shared/activity';
+import { LineBuffer, warnOversizedLine } from '../tail';
 import { prepare, RESULT_MAX, RESULT_MAX_LINES, TEXT_MAX, THINKING_MAX, toolView, type TerminalParser } from '../terminal';
 import { tr } from '../../../shared/i18n';
 
@@ -242,8 +243,20 @@ export interface AntigravityLineResult {
   at?: number;
 }
 
+export interface ParseAntigravityOptions {
+  /** Se falso, não cria atividades (usado ao somar o prefixo de transcripts grandes). */
+  activities?: boolean;
+  /** Passos já contabilizados na janela final (evita contagem duplicada). */
+  skipSteps?: ReadonlySet<number>;
+}
+
 /** Processa uma linha do `transcript.jsonl` e atualiza o estado acumulado da conversa. */
-export function parseAntigravityLine(raw: string, state: AntigravityState, now: () => number = Date.now): AntigravityLineResult {
+export function parseAntigravityLine(
+  raw: string,
+  state: AntigravityState,
+  now: () => number = Date.now,
+  opts?: ParseAntigravityOptions,
+): AntigravityLineResult {
   const empty: AntigravityLineResult = { activities: [] };
   if (raw.length < 2) return empty;
   let parsed: unknown;
@@ -255,30 +268,35 @@ export function parseAntigravityLine(raw: string, state: AntigravityState, now: 
   const j = rec(parsed);
   if (!j) return empty;
   const stepIdx = typeof j.step_index === 'number' ? j.step_index : undefined;
-  if (stepIdx !== undefined && state.seenSteps.has(stepIdx)) return empty;
+  if (stepIdx !== undefined && (state.seenSteps.has(stepIdx) || opts?.skipSteps?.has(stepIdx))) return empty;
   if (stepIdx !== undefined) state.seenSteps.add(stepIdx);
 
   const at = toMs(j.created_at) ?? state.lastAt ?? now();
   if (state.firstAt === undefined || at < state.firstAt) state.firstAt = at;
   if (state.lastAt === undefined || at > state.lastAt) state.lastAt = at;
 
+  const emitActivities = opts?.activities !== false;
   const type = str(j.type);
   const idBase = stepIdx !== undefined ? `s${stepIdx}` : `t${at}`;
   const activities: Activity[] = [];
 
   if (type === 'USER_INPUT' && str(j.source) === 'USER_EXPLICIT') {
-    const text = extractUserRequest(typeof j.content === 'string' ? j.content : '');
-    if (text) {
-      const clean = truncate(maskSecrets(text.replace(/\s+/g, ' ').trim()), 80);
-      if (!state.title) state.title = clean;
-      activities.push({
-        id: `${idBase}:u`,
-        kind: 'prompt',
-        icon: '💬',
-        text: truncate(clean, 46),
-        detail: truncate(maskSecrets(text), 300),
-        at,
-      });
+    if (!state.title || emitActivities) {
+      const text = extractUserRequest(typeof j.content === 'string' ? j.content : '');
+      if (text) {
+        const clean = truncate(maskSecrets(text.replace(/\s+/g, ' ').trim()), 80);
+        if (!state.title) state.title = clean;
+        if (emitActivities) {
+          activities.push({
+            id: `${idBase}:u`,
+            kind: 'prompt',
+            icon: '💬',
+            text: truncate(clean, 46),
+            detail: truncate(maskSecrets(text), 300),
+            at,
+          });
+        }
+      }
     }
     state.status = 'working';
     return { activities, status: 'working', statusAt: at, at };
@@ -290,7 +308,7 @@ export function parseAntigravityLine(raw: string, state: AntigravityState, now: 
     state.stats.tokensIn += num(j.input_tokens) + num(j.cache_read_tokens);
     state.stats.tokensOut += num(j.output_tokens);
 
-    if (typeof j.thinking === 'string' && j.thinking.trim()) {
+    if (emitActivities && typeof j.thinking === 'string' && j.thinking.trim()) {
       activities.push({
         id: `${idBase}:th`,
         kind: 'think',
@@ -307,38 +325,44 @@ export function parseAntigravityLine(raw: string, state: AntigravityState, now: 
       const name = str(call?.name);
       if (!name) return;
       state.stats.toolCalls++;
-      if (name.toLowerCase() === 'invoke_subagent') state.stats.subagents++;
-      const args = unwrapArgs(call?.args);
-      if (!state.inferredCwd) {
+      const low = name.toLowerCase();
+      if (low === 'invoke_subagent') state.stats.subagents++;
+      const needArgs = emitActivities || !state.inferredCwd || low === 'update_steps';
+      const args = needArgs ? unwrapArgs(call?.args) : undefined;
+      if (!state.inferredCwd && args) {
         const p = candidatePathsFromArgs(args)[0];
         if (p) state.inferredCwd = projectRootOf(p);
       }
-      if (name.toLowerCase() === 'update_steps') {
+      if (low === 'update_steps' && args) {
         const tasks = parseAntigravitySteps(args);
         if (tasks) state.tasks = tasks;
       }
-      const desc = describeAntigravityTool(name, args);
-      activities.push({
-        id: `${idBase}:tc${idx}`,
-        kind: desc.kind,
-        icon: desc.icon,
-        text: desc.text,
-        detail: desc.detail,
-        tool: desc.tool,
-        at,
-      });
+      if (emitActivities) {
+        const desc = describeAntigravityTool(name, args);
+        activities.push({
+          id: `${idBase}:tc${idx}`,
+          kind: desc.kind,
+          icon: desc.icon,
+          text: desc.text,
+          detail: desc.detail,
+          tool: desc.tool,
+          at,
+        });
+      }
     });
 
     const content = typeof j.content === 'string' ? j.content.trim() : '';
     if (content && calls.length === 0) {
-      activities.push({
-        id: `${idBase}:r`,
-        kind: 'respond',
-        icon: '💬',
-        text: tr('Respondendo'),
-        detail: truncate(maskSecrets(content), 300),
-        at,
-      });
+      if (emitActivities) {
+        activities.push({
+          id: `${idBase}:r`,
+          kind: 'respond',
+          icon: '💬',
+          text: tr('Respondendo'),
+          detail: truncate(maskSecrets(content), 300),
+          at,
+        });
+      }
       state.status = 'idle';
       return { activities, status: 'idle', statusAt: at, at };
     }
@@ -347,6 +371,58 @@ export function parseAntigravityLine(raw: string, state: AntigravityState, now: 
   }
 
   return { activities, at };
+}
+
+/**
+ * Lê em stream (sem travar o event loop) os bytes [0, end) de um transcript grande só para somar
+ * tokens/chamadas e recuperar metadados (título, modelo, pasta, tarefas, início) sem gerar atividades.
+ */
+export async function scanAntigravityPrefix(
+  path: string,
+  end: number,
+  skipSteps?: ReadonlySet<number>,
+): Promise<AntigravityState> {
+  const state = createAntigravityState();
+  if (end <= 0) return state;
+  const opts: ParseAntigravityOptions = { activities: false, skipSteps };
+  const take = (line: string) => {
+    if (!line.includes('PLANNER_RESPONSE') && !line.includes('USER_INPUT')) return;
+    parseAntigravityLine(line, state, Date.now, opts);
+  };
+  const pending = new LineBuffer();
+  let discarded = 0;
+  const stream = createReadStream(path, { start: 0, end: end - 1, highWaterMark: 1024 * 1024 });
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    const fed = pending.push(chunk);
+    discarded += fed.discarded;
+    for (const buf of fed.lines) {
+      const line = buf.toString('utf8');
+      if (line) take(line);
+    }
+  }
+  const rest = pending.flush();
+  if (rest?.length) {
+    const line = rest.toString('utf8');
+    if (line) take(line);
+  }
+  if (discarded) warnOversizedLine(path);
+  return state;
+}
+
+/** Mescla o que veio do prefixo do transcript no estado montado a partir da janela final. */
+export function mergeAntigravityPrefix(state: AntigravityState, prefix: AntigravityState): void {
+  state.title ??= prefix.title;
+  state.model ??= prefix.model;
+  state.inferredCwd ??= prefix.inferredCwd;
+  if (!state.tasks.length && prefix.tasks.length) state.tasks = prefix.tasks;
+  if (prefix.firstAt !== undefined && (state.firstAt === undefined || prefix.firstAt < state.firstAt)) {
+    state.firstAt = prefix.firstAt;
+  }
+  state.stats.toolCalls += prefix.stats.toolCalls;
+  state.stats.tokensIn += prefix.stats.tokensIn;
+  state.stats.tokensOut += prefix.stats.tokensOut;
+  state.stats.subagents += prefix.stats.subagents;
+  for (const step of prefix.seenSteps) state.seenSteps.add(step);
 }
 
 // ------------------------------------------------------------------ parser do terminal somente leitura

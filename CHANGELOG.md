@@ -12,6 +12,9 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Antigravity:** em sessões longas (transcript maior que 1 MB), o trecho anterior à janela inicial agora é lido em
+  segundo plano para somar todos os tokens, chamadas de ferramenta e subagentes — e recuperar título, pasta, modelo e
+  tarefas — sem gerar atividades duplicadas nem atrasar a abertura.
 - **AppImage no Linux:** ao iniciar o servidor `node` (e o shell de login para encontrá-lo), o aplicativo desktop agora
   remove de `LD_LIBRARY_PATH` os caminhos internos do AppImage (`APPDIR`), evitando falhas de símbolo com o `node` do
   sistema (como `libnghttp2`) em distribuições mais novas. Falhas na inicialização do servidor também passam a aparecer
