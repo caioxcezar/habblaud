@@ -10,6 +10,19 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Windows: os hooks do Codex e do Antigravity voltam a rodar quando a pasta do Habblaud tem espaço no caminho**
+  (`C:\Users\Nome Sobrenome\...`). O `codex:install` e o `antigravity:install` gravavam o comando com aspas simples,
+  que o `cmd.exe` (onde o Codex roda os hooks no Windows) e o PowerShell não entendem, e todo hook falhava. Agora o
+  caminho vai entre aspas duplas, com `/`, e roda no `cmd.exe`, no PowerShell 5.1 e 7 e no Git Bash. Caminhos sem
+  espaço continuam com o mesmo comando de antes: quem já aprovou os hooks em `/hooks` não precisa aprovar de novo. Um
+  caminho com espaço e também `%`, `$` ou crase é recusado com uma explicação, porque o Windows trocaria esses
+  caracteres mesmo entre aspas. O `codex:install` também confere o Node pelo `cmd.exe`, como o Codex, em vez de
+  procurar por `/bin/sh` e avisar "nenhum Node" por engano. Quem tem espaço no caminho: rode `npm run update` (ou
+  `npm run codex:install` e `npm run antigravity:install`) e aprove os hooks em `/hooks` no Codex. Adaptado de
+  [marmottajr/habblaud#245](https://github.com/marmottajr/habblaud/pull/245), de Wilson (itwlp). (#46)
+
 ## [1.5.0] - 2026-12-01
 
 ### Adicionado
