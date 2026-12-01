@@ -8,7 +8,8 @@
 //   4. mostra os endereços, a impressão digital da CA e o passo a passo do celular.
 // Depois: npm run docker:up. Para desligar: npm run remote:setup -- --off.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { writePrivateFile } from '../server/private-files';
 import net from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -178,8 +179,7 @@ function readStdinLine(): Promise<string> {
 }
 
 function writeEnv(content: string): void {
-  writeFileSync(ENV_FILE, content, { mode: 0o600 });
-  chmodSync(ENV_FILE, 0o600);
+  writePrivateFile(ENV_FILE, content);
 }
 
 function tsxCommand(): string[] {

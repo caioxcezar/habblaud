@@ -2,7 +2,7 @@
 // WebSocket feito à mão): quando conecta, o `hello`, o pacote inteiro a cada `welcome`, a espera entre remessas, o
 // `ping`, a reconexão, cada `goodbye`, a pausa que fecha antes de responder e a última remessa em disco (600).
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { hash32 } from '../../shared/hash';
@@ -15,6 +15,7 @@ import { worldSocketUrl } from '../config';
 import { setQuiet } from '../log';
 import { startFakeWorld, type FakeWorld } from '../test/fake-world';
 import { tempDir } from '../test/fixtures';
+import { expectPrivate } from '../test/private-files';
 import { WorldSettingsStore } from './settings';
 import { backoffDelay, BuildingUplink, type UplinkTimers, type UplinkTiming } from './uplink';
 
@@ -112,7 +113,6 @@ interface Harness {
   store: WorldSettingsStore;
   uplink: BuildingUplink;
   token: string;
-  file: string;
   lastFile: string;
   agents: AgentInfo[];
   change(): void;
@@ -128,6 +128,7 @@ async function start(
   opts: {
     session?: 'approved' | 'waiting' | 'no-player' | 'none';
     start?: boolean;
+    persist?: boolean;
     tokensVisible?: boolean;
     compactions?: boolean;
     booting?: { v: boolean };
@@ -145,7 +146,7 @@ async function start(
   world.devices.set(token, { email: EMAIL, deviceId: 'dev_1' });
   const file = join(tmp.dir, 'world.json');
   const lastFile = join(tmp.dir, 'world-last-uplink.json');
-  const store = new WorldSettingsStore(file);
+  const store = new WorldSettingsStore(opts.persist ? file : null);
   const mode = opts.session ?? 'approved';
   const player = { ...PLAYER, visibility: { ...PLAYER.visibility, tokensVisible: opts.tokensVisible ?? true, compactions: opts.compactions ?? false } };
   if (mode !== 'none') {
@@ -156,7 +157,6 @@ async function start(
     world,
     store,
     token,
-    file,
     lastFile,
     agents: [
       agent('.claude:101', '/Users/ana/projeto-secreto'),
@@ -185,7 +185,7 @@ async function start(
       },
       tokens: () => ({ day: 12_345, week: 678_901 }),
       ...(opts.booting ? { booting: () => opts.booting!.v } : {}),
-      lastFile,
+      lastFile: opts.persist ? lastFile : null,
       onGoodbye: (r) => h.goodbyes.push(r),
       onChange: () => {
         h.changes.n++;
@@ -236,10 +236,11 @@ describe('BuildingUplink: conexão e remessas', () => {
     expect(h.changes.n).toBeGreaterThan(0);
   });
 
-  it('última remessa em disco: modo 600, sem token, relida só na mesma sessão', async () => {
-    const h = await start();
+  it('última remessa em arquivo privado, sem token, relida só na mesma sessão', async () => {
+    // Este caso usa o disco e pode iniciar o PowerShell durante a troca de mensagens.
+    const h = await start({ persist: true, timing: { pingMs: 30_000 } });
     await waitFor(() => !!h.uplink.lastUplink()?.ack, 'ack');
-    expect(statSync(h.lastFile).mode & 0o777).toBe(0o600);
+    expectPrivate(h.lastFile);
     const text = readFileSync(h.lastFile, 'utf8');
     expect(text).not.toContain(h.token);
     expect(JSON.parse(text).uplink).toEqual(h.uplink.lastUplink()!.uplink);

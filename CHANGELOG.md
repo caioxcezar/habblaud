@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Arquivos sensíveis no Windows.** Sessões do World e do acesso remoto, chaves TLS, anexos e temporários do ditado
+  usam permissões NTFS privadas. Sessões existentes têm as permissões corrigidas ao serem lidas.
+
 ## [1.2.0] - 2026-12-01
 
 ### Adicionado

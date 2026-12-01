@@ -19,12 +19,13 @@
 // Sessão: cookie HttpOnly + SameSite=Strict (+ Secure com HTTPS) assinado com HMAC; chave = segredo aleatório em
 // <dataDir>/remote-secret misturado com usuário e hash da senha: trocar a senha derruba todas as sessões.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { protectPrivateFile, writePrivateFile } from '../private-files';
 import { parsePasswordHash, verifyPassword, type PasswordHash } from '../remote/password';
 import { hostAllowed } from './guard';
 import { getLocale, tr } from '../../shared/i18n';
@@ -104,21 +105,32 @@ export function parseAllow(raw: string | undefined): Set<RemoteFeature> {
   return out;
 }
 
-/** Segredo de assinatura: lido de `file` ou criado (32 bytes, permissão 600). Sem disco gravável, vale só nesta execução. */
+/** Segredo de assinatura de 32 bytes guardado em arquivo privado. Sem disco gravável, vale só nesta execução. */
 export function loadSecret(file: string): Buffer {
+  const secret = randomBytes(32);
+  const read = () => {
+    protectPrivateFile(file);
+    const hex = readFileSync(file, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/.test(hex)) return Buffer.from(hex, 'hex');
+  };
   try {
-    if (existsSync(file)) {
-      const hex = readFileSync(file, 'utf8').trim();
-      if (/^[0-9a-f]{64}$/.test(hex)) return Buffer.from(hex, 'hex');
+    try {
+      const saved = read();
+      if (saved) return saved;
+      writePrivateFile(file, secret.toString('hex'));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      try {
+        writePrivateFile(file, secret.toString('hex'), true);
+      } catch (createErr) {
+        if ((createErr as NodeJS.ErrnoException).code !== 'EEXIST') throw createErr;
+        return read() ?? secret;
+      }
     }
-    const secret = randomBytes(32);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, secret.toString('hex'), { mode: 0o600 });
-    chmodSync(file, 0o600);
-    return secret;
   } catch {
-    return randomBytes(32);
+    // Sem acesso ao arquivo, usa o segredo apenas em memória.
   }
+  return secret;
 }
 
 /** Compara em tempo constante (os dois lados viram digests do mesmo tamanho). */
@@ -182,6 +194,7 @@ export class RemoteSessions {
   private loadRevoked(): void {
     if (!this.revokedFile) return;
     try {
+      protectPrivateFile(this.revokedFile);
       const data: unknown = JSON.parse(readFileSync(this.revokedFile, 'utf8'));
       const now = this.now();
       for (const [sig, exp] of Object.entries(data as Record<string, unknown>)) {
@@ -195,10 +208,7 @@ export class RemoteSessions {
   private saveRevoked(): void {
     if (!this.revokedFile) return;
     try {
-      mkdirSync(dirname(this.revokedFile), { recursive: true });
-      const tmp = `${this.revokedFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.revoked)), { mode: 0o600 });
-      renameSync(tmp, this.revokedFile);
+      writePrivateFile(this.revokedFile, JSON.stringify(Object.fromEntries(this.revoked)));
     } catch {
       // segue valendo em memória até o próximo reinício
     }

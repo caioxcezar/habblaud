@@ -28,7 +28,7 @@
 //   a remessa seguinte leva. Durante o boot do escritório (sessões sendo relidas) nada é observado nem enviado.
 // - Caiu: reconecta com espera crescente e sorteio (2 s → 60 s). `goodbye` do servidor: `deploy` reconecta; os outros
 //   param (veja WorldBuildingStatus.stopped) e avisam a conta (`onGoodbye`).
-// - Guarda a última remessa ({at, bytes, uplink, ack}) em memória e em <dataDir>/world-last-uplink.json (modo 600)
+// - Guarda a última remessa ({at, bytes, uplink, ack}) em memória e em <dataDir>/world-last-uplink.json privado
 //   para "Ver o que foi enviado": é o mesmo objeto que foi para o fio.
 // - `uplink.ack {error: 'left'}`: a conta saiu do mundo (aqui ou em outro computador); a conta grava a saída e a pausa
 //   (`onLeft`): nenhum pacote sai até o "Voltar ao mundo" (a conexão só continua com a cena Mundo aberta).
@@ -42,8 +42,8 @@
 //   querer) a cidade (`cityChanged`), para a conexão de quem está pausado abrir ou fechar. A lógica da cena fica lá.
 // - O social leve do dono (Fase 5, social.ts): `likes.today`, `away.summary` e `knock` vão para lá com a cena aberta ou
 //   não (e para a cena também); `summary.seen` e `unblock` saem por `sendCity`.
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { protectPrivateFile, writePrivateFile } from '../private-files';
 import { dayKeyOf, systemTimeZone } from '../../shared/daystats';
 import { tr } from '../../shared/i18n';
 import { isDemoId } from '../../shared/timeline';
@@ -797,6 +797,7 @@ export class BuildingUplink {
     this.deviceId = s?.deviceId;
     if (!file) return;
     try {
+      protectPrivateFile(file);
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<LastRecord>;
       const ok =
         raw && typeof raw === 'object' && typeof raw.deviceId === 'string' && typeof raw.at === 'number' && typeof raw.bytes === 'number' &&
@@ -811,18 +812,9 @@ export class BuildingUplink {
   private saveLast(): void {
     const file = this.o.lastFile;
     if (!file || !this.last) return;
-    const tmp = `${file}.${process.pid}.tmp`;
     try {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(tmp, JSON.stringify(this.last), { mode: 0o600 });
-      chmodSync(tmp, 0o600);
-      renameSync(tmp, file);
+      writePrivateFile(file, JSON.stringify(this.last));
     } catch (err) {
-      try {
-        rmSync(tmp, { force: true });
-      } catch {
-        // nada sobrou
-      }
       log.warnOnce('world-last-uplink', tr('Não foi possível gravar {0} ({1}).', [file, (err as NodeJS.ErrnoException).code ?? '?']));
     }
   }

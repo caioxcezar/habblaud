@@ -798,7 +798,7 @@ through a waiting list.
 
 **How to configure it.** The variables below (in `.env` or in the environment) are optional: without them, Habblaud
 points at the official server. The section shows up in the **Habblaud World** window (the city button in the top bar) and only works from this computer (never through the phone port); the
-account stays only here, in `~/.habblaud/world.json` (permission 600; in Docker, in the `/data` volume).
+account stays only here, in `~/.habblaud/world.json` (mode `0600` on POSIX, private NTFS ACL on Windows; in Docker, in the `/data` volume).
 
 | Variable | Default | What for |
 | --- | --- | --- |

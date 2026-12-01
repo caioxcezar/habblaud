@@ -3385,4 +3385,5 @@ export const FR: Readonly<Record<string, string>> = {
   "Antigravity: não consegui ler o /usage do agy ({0}).": "Antigravity : impossible de lire le /usage d'agy ({0}).",
   "Antigravity: o /usage do agy não trouxe cotas (formato novo?); o cartão segue com a última leitura.": "Antigravity : le /usage d'agy n'a renvoyé aucun quota (nouveau format ?) ; la carte garde la dernière lecture.",
   "o agy não respondeu em {0} s": "agy n'a pas répondu en {0} s",
+  "Não foi possível proteger as permissões do arquivo ou da pasta.": "Impossible de sécuriser les autorisations du fichier ou du dossier.",
 };

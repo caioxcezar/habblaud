@@ -2,7 +2,7 @@
 // servidor assinado por ela. O celular confia na CA uma vez (instalando o ca.crt) e daí em diante a conexão é
 // cifrada e sem aviso. Gerado com o `openssl` do sistema (macOS, Linux e o Ubuntu do WSL já trazem).
 //
-// Pastas (padrão ~/.habblaud/remote-tls, permissão 700):
+// Pastas (padrão ~/.habblaud/remote-tls, modo 700 no POSIX e ACL privada no Windows):
 //   ca/ca.key, ca/ca.crt            a CA: a chave NUNCA sai daqui (não vai para o container)
 //   ca/constraints.json             os nomes que a CA pode assinar (ver abaixo)
 //   server/server.key, server.crt   o certificado do servidor (o docker-up monta SÓ esta pasta, somente leitura)
@@ -17,9 +17,10 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { hostname, networkInterfaces, tmpdir } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { ensurePrivateDirectory, protectPrivateFile, writePrivateFile } from '../private-files';
 
 export const CA_DAYS = 3650;
 export const SERVER_DAYS = 397;
@@ -194,12 +195,15 @@ export function nameConstraintLines(dns: readonly string[]): string[] {
  * (além de localhost e .local).
  */
 export function ensureCa(paths: TlsPaths, label: string, run: Run = spawnSync, domains: readonly string[] = []): boolean {
-  if (existsSync(paths.caKey) && existsSync(paths.caCert)) return false;
-  ensureDir(paths.base, 0o700);
-  ensureDir(paths.caDir, 0o700);
+  ensurePrivateDirectory(paths.base);
+  ensurePrivateDirectory(paths.caDir);
+  if (existsSync(paths.caKey) && existsSync(paths.caCert)) {
+    protectPrivateFile(paths.caKey);
+    return false;
+  }
   const dns = caDomains(domains);
-  const work = join(tmpdir(), `habblaud-ca-${randomBytes(6).toString('hex')}`);
-  mkdirSync(work, { mode: 0o700 });
+  const work = join(paths.caDir, `.habblaud-ca-${randomBytes(12).toString('hex')}`);
+  ensurePrivateDirectory(work);
   try {
     const cnf = join(work, 'ca.cnf');
     writeFileSync(
@@ -223,8 +227,8 @@ export function ensureCa(paths: TlsPaths, label: string, run: Run = spawnSync, d
     const key = join(work, 'ca.key');
     const crt = join(work, 'ca.crt');
     openssl(run, ['req', '-x509', '-new', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', String(CA_DAYS), '-keyout', key, '-out', crt, '-config', cnf]);
-    chmodSync(key, 0o600);
-    writeFileSync(constraintsFile(paths), `${JSON.stringify({ dns })}\n`, { mode: 0o600 });
+    protectPrivateFile(key);
+    writePrivateFile(constraintsFile(paths), `${JSON.stringify({ dns })}\n`);
     renameSync(key, paths.caKey);
     renameSync(crt, paths.caCert);
     return true;
@@ -237,8 +241,9 @@ export function ensureCa(paths: TlsPaths, label: string, run: Run = spawnSync, d
 export function issueServerCert(paths: TlsPaths, targets: CertTargets, run: Run = spawnSync): void {
   if (!existsSync(paths.caKey) || !existsSync(paths.caCert)) throw new Error(tr('a CA local não existe: rode npm run remote:setup'));
   ensureDir(paths.serverDir, 0o755);
-  const work = join(tmpdir(), `habblaud-cert-${randomBytes(6).toString('hex')}`);
-  mkdirSync(work, { mode: 0o700 });
+  // Mesmo volume do destino, fora da pasta montada pelo Docker.
+  const work = join(paths.base, `.habblaud-cert-${randomBytes(12).toString('hex')}`);
+  ensurePrivateDirectory(work);
   try {
     const key = join(work, 'server.key');
     const csr = join(work, 'server.csr');
@@ -262,8 +267,9 @@ export function issueServerCert(paths: TlsPaths, targets: CertTargets, run: Run 
       'x509', '-req', '-in', csr, '-CA', paths.caCert, '-CAkey', paths.caKey, '-sha256', '-days', String(SERVER_DAYS),
       '-set_serial', `0x${randomBytes(16).toString('hex')}`, '-extfile', ext, '-out', crt,
     ]);
-    // Legível pelo usuário do container (a pasta-mãe, 700, é quem protege a chave no host).
-    chmodSync(key, 0o644);
+    // No POSIX, o contêiner lê o arquivo pelo bind mount e a pasta-mãe (700) protege a chave no host.
+    if (process.platform === 'win32') protectPrivateFile(key);
+    else chmodSync(key, 0o644);
     chmodSync(crt, 0o644);
     // Troca atômica (rename), na ordem chave -> certificado: quem recarrega ao ver o certificado novo já acha a chave nova.
     renameSync(key, paths.serverKey);
@@ -302,7 +308,10 @@ export function ensureServerCert(paths: TlsPaths, wanted: CertTargets = defaultT
   }
   const createdCa = ensureCa(paths, targets.dns.find((d) => d.endsWith('.local')) ?? 'habblaud', run, ownDomains(targets));
   const status = serverCertStatus(paths, targets);
-  if (!opts.force && !createdCa && status.ok) return { createdCa, issued: false, targets };
+  if (!opts.force && !createdCa && status.ok) {
+    if (process.platform === 'win32') protectPrivateFile(paths.serverKey);
+    return { createdCa, issued: false, targets };
+  }
   issueServerCert(paths, targets, run);
   return { createdCa, issued: true, reason: opts.force ? tr('pedido') : status.ok ? tr('CA nova') : status.reason, targets };
 }

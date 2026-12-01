@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
+import { allowGroupRead, expectPrivate } from '../test/private-files';
 import { parseWorldSession, WorldSettingsStore } from './settings';
 
 setQuiet(true);
@@ -24,11 +25,11 @@ function store(now = () => 1_000) {
 }
 
 describe('WorldSettingsStore', () => {
-  it('grava com modo 600 (sem temporário sobrando) e relê igual', () => {
+  it('grava em arquivo privado (sem temporário sobrando) e relê igual', () => {
     const { file, dir, store: s } = store();
     expect(s.load()).toBeUndefined();
     expect(s.save(SESSION)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivate(file);
     expect(readdirSync(dir)).toEqual(['world.json']);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ ...SESSION, updatedAt: 1_000 });
     expect(new WorldSettingsStore(file).load()).toEqual({ ...SESSION, updatedAt: 1_000 });
@@ -37,17 +38,19 @@ describe('WorldSettingsStore', () => {
   it('fecha a permissão de um arquivo aberto demais ao ler', () => {
     const { file, store: s } = store();
     s.save(SESSION);
-    chmodSync(file, 0o644);
+    allowGroupRead(file);
     expect(new WorldSettingsStore(file).load()?.token).toBe(TOKEN);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivate(file);
   });
 
-  it('o 600 vale também por cima de um temporário velho com outra permissão', () => {
+  it('um temporário legado não é reaproveitado para gravar a sessão', () => {
     const { file, dir, store: s } = store();
     mkdirSync(dir, { recursive: true });
-    writeFileSync(`${file}.${process.pid}.tmp`, 'velho', { mode: 0o644 });
-    s.save(SESSION);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const legacy = `${file}.${process.pid}.tmp`;
+    writeFileSync(legacy, 'velho', { mode: 0o644 });
+    expect(s.save(SESSION)).toBe(true);
+    expectPrivate(file);
+    expect(readFileSync(legacy, 'utf8')).toBe('velho');
   });
 
   it('update muda só acesso e personagem; clear apaga o arquivo', () => {
@@ -68,7 +71,7 @@ describe('WorldSettingsStore', () => {
     expect(s.getTheme()).toBe('auto');
     s.setTheme('halloween');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ theme: 'halloween' });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivate(file);
     s.save(SESSION);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ ...SESSION, updatedAt: 1_000, theme: 'halloween' });
     s.clear();

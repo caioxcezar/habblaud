@@ -796,7 +796,7 @@ lista de espera.
 
 **Como configurar.** As variáveis abaixo (no `.env` ou no ambiente) são opcionais: sem elas, o Habblaud aponta para o
 servidor oficial. A seção aparece na janela **Habblaud World** (o botão de cidade na barra do topo) e só funciona pelo próprio computador (nunca pela porta do celular); a
-conta fica só aqui, em `~/.habblaud/world.json` (permissão 600; no Docker, no volume `/data`).
+conta fica só aqui, em `~/.habblaud/world.json` (modo `0600` no POSIX, ACL NTFS privada no Windows; no Docker, no volume `/data`).
 
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
