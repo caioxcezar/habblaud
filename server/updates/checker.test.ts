@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { setQuiet } from '../log';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { log, setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
 import { compareVersions, MANUAL_GAP_MS, parseGithubRepo, parseVersion, UpdateChecker, type UpdateCheckerOptions } from './checker';
 
@@ -43,6 +43,7 @@ function make(opts: Partial<UpdateCheckerOptions> & Pick<UpdateCheckerOptions, '
 
 afterEach(() => {
   for (const c of checkers.splice(0)) c.stop();
+  vi.restoreAllMocks();
 });
 
 describe('versões', () => {
@@ -102,6 +103,16 @@ describe('UpdateChecker', () => {
       error: undefined,
     });
     expect(changes).toBe(1);
+  });
+
+  it.each([
+    ['lança', () => { throw new Error('conteúdo confidencial'); }],
+    ['rejeita', async () => { throw new Error('conteúdo confidencial'); }],
+  ])('onChange que %s preserva o status e gera um aviso', async (_, onChange) => {
+    const warn = vi.spyOn(log, 'warn');
+    const c = make({ fetch: fakeFetch([json(RELEASE)]).fetch, onChange });
+    await expect(c.check()).resolves.toMatchObject({ state: 'ok', available: true });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledExactlyOnceWith('O aviso de versão nova falhou.'));
   });
 
   it('304 com ETag mantém a release conhecida e só renova a data', async () => {
