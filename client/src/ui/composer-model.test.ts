@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentInfo } from '../../../shared/types';
 import {
+  AGY_HINT,
+  AGY_TIMEOUT_ERROR,
   canSend,
   CODEX_BRIDGE_HINT,
   CODEX_TIMEOUT_ERROR,
@@ -109,6 +111,19 @@ describe('caixa de mensagem (peças puras)', () => {
     expect(composerMode(codex(), { ...ON, enabled: false })).toEqual({ kind: 'off', text: 'Para responder, use o Codex' });
     expect(composerMode(codex({ kind: 'sub', parentId: 'acc:1' }), ON).kind).toBe('off');
     expect(composerMode(codex({ status: 'offline' }), ON)).toEqual({ kind: 'off', text: 'Sessão encerrada' });
+  });
+
+  it('Antigravity: com a conversa fechada, pronta; senão, a dica de responder no Antigravity; recurso desligado também', () => {
+    const agy = (over: Partial<AgentInfo> = {}) => agent({ provider: 'antigravity', ...over });
+    expect(composerMode(agy(), ON)).toEqual({ kind: 'ready' });
+    expect(composerMode(agy({ canMessage: undefined }), ON)).toEqual({ kind: 'hint', text: AGY_HINT });
+    expect(composerMode(agy(), { ...ON, enabled: false })).toEqual({ kind: 'off', text: 'Para responder, use o Antigravity' });
+    expect(composerMode(agy(), { ...ON, local: false }).kind).toBe('off');
+    expect(composerMode(agy({ status: 'done' }), ON)).toEqual({ kind: 'off', text: 'Sessão encerrada' });
+    expect(sendStatusText({ phase: 'queued', at: 0 }, 0, 'antigravity')).toBe('Na fila: entregando ao Antigravity…');
+    expect(sendStatusText({ phase: 'delivered', at: 0 }, 1_000, 'antigravity')).toBe('Entregue ✓: o agy está respondendo, e a resposta aparece no agente');
+    expect(composerTip('antigravity')).toMatch(/^Vira o próximo prompt da conversa/);
+    expect(timeoutError('antigravity')).toBe(AGY_TIMEOUT_ERROR);
   });
 
   it('Codex: "Entregue" é a fila da sessão; dica e prazo falam do Codex', () => {

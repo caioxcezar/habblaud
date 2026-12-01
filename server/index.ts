@@ -29,6 +29,7 @@ import { HistorySet, SourceSet } from './sources/source';
 import { createPermissionRoutes } from './permissions/http';
 import { PermissionRegistry } from './permissions/registry';
 import { codexAccountOf } from './codex/http';
+import { createAgyPromptRunner } from './messages/antigravity';
 import { createCodexQueueRunner, findCodexBin } from './messages/codex';
 import { createMessageRoutes } from './messages/http';
 import { MessageRegistry } from './messages/registry';
@@ -285,6 +286,11 @@ late.permissions = permissions;
 // fora do Docker o próprio servidor roda o comando (HABBLAUD_CODEX_BIN ou `codex` do PATH); no Docker, o auxiliar do
 // host (npm run codex:bridge).
 const codexBin = config.messages && !config.inDocker ? findCodexBin(process.env) : undefined;
+// Ao Antigravity vão por `agy --conversation <id> -p` (messages/antigravity.ts), só no modo Node e só com a conversa
+// fechada; HABBLAUD_ANTIGRAVITY_MENSAGENS=0 desliga só elas.
+const agyMessagesFlag = process.env.HABBLAUD_ANTIGRAVITY_MENSAGENS?.trim();
+const agyMessagesOff = !!agyMessagesFlag && !isTruthy(agyMessagesFlag);
+const agyPrompt = config.messages && !agyMessagesOff && antigravity && agyBin ? createAgyPromptRunner(agyBin) : undefined;
 // Terminal interativo e Novo agente: os dois rodam o Claude Code neste computador, então pedem a mesma liberação,
 // HABBLAUD_PTY=1 (aceita os mesmos valores do HABBLAUD_TERMINAL).
 const ptyFlag = process.env.HABBLAUD_PTY?.trim();
@@ -311,6 +317,8 @@ const messages = config.messages
         run: codexBin ? createCodexQueueRunner(codexBin) : undefined,
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
       },
+      antigravity:
+        agyPrompt && antigravity ? { run: agyPrompt, target: (id) => antigravity.closedConversation(id, agyPrompt.isOwn) } : undefined,
     })
   : undefined;
 late.messages = messages;
@@ -563,6 +571,15 @@ server.listen(config.port, config.host, () => {
           ? tr('   Uso do Antigravity: leitura do /usage desligada (HABBLAUD_AGY_USAGE_POLL=0); só pelo statusline.')
           : tr('   Uso do Antigravity: agy não encontrado (agy no PATH ou HABBLAUD_AGY_BIN); só pelo statusline.'),
     );
+    if (config.messages) {
+      log.info(
+        agyPrompt
+          ? tr('   Mensagens ao Antigravity: pelo agy -p, só para conversas fechadas ({0}).', [agyBin!])
+          : agyMessagesOff
+            ? tr('   Mensagens ao Antigravity: desligadas (HABBLAUD_ANTIGRAVITY_MENSAGENS={0}).', [agyMessagesFlag!])
+            : tr('   Mensagens ao Antigravity: indisponíveis (agy não encontrado ou Habblaud no Docker).'),
+      );
+    }
   } else {
     log.info(tr('   Antigravity: {0}.', [config.antigravity ? tr('nenhuma pasta do Antigravity encontrada (defina HABBLAUD_ANTIGRAVITY_DIRS)') : tr('desligado (HABBLAUD_ANTIGRAVITY=0)')]));
   }
