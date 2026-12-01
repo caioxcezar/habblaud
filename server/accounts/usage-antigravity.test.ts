@@ -16,7 +16,7 @@ describe('usageFromAntigravity', () => {
     expect(u.sevenDay!.utilization).toBeCloseTo(16.62784, 4);
     expect(u.sevenDay!.resetsAt).toBe(Date.parse('2026-10-17T14:54:02Z'));
     expect(u.labels).toEqual({ sevenDay: 'Gemini' });
-    expect(u.extra).toEqual([{ label: 'Terceiros', window: { utilization: 0, resetsAt: Date.parse('2026-10-17T16:37:57Z') } }]);
+    expect(u.extra).toEqual([{ label: 'Claude/GPT', window: { utilization: 0, resetsAt: Date.parse('2026-10-17T16:37:57Z') } }]);
     expect(u.fiveHour).toBeUndefined();
   });
 
@@ -87,8 +87,8 @@ describe('usageFromAntigravity: agy 1.5.20 (cotas de 5 h e semanais)', () => {
   it('os outros grupos vão em extra (a de 5 h marcada com span) e a época zero vale como sem data', () => {
     const u = usageFromAntigravity(Q15, NOW)!;
     expect(u.extra).toEqual([
-      { label: 'Terceiros', window: { utilization: 0 }, span: 'fiveHour' },
-      { label: 'Terceiros', window: { utilization: 0 } },
+      { label: 'Claude/GPT', window: { utilization: 0 }, span: 'fiveHour' },
+      { label: 'Claude/GPT', window: { utilization: 0 } },
     ]);
     // sem data de renovação, o rollover não as descarta
     expect(rollover(u, NOW).extra).toHaveLength(2);

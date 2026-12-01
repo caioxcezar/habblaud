@@ -62,7 +62,7 @@ export function usageFromWindows(raw: unknown, source: UsageSource, fetchedAt: n
 }
 
 /** Nome mostrado de cada grupo de modelos do Antigravity (`quota` do statusline do agy); grupo desconhecido vira o nome dele. */
-const ANTIGRAVITY_LABELS: Record<string, string> = { gemini: 'Gemini', '3p': 'Terceiros' };
+const ANTIGRAVITY_LABELS: Record<string, string> = { gemini: 'Gemini', '3p': 'Claude/GPT' };
 const ANTIGRAVITY_MAIN = 'gemini';
 
 /** `<grupo>-5h` / `<grupo>-weekly` -> {grupo, janela}; sem sufixo conhecido, a cota inteira vale como semanal. */
@@ -72,8 +72,10 @@ function antigravityKey(key: string): { group: string; span: 'fiveHour' | 'seven
   return { group: m[1], span: m[2].toLowerCase() === '5h' ? 'fiveHour' : 'sevenDay' };
 }
 
-function antigravityLabel(group: string): string {
+function antigravityLabel(group: string, names?: Record<string, string>): string {
   if (Object.hasOwn(ANTIGRAVITY_LABELS, group)) return ANTIGRAVITY_LABELS[group];
+  const named = names && Object.hasOwn(names, group) && typeof names[group] === 'string' ? names[group].trim().slice(0, 24) : '';
+  if (named) return named;
   const name = group.replace(/[^\w. -]/g, '').slice(0, 24).trim();
   return name ? name[0].toUpperCase() + name.slice(1) : 'Cota';
 }
@@ -84,7 +86,8 @@ function antigravityLabel(group: string): string {
  * outros grupos vão em `extra` (com `span: 'fiveHour'` nas de 5 h). Usado = (1 - restante) * 100. `reset_time` na época
  * zero (1970-01-01, o agy manda assim para cota nunca usada) vale como sem data. Sem nenhuma cota válida -> undefined.
  */
-export function usageFromAntigravity(raw: unknown, fetchedAt: number): AccountUsage | undefined {
+export function usageFromAntigravity(raw: unknown, fetchedAt: number, groupNames?: unknown): AccountUsage | undefined {
+  const names = groupNames && typeof groupNames === 'object' && !Array.isArray(groupNames) ? (groupNames as Record<string, string>) : undefined;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const buckets: Array<{ group: string; span: 'fiveHour' | 'sevenDay'; window: UsageWindow }> = [];
   for (const [key, v] of Object.entries(raw as Record<string, unknown>).slice(0, 12)) {
@@ -100,12 +103,12 @@ export function usageFromAntigravity(raw: unknown, fetchedAt: number): AccountUs
   const mainGroup = buckets.some((b) => b.group === ANTIGRAVITY_MAIN) ? ANTIGRAVITY_MAIN : buckets[0].group;
   const five = buckets.find((b) => b.group === mainGroup && b.span === 'fiveHour');
   const week = buckets.find((b) => b.group === mainGroup && b.span === 'sevenDay');
-  const usage: AccountUsage = { source: 'antigravity', fetchedAt, labels: { sevenDay: antigravityLabel(mainGroup) } };
+  const usage: AccountUsage = { source: 'antigravity', fetchedAt, labels: { sevenDay: antigravityLabel(mainGroup, names) } };
   if (five) usage.fiveHour = five.window;
   if (week) usage.sevenDay = week.window;
   const extra = buckets
     .filter((b) => b !== five && b !== week)
-    .map((b) => (b.span === 'fiveHour' ? { label: antigravityLabel(b.group), window: b.window, span: 'fiveHour' as const } : { label: antigravityLabel(b.group), window: b.window }));
+    .map((b) => (b.span === 'fiveHour' ? { label: antigravityLabel(b.group, names), window: b.window, span: 'fiveHour' as const } : { label: antigravityLabel(b.group, names), window: b.window }));
   if (extra.length) usage.extra = extra;
   return usage;
 }

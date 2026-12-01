@@ -27,6 +27,12 @@ do meio (0.**3**.0).
   Um `statusLine` que já exista e não seja do Habblaud nunca é trocado (o instalador avisa e sai com 1); sem `--uso` o
   `settings.json` não é tocado, e `antigravity:uninstall` remove o `statusLine`, a cópia e o arquivo da cota. Veio do
   [PR #82 do upstream](https://github.com/marmottajr/habblaud/pull/82), adaptado à fonte do fork.
+- **Uso do Antigravity sem o `agy` aberto e sem mexer no `settings.json`.** Com a CLI `agy` instalada (no PATH, no lugar
+  do instalador oficial ou em `HABBLAUD_AGY_BIN`), o servidor roda `agy -p /usage --output-format json` a cada 5 minutos
+  (`HABBLAUD_AGY_USAGE_POLL`, em segundos; `0` desliga) e grava as cotas no mesmo arquivo do statusline. O `/usage` é
+  local no `agy` (0 turnos, 0 tokens): não chama o modelo nem gasta cota. Sem shell, com prazo, uma execução por vez e só
+  fora do Docker; das respostas só ficam as cotas e o nome de cada grupo de modelos. O `--uso` vira opcional (números na
+  hora com o `agy` aberto), e a cota dos modelos de terceiros aparece como "Claude/GPT".
 
 ### Corrigido
 

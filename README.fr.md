@@ -242,11 +242,13 @@ les sessions **en direct** et les **quotas d'utilisation** sur la carte :
 
 ```bash
 npm run antigravity:install            # hooks en direct dans ~/.gemini/config/hooks.json (sauvegarde avant ; les autres restent)
-npm run antigravity:install -- --uso   # aussi les quotas de 5 h et de la semaine sur la carte d'utilisation (voir Antigravity)
+npm run antigravity:install -- --uso   # facultatif : les quotas changent tout de suite tant qu'agy est ouvert (voir Antigravity)
 npm run antigravity:status             # vérifie
 ```
 
-Fonctionne sous macOS, Linux et Windows (là, les commandes enregistrées tournent dans cmd, PowerShell et Git Bash).
+Avec la CLI `agy` installée, les **quotas de 5 h et de la semaine** apparaissent sur la carte sans rien d'autre : Habblaud
+lit le `/usage` d'`agy` toutes les 5 minutes. Fonctionne sous macOS, Linux et Windows (là, les commandes enregistrées
+tournent dans cmd, PowerShell et Git Bash).
 
 ### Ouvrir sur le téléphone (facultatif)
 
@@ -665,14 +667,20 @@ badge **AGY**. Approbations, questions et réponses restent dans Antigravity.
 - **Avec les hooks** (`npm run antigravity:install`), Antigravity prévient Habblaud à chaque étape et la session apparaît
   tout de suite. Le hook ne fait qu'observer : il n'enregistre pas `PreToolUse` et ne touche jamais aux permissions
   d'Antigravity ; Habblaud arrêté, il sort aussitôt.
-- **Utilisation sur 5 heures et sur la semaine :** avec `npm run antigravity:install -- --uso`, Habblaud copie un
+- **Utilisation sur 5 heures et sur la semaine, sans rien installer :** avec `agy` installé (dans le PATH, dans
+  `%LOCALAPPDATA%\agy\bin`, dans `~/.local/bin` ou dans `HABBLAUD_AGY_BIN`), le serveur lance
+  `agy -p /usage --output-format json` toutes les 5 minutes (`HABBLAUD_AGY_USAGE_POLL`, en secondes ; `0` le désactive).
+  C'est une commande locale d'`agy` : elle n'appelle pas le modèle et ne consomme pas de quota (0 jeton), et fonctionne
+  même avec la limite épuisée. Seuls les quotas sont gardés, dans le même fichier que le statusline. Hors Docker
+  uniquement.
+- **Tout de suite, par le statusline (facultatif) :** avec `npm run antigravity:install -- --uso`, Habblaud copie un
   statusline dans `~/.habblaud/antigravity-statusline.mjs` et ajoute un `statusLine` (avec `stack_with_default` : la
   ligne par défaut d'`agy` reste) dans `~/.gemini/antigravity-cli/settings.json`, avec sauvegarde. À chaque écran, `agy`
   passe ses quotas à cette commande, qui n'enregistre que `{fetchedAt, planTier, quota}` dans
   `~/.habblaud/usage/antigravity-quota.json` (e-mail, dossier et transcript sont écartés). La carte affiche les barres de
   **5 h** et de la **semaine** du groupe Gemini (`gemini-5h` et `gemini-weekly`, les mêmes chiffres que le `/usage`
-  d'`agy`) et, dans l'infobulle, les quotas des autres groupes de modèles. Les chiffres ne se renouvellent que tant
-  qu'`agy` est ouvert ; une fois fermé, la carte affiche la dernière lecture.
+  d'`agy`) et, dans l'infobulle, les quotas des autres groupes de modèles. Avec le statusline,
+  les chiffres changent tout de suite tant qu'`agy` est ouvert.
 - **Quel compte reçoit le quota :** celui de la CLI (`antigravity-cli`), d'où vient le statusline ; avec un seul compte
   Antigravity, celui-là. Pour une seule carte (celle de l'app, avec le quota), utilisez
   `HABBLAUD_ANTIGRAVITY_DIRS=~/.gemini/antigravity`, sachant que les sessions de la CLI n'apparaissent plus dans le bureau.
@@ -808,6 +816,8 @@ Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chos
 | `HABBLAUD_CODEX_BIN` | `codex` du PATH (sous Windows, `codex.exe`) | Le binaire de Codex qui remet les messages (`codex queue`), en mode Node ou dans `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | activé | `0` désactive Antigravity dans le bureau. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | détection automatique | Dossiers d'Antigravity, séparés par des virgules (au lieu de `~/.gemini/antigravity*`) ; un compte par dossier. |
+| `HABBLAUD_AGY_USAGE_POLL` | `300` | Toutes les combien de secondes le serveur lit le `/usage` d'`agy` (minimum 60) ; `0` le désactive (reste le statusline). |
+| `HABBLAUD_AGY_BIN` | `agy` du PATH ou de l'installateur officiel | L'exécutable d'`agy` utilisé pour lire le `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | activé | `0` désactive la vérification de nouvelle version (une requête aux releases du dépôt sur GitHub toutes les 6 h). |
 | `HABBLAUD_LANG` | langue du système (sauf l'anglais), sinon `pt-BR` | Langue des textes générés par le serveur (activités, alertes, journaux) : `pt-BR`, `en`, `es` ou `fr`. L'interface suit le navigateur ou le choix fait dans Réglages › Langue. Voir [Langues](#langues). |
 | `HABBLAUD_ACCOUNTS` | — | JSON pour personnaliser le nom, la lettre ou la couleur, associé par le nom du dossier du compte. Ex. : `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |

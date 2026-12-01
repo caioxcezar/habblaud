@@ -186,7 +186,7 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
 export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): [string, string] {
   const state = cardState(a);
   if (state === 'noquota') return [tr('sem cota'), tr('sem cota')];
-  if (isAntigravity(a)) return [tr('sem dados: npm run antigravity:install -- --uso'), tr('sem dados')];
+  if (isAntigravity(a)) return [tr('sem dados: instale a CLI agy'), tr('sem dados')];
   if (isCodex(a)) return [tr('sem dados ainda'), tr('sem dados')];
   return [tr('sem dados de uso'), tr('sem dados')];
 }
@@ -475,8 +475,8 @@ export class UsageCards {
       const note = codex
         ? codexUsageNote(a, now)
         : hasQuota
-          ? tr('É o mesmo número do /usage do agy (cota semanal por grupo de modelos), lido do statusline dele.')
-          : tr('Para mostrar o uso: npm run antigravity:install -- --uso (acrescenta um statusLine no settings.json do agy, com backup).');
+          ? tr('É o mesmo número do /usage do agy (cotas de 5 h e da semana por grupo de modelos).')
+          : tr('Para mostrar o uso, instale a CLI agy: o Habblaud lê o /usage dela a cada 5 min (sem gastar cota). Para números na hora com o agy aberto: npm run antigravity:install -- --uso.');
       setText(r.tipNote, note);
       setHidden(r.tipNote, !note);
       setHidden(r.tipSetup, !usageSetupVisible(a));

@@ -8,7 +8,7 @@ describe('cartão de uso: Antigravity', () => {
   const ag = { usageStatus: 'ok' as const, provider: 'antigravity' as const };
   it('botão "Como funciona" (ajuda do Antigravity), mensagem do --uso e sem o passo a passo do Claude Code', () => {
     expect(usageHowVisible(ag)).toBe(true);
-    expect(usageMessage(ag)).toEqual(['sem dados: npm run antigravity:install -- --uso', 'sem dados']);
+    expect(usageMessage(ag)).toEqual(['sem dados: instale a CLI agy', 'sem dados']);
     expect(usageSetupVisible(ag)).toBe(false);
   });
   it('o Claude Code sem uso continua com o botão e a mensagem de antes', () => {

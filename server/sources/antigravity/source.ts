@@ -182,9 +182,9 @@ export class AntigravitySource implements AgentSource, HookLive {
       const st = statSync(file);
       if (st.mtimeMs === this.usageMtime || st.size > USAGE_MAX_BYTES) return;
       this.usageMtime = st.mtimeMs;
-      const j = JSON.parse(readFileSync(file, 'utf8')) as { fetchedAt?: unknown; quota?: unknown };
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { fetchedAt?: unknown; quota?: unknown; groupNames?: unknown };
       const fetchedAt = Math.min(this.now(), toEpochMs(j.fetchedAt) ?? Math.round(st.mtimeMs));
-      const usage = usageFromAntigravity(j.quota, fetchedAt);
+      const usage = usageFromAntigravity(j.quota, fetchedAt, j.groupNames);
       if (!usage) {
         if (this.usageAccountId) this.opts.accounts.clearUsage(this.usageAccountId, 'antigravity');
         this.usageAccountId = undefined;

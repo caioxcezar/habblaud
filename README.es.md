@@ -239,11 +239,13 @@ sesiones **en vivo** y las **cuotas de uso** en la tarjeta:
 
 ```bash
 npm run antigravity:install            # hooks en vivo en ~/.gemini/config/hooks.json (respaldo antes; los demás quedan)
-npm run antigravity:install -- --uso   # también las cuotas de 5 h y de la semana en la tarjeta de uso (ver Antigravity)
+npm run antigravity:install -- --uso   # opcional: las cuotas cambian al instante mientras agy está abierto (ver Antigravity)
 npm run antigravity:status             # comprueba
 ```
 
-Funciona en macOS, Linux y Windows (allí los comandos guardados corren en cmd, PowerShell y Git Bash).
+Con la CLI `agy` instalada, las **cuotas de 5 h y de la semana** aparecen en la tarjeta sin nada más: Habblaud lee el
+`/usage` de `agy` cada 5 minutos. Funciona en macOS, Linux y Windows (allí los comandos guardados corren en cmd,
+PowerShell y Git Bash).
 
 ### Abrir en el celular (opcional)
 
@@ -666,13 +668,18 @@ actividad, lista de pasos, terminal de solo lectura e historial de 7 días. El c
 - **Con los hooks** (`npm run antigravity:install`), Antigravity avisa a Habblaud en cada paso y la sesión aparece al
   instante. El hook solo observa: no registra `PreToolUse` y nunca interfiere en los permisos de Antigravity; con
   Habblaud caído, sale al instante.
-- **Uso de 5 horas y semanal:** con `npm run antigravity:install -- --uso`, Habblaud copia un statusline a
+- **Uso de 5 horas y semanal, sin instalar nada:** con `agy` instalado (en el PATH, en `%LOCALAPPDATA%\agy\bin`, en
+  `~/.local/bin` o en `HABBLAUD_AGY_BIN`), el servidor ejecuta `agy -p /usage --output-format json` cada 5 minutos
+  (`HABBLAUD_AGY_USAGE_POLL`, en segundos; `0` lo apaga). Es un comando local de `agy`: no llama al modelo ni gasta cuota
+  (0 tokens) y funciona incluso con el límite agotado. Del resultado solo quedan las cuotas, guardadas en el mismo
+  archivo del statusline. Solo fuera de Docker.
+- **Al instante, por el statusline (opcional):** con `npm run antigravity:install -- --uso`, Habblaud copia un statusline a
   `~/.habblaud/antigravity-statusline.mjs` y añade un `statusLine` (con `stack_with_default`: la línea por defecto de
   `agy` sigue) a `~/.gemini/antigravity-cli/settings.json`, con respaldo. En cada pantalla, `agy` pasa sus cuotas a ese
   comando, que guarda solo `{fetchedAt, planTier, quota}` en `~/.habblaud/usage/antigravity-quota.json` (correo, carpeta
   y transcript se descartan). La tarjeta muestra las barras de **5 h** y de la **semana** del grupo Gemini (`gemini-5h` y
   `gemini-weekly`, los mismos números del `/usage` de `agy`) y, en el globo, las cuotas de los demás grupos de modelos.
-  Los números solo se renuevan mientras `agy` está abierto; al cerrarlo, la tarjeta muestra la última lectura.
+  Con el statusline, los números cambian al instante mientras `agy` está abierto.
 - **Qué cuenta recibe la cuota:** la de la CLI (`antigravity-cli`), de donde viene el statusline; con una sola cuenta de
   Antigravity, esa. Para una sola tarjeta (la de la app, con la cuota), usa
   `HABBLAUD_ANTIGRAVITY_DIRS=~/.gemini/antigravity`, sabiendo que las sesiones de la CLI dejan de aparecer en la oficina.
@@ -804,6 +811,8 @@ Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de e
 | `HABBLAUD_CODEX_BIN` | `codex` del PATH (en Windows, `codex.exe`) | El binario de Codex que entrega los mensajes (`codex queue`), en modo Node o en `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | activado | `0` apaga Antigravity en la oficina. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | detección automática | Carpetas de Antigravity, separadas por coma (en lugar de `~/.gemini/antigravity*`); una cuenta por carpeta. |
+| `HABBLAUD_AGY_USAGE_POLL` | `300` | Cada cuántos segundos el servidor lee el `/usage` de `agy` (mínimo 60); `0` lo apaga (queda el statusline). |
+| `HABBLAUD_AGY_BIN` | `agy` del PATH o del instalador oficial | El ejecutable de `agy` usado para leer el `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | activada | `0` desactiva la comprobación de versión nueva (una consulta a las releases del repositorio en GitHub cada 6 h). |
 | `HABBLAUD_LANG` | idioma del sistema (salvo inglés); si no, `pt-BR` | Idioma de los textos que arma el servidor (actividades, avisos, logs): `pt-BR`, `en`, `es` o `fr`. La interfaz sigue al navegador o la elección en Configuración › Idioma. Consulta [Idiomas](#idiomas). |
 | `HABBLAUD_ACCOUNTS` | — | JSON para personalizar el nombre, la letra o el color, emparejado por el nombre de la carpeta de la cuenta. P. ej.: `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
