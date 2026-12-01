@@ -10,10 +10,33 @@ mod tray;
 
 use server::{ManagedServer, ServerPaths};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use tauri::{Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+
+fn splash_error_script(err: &str) -> Option<String> {
+    let msg = serde_json::to_string(err).ok()?;
+    Some(format!(
+        "(() => {{\n\
+          const apply = () => {{\n\
+            const el = document.querySelector('.sub');\n\
+            if (el) {{ el.textContent = {msg}; el.style.color = '#f07178'; }}\n\
+            const dot = document.querySelector('.dot');\n\
+            if (dot) {{ dot.style.animation = 'none'; dot.style.background = '#f07178'; }}\n\
+          }};\n\
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);\n\
+          else apply();\n\
+        }})();"
+    ))
+}
+
+fn show_splash_error(win: &WebviewWindow, err: &str) {
+    if let Some(js) = splash_error_script(err) {
+        let _ = win.eval(&js);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -42,8 +65,21 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
                 .ok_or_else(|| std::io::Error::other("tauri.conf.json sem a janela \"main\""))?;
+            let startup_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let startup_error_on_load = startup_error.clone();
             WebviewWindowBuilder::from_config(app.handle(), &win_config)?
                 .initialization_script(i18n::splash_script(&i18n::tr()))
+                .on_page_load(move |window, payload| {
+                    if matches!(payload.event(), PageLoadEvent::Finished)
+                        && payload.url().host_str() != Some("127.0.0.1")
+                    {
+                        if let Ok(guard) = startup_error_on_load.lock() {
+                            if let Some(err) = guard.as_deref() {
+                                show_splash_error(&window, err);
+                            }
+                        }
+                    }
+                })
                 .build()?;
 
             let resource_dir = app.path().resource_dir().ok();
@@ -61,6 +97,9 @@ pub fn run() {
             let handle = app.handle().clone();
             thread::spawn(move || match server.ensure_started() {
                 Ok(()) => {
+                    if let Ok(mut guard) = startup_error.lock() {
+                        *guard = None;
+                    }
                     if let Some(win) = handle.get_webview_window("main") {
                         if let Ok(url) = server.app_url().parse::<tauri::Url>() {
                             let _ = win.navigate(url);
@@ -69,14 +108,11 @@ pub fn run() {
                 }
                 Err(err) => {
                     eprintln!("[habblaud-desktop] {err}");
+                    if let Ok(mut guard) = startup_error.lock() {
+                        *guard = Some(err.clone());
+                    }
                     if let Some(win) = handle.get_webview_window("main") {
-                        if let Ok(msg) = serde_json::to_string(&err) {
-                            let js = format!(
-                                "(() => {{ const el = document.querySelector('.sub'); if (el) {{ el.textContent = {msg}; el.style.color = '#f07178'; }}\n\
-                                 const dot = document.querySelector('.dot'); if (dot) {{ dot.style.animation = 'none'; dot.style.background = '#f07178'; }} }})();"
-                            );
-                            let _ = win.eval(&js);
-                        }
+                        show_splash_error(&win, &err);
                     }
                 }
             });
@@ -103,4 +139,17 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splash_error_script_waits_for_dom_and_escapes_message() {
+        let js = splash_error_script("Erro: \"node\" não encontrado").unwrap();
+        assert!(js.contains("document.readyState === 'loading'"));
+        assert!(js.contains("DOMContentLoaded"));
+        assert!(js.contains(r#"\"node\""#));
+    }
 }
