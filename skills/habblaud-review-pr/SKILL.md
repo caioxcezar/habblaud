@@ -7,7 +7,7 @@ Identifique o PR pela URL ou pelo número no repositório indicado. Antes de com
 
 Registre a base, o repositório e a branch de origem e o SHA da ponta do PR (`headRefOid`). Leia a issue, a discussão e o diff completo. Para testar localmente, use uma worktree de revisão separada no SHA exato, com `git worktree add --detach <caminho-livre> <sha>`.
 
-Verifique se a mudança resolve a issue, se preserva o comportamento dos demais casos e se os testes cobrem o risco da alteração. Confira as verificações do [guia de contribuição](../../CONTRIBUTING.md) e os resultados da CI para a revisão atual. Para mudanças no Habblaud World, confira os dados enviados conforme o [aviso do projeto](../../AGENTS.md) e a [lista de privacidade](../../docs/world/privacidade.md).
+Verifique se a mudança resolve a issue, se preserva o comportamento dos demais casos e se os testes cobrem o risco da alteração. Confira se o título, a descrição do PR e o diff estão alinhados — sem alterações fora do escopo ou não descritas, e sem promessas no título ou corpo que o código não cumpre. Confira as verificações do [guia de contribuição](../../CONTRIBUTING.md) e os resultados da CI para a revisão atual. Para mudanças no Habblaud World, confira os dados enviados conforme o [aviso do projeto](../../AGENTS.md) e a [lista de privacidade](../../docs/world/privacidade.md).
 
 Num PR derivado do upstream, confira também a seção **Contribuição de origem**, a autoria original (`cherry-pick -x` ou `Co-authored-by`) e a atualização de [`docs/upstream/catalog.json`](../../docs/upstream/catalog.json): `fork.platforms` só registra o que foi validado de fato. As regras estão em [`docs/upstream/README.md`](../../docs/upstream/README.md).
 
