@@ -5,7 +5,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDefaultDir } from '../accounts/detect';
-import { claudeBinFrom, isExecutableFile } from '../claude-bin';
+import { claudeBinFrom, isExecutableFile, resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { LEGACY_NAME } from '../legacy';
 import { installedHook, isTapCommand, planHookUninstall, planTapUninstall, tildify, type Settings } from './settings';
 import { tr } from '../../shared/i18n';
@@ -52,10 +52,20 @@ function formatSpawnError(err: NodeJS.ErrnoException & { killed?: boolean }, cmd
   return err.message;
 }
 
+function prepareClaude(cmd: string, args: string[], env: NodeJS.ProcessEnv): ClaudeLaunch | ClaudeResult {
+  try {
+    return resolveClaudeLaunch(cmd, args, env);
+  } catch (err) {
+    return { code: null, stdout: '', stderr: '', error: (err as Error).message };
+  }
+}
+
 /** O runner síncrono real. stdin fechado: nada fica esperando uma resposta no terminal. */
 export function makeClaudeRunner(cmd = 'claude'): ClaudeRunner {
   return (args, env) => {
-    const r = spawnSync(cmd, args, { env, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+    const launch = prepareClaude(cmd, args, env);
+    if ('code' in launch) return launch;
+    const r = spawnSync(launch.file, launch.args, { env, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.error) {
       return { code: null, stdout: r.stdout ?? '', stderr: r.stderr ?? '', error: formatSpawnError(r.error as NodeJS.ErrnoException, cmd, args) };
     }
@@ -67,9 +77,11 @@ export function makeClaudeRunner(cmd = 'claude'): ClaudeRunner {
 export function makeAsyncClaudeRunner(cmd = 'claude'): AsyncClaudeRunner {
   return (args, env) =>
     new Promise((resolveResult) => {
+      const launch = prepareClaude(cmd, args, env);
+      if ('code' in launch) return resolveResult(launch);
       execFile(
-        cmd,
-        args,
+        launch.file,
+        launch.args,
         { env, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
         (err, stdout, stderr) => {
           if (err) {

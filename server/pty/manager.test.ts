@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ptyRequestProblem } from '../http/pty';
+import { fakeNpmClaude } from '../test/claude-launcher';
+import { tempDir } from '../test/fixtures';
 import {
   claudeBinFrom,
   findExecutable,
@@ -137,6 +139,28 @@ describe('PtyManager: conferir o processo antes de encerrar', () => {
 });
 
 describe('PtyManager: assumir', () => {
+  it.runIf(process.platform === 'win32')('retoma pelo alvo do npm e recusa batch desconhecido antes de encerrar a sessão', async ({ onTestFinished }) => {
+    const { dir, cleanup } = tempDir('hb-pty espaço-');
+    onTestFinished(cleanup);
+    const claudeBin = fakeNpmClaude(dir, '');
+    const spawn = vi.fn<SpawnPty>(() => new FakeProc(9000));
+    const s = setup({ claudeBin, spawn });
+    const info = await s.manager.takeover(`acc:${PID}`);
+    expect(info.pid).toBe(9000);
+    expect(spawn).toHaveBeenCalledWith(expect.stringMatching(/node\.exe$/i), [
+      join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'), '--resume', SESSION,
+    ], expect.objectContaining({ cwd: tmpdir() }));
+    await s.manager.stop(info.agentId);
+    expect(s.manager.list()).toEqual([expect.objectContaining({ id: info.id, exitCode: 0 })]);
+
+    const batch = join(dir, 'custom.bat');
+    writeFileSync(batch, '@echo off\r\n');
+    const blocked = setup({ claudeBin: batch, spawn });
+    await rejects(blocked.manager.takeover(`acc:${PID}`), 503);
+    expect(blocked.killPid).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
   it('encerra lá e retoma a mesma conversa aqui', async () => {
     const s = setup();
     const info = await s.manager.takeover(`acc:${PID}`);

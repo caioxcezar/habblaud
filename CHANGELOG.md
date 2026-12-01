@@ -31,6 +31,10 @@ do meio (0.**3**.0).
   computador) outra vez a cada clique. Agora quem remove uma entrada devolve os bytes dela, e o total é sempre a soma
   real do que está guardado. (#47; contribuição de André Almeida em
   [marmottajr/habblaud#236](https://github.com/marmottajr/habblaud/pull/236))
+- **Claude Code no Windows.** O Novo agente, o terminal interativo e o gerenciamento de plugins (incluindo
+  a atualização pelo npm) reconhecem os lançadores do npm e do Bun e executam o Claude Code diretamente,
+  preservando pedidos de várias linhas. Anexos com nomes reservados ou pontos finais também podem ser gravados.
+  Adaptado do [PR original #163](https://github.com/marmottajr/habblaud/pull/163), de Diego Timóteo. (#25)
 
 ## [1.5.0] - 2026-12-01
 

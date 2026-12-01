@@ -2209,6 +2209,7 @@ export const FR: Readonly<Record<string, string>> = {
   "HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})": "HABBLAUD_CLAUDE_BIN introuvable dans le PATH ({0})",
   "executável \"claude\" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)": "exécutable \"claude\" introuvable dans le PATH (définissez HABBLAUD_CLAUDE_BIN)",
   "o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)": "l'exécutable de Claude Code ne se lance pas : {0} (vérifiez HABBLAUD_CLAUDE_BIN)",
+  "O lançador do Claude Code não é reconhecido ou está incompleto: {0}. Informe o executável real.": "Le lanceur de Claude Code est inconnu ou incomplet : {0}. Indiquez le véritable exécutable.",
   "Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.": "Terminal interactif sans l'écran complet ({0}) : à la reconnexion, des modes comme le collage entre crochets peuvent être perdus.",
   "   Terminal interativo: ligado ({0}).": "   Terminal interactif : activé ({0}).",
   "   Terminal interativo: {0}.": "   Terminal interactif : {0}.",
