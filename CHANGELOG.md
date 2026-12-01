@@ -10,6 +10,15 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Ditado no Windows: o Whisper local instalado no PATH passa a ser encontrado.** A busca procurava `whisper-cli` e
+  `ffmpeg` sem extensão; agora, no Windows, procura `whisper-cli.exe` e `ffmpeg.exe` (e `.com`), aceita pastas do PATH
+  entre aspas e ignora `.cmd` e `.bat`, que não rodam sem shell. Linux e macOS seguem iguais, e os caminhos de
+  `HABBLAUD_WHISPER_BIN`, `HABBLAUD_FFMPEG_BIN` e `HABBLAUD_WHISPER_MODEL` continuam tendo prioridade. O teste de
+  descoberta dos modelos deixa de falhar no Windows (caminhos montados com o separador do sistema), adaptado de
+  https://github.com/marmottajr/habblaud/pull/247 (Wilson, itwlp). (#26)
+
 ## [1.5.0] - 2026-12-01
 
 ### Adicionado
