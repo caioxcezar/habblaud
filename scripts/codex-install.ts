@@ -78,7 +78,10 @@ function rec(v: unknown): Rec | undefined {
  * `node "<hook>"` (ou `"<node>" "<hook>"` com um Node escolhido, ver chooseNode), sem opções: o comando entra no hash
  * da confiança do Codex.
  */
-export function hookCommand(scriptPath: string, nodeBin?: string): string {
+export function hookCommand(scriptPath: string, nodeBin?: string, platform: NodeJS.Platform = process.platform): string {
+  // Windows: o hook pode ser rodado por cmd, PowerShell ou bash; aspas simples POSIX quebram nos dois primeiros e `\`
+  // some no bash. `node C:/caminho/sem/espaços/hook.mjs` (sem aspas, com `/`) funciona em todos. `node` vem do PATH.
+  if (platform === 'win32' && /^[A-Za-z]:[\\/]/.test(scriptPath) && !/\s/.test(scriptPath)) return `node ${scriptPath.replace(/\\/g, '/')}`;
   return `${nodeBin ? quotePath(nodeBin) : 'node'} ${quotePath(scriptPath)}`;
 }
 

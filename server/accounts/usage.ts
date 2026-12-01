@@ -61,6 +61,58 @@ export function usageFromWindows(raw: unknown, source: UsageSource, fetchedAt: n
   return five || week || opus || sonnet ? usage : undefined;
 }
 
+/** Nome mostrado de cada grupo de modelos do Antigravity (`quota` do statusline do agy); grupo desconhecido vira o nome dele. */
+const ANTIGRAVITY_LABELS: Record<string, string> = { gemini: 'Gemini', '3p': 'Claude/GPT' };
+const ANTIGRAVITY_MAIN = 'gemini';
+
+/** `<grupo>-5h` / `<grupo>-weekly` -> {grupo, janela}; sem sufixo conhecido, a cota inteira vale como semanal. */
+function antigravityKey(key: string): { group: string; span: 'fiveHour' | 'sevenDay' } {
+  const m = /^(.*?)[-_](5h|weekly)$/i.exec(key);
+  if (!m) return { group: key, span: 'sevenDay' };
+  return { group: m[1], span: m[2].toLowerCase() === '5h' ? 'fiveHour' : 'sevenDay' };
+}
+
+function antigravityLabel(group: string, names?: Record<string, string>): string {
+  if (Object.hasOwn(ANTIGRAVITY_LABELS, group)) return ANTIGRAVITY_LABELS[group];
+  const named = names && Object.hasOwn(names, group) && typeof names[group] === 'string' ? names[group].trim().slice(0, 24) : '';
+  if (named) return named;
+  const name = group.replace(/[^\w. -]/g, '').slice(0, 24).trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : 'Cota';
+}
+
+/**
+ * `quota` do statusline do `agy` ({"<grupo>-5h"|"<grupo>-weekly": {remaining_fraction, reset_time}}) -> AccountUsage.
+ * As barras são as do grupo `gemini` (senão o primeiro): `-5h` em fiveHour e `-weekly` em sevenDay; as cotas dos
+ * outros grupos vão em `extra` (com `span: 'fiveHour'` nas de 5 h). Usado = (1 - restante) * 100. `reset_time` na época
+ * zero (1970-01-01, o agy manda assim para cota nunca usada) vale como sem data. Sem nenhuma cota válida -> undefined.
+ */
+export function usageFromAntigravity(raw: unknown, fetchedAt: number, groupNames?: unknown): AccountUsage | undefined {
+  const names = groupNames && typeof groupNames === 'object' && !Array.isArray(groupNames) ? (groupNames as Record<string, string>) : undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const buckets: Array<{ group: string; span: 'fiveHour' | 'sevenDay'; window: UsageWindow }> = [];
+  for (const [key, v] of Object.entries(raw as Record<string, unknown>).slice(0, 12)) {
+    if (!v || typeof v !== 'object') continue;
+    const remaining = num((v as Record<string, unknown>).remaining_fraction);
+    if (remaining === undefined) continue;
+    const window: UsageWindow = { utilization: Math.min(100, Math.max(0, (1 - remaining) * 100)) };
+    const resets = toEpochMs((v as Record<string, unknown>).reset_time);
+    if (resets !== undefined && resets > 0) window.resetsAt = resets;
+    buckets.push({ ...antigravityKey(key), window });
+  }
+  if (!buckets.length) return undefined;
+  const mainGroup = buckets.some((b) => b.group === ANTIGRAVITY_MAIN) ? ANTIGRAVITY_MAIN : buckets[0].group;
+  const five = buckets.find((b) => b.group === mainGroup && b.span === 'fiveHour');
+  const week = buckets.find((b) => b.group === mainGroup && b.span === 'sevenDay');
+  const usage: AccountUsage = { source: 'antigravity', fetchedAt, labels: { sevenDay: antigravityLabel(mainGroup, names) } };
+  if (five) usage.fiveHour = five.window;
+  if (week) usage.sevenDay = week.window;
+  const extra = buckets
+    .filter((b) => b !== five && b !== week)
+    .map((b) => (b.span === 'fiveHour' ? { label: antigravityLabel(b.group, names), window: b.window, span: 'fiveHour' as const } : { label: antigravityLabel(b.group, names), window: b.window }));
+  if (extra.length) usage.extra = extra;
+  return usage;
+}
+
 /** `cachedUsageUtilization` do .claude.json ({fetchedAtMs, utilization:{...}}) -> AccountUsage. */
 export function usageFromCache(cached: unknown): AccountUsage | undefined {
   if (!cached || typeof cached !== 'object') return undefined;
@@ -80,6 +132,11 @@ export function rollover(usage: AccountUsage, now: number): AccountUsage {
   for (const key of WINDOW_KEYS) {
     const w = usage[key];
     if (w?.resetsAt !== undefined && w.resetsAt <= now) delete out[key];
+  }
+  if (usage.extra) {
+    const extra = usage.extra.filter((e) => e.window.resetsAt === undefined || e.window.resetsAt > now);
+    if (extra.length) out.extra = extra;
+    else delete out.extra;
   }
   return out;
 }

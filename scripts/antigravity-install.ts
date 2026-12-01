@@ -3,13 +3,18 @@
 //   npm run antigravity:install     # acrescenta a chave "habblaud" em ~/.gemini/config/hooks.json (backup antes)
 //   npm run antigravity:uninstall   # remove só a chave "habblaud" (os outros hooks ficam intactos)
 //   npm run antigravity:status      # mostra se os hooks estão instalados e se o Habblaud está respondendo
-//   (opções: --dry-run, --port <n>, --node <caminho>)
+//   (opções: --dry-run, --port <n>, --node <caminho>, --uso)
+//
+// Com `--uso` ele também mostra a cota semanal (a do /usage do agy) no cartão de uso: copia
+// mod/habblaud-antigravity/statusline.mjs para ~/.habblaud/antigravity-statusline.mjs e acrescenta um `statusLine`
+// (com `stack_with_default`: a linha padrão do agy continua) em ~/.gemini/antigravity-cli/settings.json, com backup. Um
+// statusLine que já exista e não seja do Habblaud NÃO é trocado (sai com 1). Sem `--uso` o settings.json nunca é tocado.
 //
 // Reaproveita utilitários de scripts/codex-install.ts e scripts/statusline-install.ts (DRY).
 // Nota: não registra PreToolUse para nunca interferir nas regras de permissão do Antigravity; observa via
 // SessionStart, PreInvocation, PostToolUse (matcher "*"), PostInvocation e Stop + leitura ao vivo do transcript.jsonl.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,12 +25,13 @@ import { tr } from '../shared/i18n';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const HOOK_SCRIPT = join(ROOT, 'mod', 'habblaud-antigravity', 'hook.mjs');
+export const STATUSLINE_SOURCE = join(ROOT, 'mod', 'habblaud-antigravity', 'statusline.mjs');
 export const HOOK_KEY = 'habblaud';
 export const CONFIG_NAME = 'antigravity-hook.json';
 export const HOOK_TIMEOUT_S = 5;
 
 const USAGE = tr(
-  'Uso: npm run antigravity:<install|uninstall|status> [-- opções]\n\n  install     acrescenta o hook "habblaud" em ~/.gemini/config/hooks.json (faz backup antes)\n  uninstall   remove o hook "habblaud" (os outros hooks ficam intactos)\n  status      mostra se o hook está instalado e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda o hook\n  -h, --help       mostra esta ajuda',
+  'Uso: npm run antigravity:<install|uninstall|status> [-- opções]\n\n  install     acrescenta o hook "habblaud" em ~/.gemini/config/hooks.json (faz backup antes)\n  uninstall   remove o hook "habblaud" (os outros hooks ficam intactos)\n  status      mostra se o hook está instalado e se o Habblaud está respondendo\n\nOpções:\n  --dry-run        mostra o que mudaria, sem gravar nada\n  --port <n>       porta do Habblaud (padrão: HABBLAUD_PORT ou {0})\n  --node <caminho> o Node {1}+ que roda o hook\n  --uso            também mostra a cota semanal no cartão de uso: acrescenta um statusLine em\n                   ~/.gemini/antigravity-cli/settings.json (com backup; um statusLine que não seja do Habblaud não é trocado)\n  -h, --help       mostra esta ajuda',
   [DEFAULT_PORT, MIN_NODE_MAJOR],
 );
 
@@ -80,6 +86,125 @@ export function inspectInstalled(current: Settings): { installed: boolean; comma
   return { installed: !!cmd, command: cmd };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Uso (cota semanal): statusLine do agy (testado em server/test/antigravity-install-usage.test.ts)
+// ---------------------------------------------------------------------------------------------
+
+const STATUSLINE_MARK = 'antigravity-statusline.mjs';
+
+export const statuslineCopy = (home: string): string => join(home, '.habblaud', STATUSLINE_MARK);
+export const settingsFile = (home: string): string => join(home, '.gemini', 'antigravity-cli', 'settings.json');
+/** Pasta do uso: HABBLAUD_USAGE_DIR (a mesma que o statusline e o servidor respeitam) ou ~/.habblaud/usage. */
+export const usageDirOf = (home: string, env: NodeJS.ProcessEnv = {}): string => env.HABBLAUD_USAGE_DIR?.trim() || join(home, '.habblaud', 'usage');
+export const quotaFile = (home: string, env: NodeJS.ProcessEnv = {}): string => join(usageDirOf(home, env), 'antigravity-quota.json');
+
+/** O agy parte o comando nos espaços e não tira aspas; no Windows, `/` e sem aspas rodam em cmd, PowerShell e bash. */
+export function statusLineEntry(copyPath: string): Rec {
+  return { type: 'command', command: `node ${copyPath.replace(/\\/g, '/')}`, stack_with_default: true };
+}
+
+/** É do Habblaud se o comando termina no nome da cópia (não basta conter: `meu-antigravity-statusline.mjs.sh` não é). */
+const OUR_COMMAND_RE = /(^|[\s/\\'"])antigravity-statusline\.mjs['"]?\s*$/;
+export function isOurStatusLine(v: unknown): boolean {
+  return !!v && typeof v === 'object' && typeof (v as Rec).command === 'string' && OUR_COMMAND_RE.test((v as Rec).command as string);
+}
+
+export type UsagePlan = { action: 'install' | 'uninstall'; file: Settings; message: string } | { action: 'none'; message: string } | { action: 'refuse'; message: string };
+
+export function planUsageInstall(current: Settings, copyPath: string): UsagePlan {
+  if (/[\s"'$`]/.test(copyPath)) return { action: 'refuse', message: tr('o caminho {0} tem espaço ou aspas: o statusline não rodaria', [copyPath]) };
+  const existing = current.statusLine;
+  if (existing !== undefined && !isOurStatusLine(existing)) return { action: 'refuse', message: tr('já tem um statusLine que não é do Habblaud; não troquei (encadeie o seu comando com o do Habblaud ou remova o seu)') };
+  const wanted = statusLineEntry(copyPath);
+  if (JSON.stringify(existing) === JSON.stringify(wanted)) return { action: 'none', message: tr('já instalado') };
+  return { action: 'install', file: { ...current, statusLine: wanted }, message: existing === undefined ? tr('instalado') : tr('atualizado') };
+}
+
+export function planUsageUninstall(current: Settings): UsagePlan {
+  if (!isOurStatusLine(current.statusLine)) return { action: 'none', message: tr('sem statusLine do Habblaud') };
+  const { statusLine: _sl, ...rest } = current;
+  return { action: 'uninstall', file: rest, message: tr('removido') };
+}
+
+function installUsage(home: string, opts: CliOptions, env: NodeJS.ProcessEnv): boolean {
+  const settings = settingsFile(home);
+  const label = tildify(settings, home);
+  const copy = statuslineCopy(home);
+  const read = readSettings(settings);
+  if ('error' in read) {
+    console.error(tr('{0}: {1}. O uso não foi instalado.', [label, read.error]));
+    return false;
+  }
+  const plan = planUsageInstall(read.settings, copy);
+  if (plan.action === 'refuse') {
+    console.error(tr('{0}: {1}. O uso não foi instalado.', [label, plan.message]));
+    return false;
+  }
+  const sameCopy = existsSync(copy) && readFileSync(copy, 'utf8') === readFileSync(STATUSLINE_SOURCE, 'utf8');
+  if (opts.dryRun) {
+    console.log(tr('[dry-run] {0}: {1}; {2}: {3}.', [tildify(copy, home), sameCopy ? tr('já instalado') : tr('seria copiado'), label, plan.message]));
+    return true;
+  }
+  if (!sameCopy) {
+    mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
+    copyFileSync(STATUSLINE_SOURCE, copy);
+    console.log(tr('{0}: copiado.', [tildify(copy, home)]));
+  }
+  if (plan.action === 'install') {
+    mkdirSync(dirname(settings), { recursive: true });
+    const backup = writeSettings(settings, plan.file, read.raw, new Date());
+    console.log(tr('{0}: {1}{2}.', [label, plan.message, backup ? tr(' (backup em {0})', [tildify(backup, home)]) : '']));
+  } else console.log(`${label}: ${plan.message}.`);
+  console.log(tr('Uso: a cota aparece no cartão do Antigravity depois que o agy renderizar a primeira tela. Arquivo: {0}', [tildify(quotaFile(home, env), home)]));
+  return true;
+}
+
+function uninstallUsage(home: string, opts: CliOptions, env: NodeJS.ProcessEnv): boolean {
+  const settings = settingsFile(home);
+  const label = tildify(settings, home);
+  const read = readSettings(settings);
+  let ok = true;
+  if ('error' in read) console.log(tr('{0}: {1}; não mexi.', [label, read.error]));
+  else {
+    const plan = planUsageUninstall(read.settings);
+    if (plan.action !== 'uninstall') console.log(`${label}: ${plan.message}.`);
+    else if (opts.dryRun) console.log(tr('[dry-run] {0}: o statusLine do Habblaud seria removido.', [label]));
+    else {
+      try {
+        const backup = writeSettings(settings, plan.file, read.raw, new Date());
+        console.log(tr('{0}: statusLine do Habblaud removido{1}.', [label, backup ? tr(' (backup em {0})', [tildify(backup, home)]) : '']));
+      } catch (err) {
+        console.error(tr('{0}: não consegui gravar ({1})', [label, (err as Error).message]));
+        ok = false;
+      }
+    }
+  }
+  if (ok) {
+    // a cópia e o arquivo da cota (da pasta de HABBLAUD_USAGE_DIR, se houver, e da padrão)
+    for (const f of new Set([statuslineCopy(home), quotaFile(home, env), quotaFile(home)])) {
+      if (!existsSync(f)) continue;
+      if (opts.dryRun) console.log(tr('[dry-run] {0}: seria removido.', [tildify(f, home)]));
+      else rmSync(f, { force: true });
+    }
+  }
+  return ok;
+}
+
+function usageStatus(home: string, env: NodeJS.ProcessEnv): string {
+  const read = readSettings(settingsFile(home));
+  if ('error' in read) return tr('Uso (cota semanal): {0}; desligado. Para ligar: npm run antigravity:install -- --uso', [read.error]);
+  const sl = read.settings.statusLine;
+  if (sl === undefined) return tr('Uso (cota semanal): desligado. Para ligar: npm run antigravity:install -- --uso');
+  if (!isOurStatusLine(sl)) return tr('Uso (cota semanal): o settings.json tem um statusLine que não é do Habblaud; a cota não é lida.');
+  if (JSON.stringify(sl) !== JSON.stringify(statusLineEntry(statuslineCopy(home)))) return tr('Uso (cota semanal): ligado, mas diferente do esperado; rode npm run antigravity:install -- --uso');
+  try {
+    const sec = Math.max(0, Math.round((Date.now() - statSync(quotaFile(home, env)).mtimeMs) / 1000));
+    return tr('Uso (cota semanal): ligado; última leitura há {0}.', [sec < 90 ? `${sec} s` : `${Math.round(sec / 60)} min`]);
+  } catch {
+    return tr('Uso (cota semanal): ligado; ainda sem leitura (abra o agy).');
+  }
+}
+
 function probeNode(bin: string | undefined): string | undefined {
   try {
     if (!bin) {
@@ -98,6 +223,7 @@ export interface CliOptions {
   dryRun: boolean;
   port: number;
   node?: string;
+  usage: boolean;
   help: boolean;
 }
 
@@ -106,6 +232,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
   const opts: CliOptions = {
     cmd: 'status',
     dryRun: false,
+    usage: false,
     port: Number.isInteger(envPort) && envPort > 0 && envPort < 65_536 ? envPort : DEFAULT_PORT,
     help: false,
   };
@@ -116,6 +243,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       opts.cmd = a;
       gotCmd = true;
     } else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--uso') opts.usage = true;
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--port') {
       const n = Number(argv[++i]);
@@ -160,6 +288,7 @@ async function main(): Promise<void> {
     console.log(tr('Arquivo de hooks: {0} ({1})', [tildify(hooksFile, home), info.installed ? tr('instalado') : tr('não instalado')]));
     if (info.command) console.log(tr('  Comando: {0}', [info.command]));
     console.log(tr('Pastas do Antigravity encontradas: {0}', [dirs.length ? dirs.map((d) => tildify(d, home)).join(', ') : tr('nenhuma')]));
+    console.log(usageStatus(home, process.env));
     console.log(tr('Habblaud em 127.0.0.1:{0}: {1}', [opts.port, up ? tr('respondendo') : tr('fora do ar')]));
     return;
   }
@@ -193,6 +322,9 @@ async function main(): Promise<void> {
     const backup = writeSettings(hooksFile, plan.file, read.raw, new Date());
     console.log(tr('{0}: {1}{2}.', [tildify(hooksFile, home), plan.message, backup ? tr(' (backup em {0})', [tildify(backup, home)]) : '']));
   }
+
+  if (opts.cmd === 'uninstall' && !uninstallUsage(home, opts, process.env)) process.exitCode = 1;
+  if (opts.cmd === 'install' && opts.usage && !installUsage(home, opts, process.env)) process.exitCode = 1;
 
   if (opts.cmd === 'install' && !opts.dryRun) {
     const cfgDir = join(home, '.habblaud');

@@ -10,6 +10,30 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Uso de 5 horas e semanal do Antigravity no cartão de uso.** `npm run antigravity:install -- --uso` copia o statusline
+  (`mod/habblaud-antigravity/statusline.mjs`) para `~/.habblaud/` e acrescenta um `statusLine` (com `stack_with_default`,
+  então a linha padrão do `agy` continua) em `~/.gemini/antigravity-cli/settings.json`, com backup. O `agy` entrega as cotas
+  a esse comando; ele grava só `{fetchedAt, planTier, quota}` em `~/.habblaud/usage/antigravity-quota.json` (e-mail,
+  pasta e transcript são descartados) e o cartão do Antigravity CLI mostra as barras de 5 h e da semana do grupo
+  principal (Gemini; `gemini-5h` e `gemini-weekly` no agy 1.5+) e as cotas dos outros grupos no balão, o mesmo número do
+  `/usage` do `agy`. Com um agy que só informa a semanal, uma barra única com o nome do grupo. Com App e CLI, só a conta do CLI recebe a cota (com uma conta só, ela).
+  Um `statusLine` que já exista e não seja do Habblaud nunca é trocado (o instalador avisa e sai com 1); sem `--uso` o
+  `settings.json` não é tocado, e `antigravity:uninstall` remove o `statusLine`, a cópia e o arquivo da cota. Veio do
+  [PR #82 do upstream](https://github.com/marmottajr/habblaud/pull/82), adaptado à fonte do fork.
+- **Uso do Antigravity sem o `agy` aberto e sem mexer no `settings.json`.** Com a CLI `agy` instalada (no PATH, no lugar
+  do instalador oficial ou em `HABBLAUD_AGY_BIN`), o servidor roda `agy -p /usage --output-format json` a cada 5 minutos
+  (`HABBLAUD_AGY_USAGE_POLL`, em segundos; `0` desliga) e grava as cotas no mesmo arquivo do statusline. O `/usage` é
+  local no `agy` (0 turnos, 0 tokens): não chama o modelo nem gasta cota. Sem shell, com prazo, uma execução por vez e só
+  fora do Docker; das respostas só ficam as cotas e o nome de cada grupo de modelos. O `--uso` vira opcional (números na
+  hora com o `agy` aberto), e a cota dos modelos de terceiros aparece como "Claude/GPT".
+
+### Corrigido
+
+- **Windows:** os comandos que `npm run codex:install` e `npm run antigravity:install` gravam nos hooks agora são
+  `node C:/caminho/hook.mjs` (sem aspas, com `/`); antes, as aspas simples quebravam no cmd e no PowerShell.
+
 ## [1.1.0] - 2026-12-01
 
 ### Adicionado

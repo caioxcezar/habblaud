@@ -40,6 +40,7 @@ import { CodexSource } from './sources/codex/source';
 import { discoverAntigravityDirs } from './sources/antigravity/accounts';
 import { AntigravityHistory } from './sources/antigravity/history';
 import { AntigravitySource } from './sources/antigravity/source';
+import { AgyUsagePoller, findAgyBin, usagePollSeconds } from './sources/antigravity/usage-cli';
 import { createBuildReader, readBuildInfo } from './build';
 import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
@@ -142,8 +143,12 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 const codex = codexDirs.length ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home }) : undefined;
 if (codex) agents.add(codex);
 const antigravityDirs = config.antigravity ? discoverAntigravityDirs(process.env, config.home) : [];
-const antigravity = antigravityDirs.length ? new AntigravitySource({ accounts, office, dirs: antigravityDirs, env: process.env, home: config.home }) : undefined;
+const antigravity = antigravityDirs.length ? new AntigravitySource({ accounts, office, dirs: antigravityDirs, env: process.env, home: config.home, usageFile: join(config.usageDir, 'antigravity-quota.json') }) : undefined;
 if (antigravity) agents.add(antigravity);
+// Uso do Antigravity sem o agy aberto: roda `agy -p /usage` (local, 0 tokens) e grava o mesmo arquivo do statusline.
+const agyBin = antigravity && !config.inDocker ? findAgyBin(process.env, config.home) : undefined;
+const agyPollS = usagePollSeconds(process.env);
+const agyUsage = agyBin && agyPollS > 0 ? new AgyUsagePoller({ bin: agyBin, file: join(config.usageDir, 'antigravity-quota.json'), pollMs: agyPollS * 1_000 }) : undefined;
 // Eventos dos hooks do Codex (POST /api/codex/events, mod/habblaud-codex/hook.mjs): vão para a fonte do Codex ao vivo
 // (CodexLive); sem ela (nenhuma pasta do Codex ou HABBLAUD_CODEX=0) a rota responde {ok: false}.
 const codexLive: CodexLive | undefined = codex;
@@ -326,6 +331,7 @@ late.ptyOff = ptyOff;
 if (config.demo) office.setDemo(true);
 // As fontes síncronas (a do Claude Code) terminam o boot aqui, antes de o hub começar a transmitir.
 void agents.start();
+agyUsage?.start();
 accounts.start();
 hub.start();
 if (timeline) {
@@ -506,6 +512,13 @@ server.listen(config.port, config.host, () => {
     for (const a of agyAccounts) {
       log.info(tr('   Conta {0} do Antigravity ({1}): {2}', [a.detected.short, a.id, a.detected.configDir]));
     }
+    log.info(
+      agyUsage
+        ? tr('   Uso do Antigravity: lido do /usage do agy a cada {0} min ({1}).', [Math.round(agyPollS / 60), agyBin!])
+        : agyBin
+          ? tr('   Uso do Antigravity: leitura do /usage desligada (HABBLAUD_AGY_USAGE_POLL=0); só pelo statusline.')
+          : tr('   Uso do Antigravity: agy não encontrado (agy no PATH ou HABBLAUD_AGY_BIN); só pelo statusline.'),
+    );
   } else {
     log.info(tr('   Antigravity: {0}.', [config.antigravity ? tr('nenhuma pasta do Antigravity encontrada (defina HABBLAUD_ANTIGRAVITY_DIRS)') : tr('desligado (HABBLAUD_ANTIGRAVITY=0)')]));
   }
@@ -565,6 +578,7 @@ function shutdown(signal: string): void {
   clearInterval(ticker);
   stats.stop();
   agents.stop();
+  agyUsage?.stop();
   accounts.stop();
   hub.stop();
   terminals?.stop();

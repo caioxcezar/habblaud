@@ -228,6 +228,23 @@ Then **open Codex and approve the Habblaud hooks in `/hooks`**: Codex only runs 
 approve it (Habblaud never writes that approval). With Habblaud in Docker, to send messages to Codex sessions,
 also keep `npm run codex:bridge` running on the Mac (see [Codex](#codex)).
 
+### 5. Antigravity in the office (optional)
+
+If you use **Google Antigravity** (the app or the `agy` CLI), its sessions join the office too, with the **AGY** badge.
+Habblaud finds the `~/.gemini/antigravity*` folders on its own (one account per folder: the app in
+`~/.gemini/antigravity`, the CLI in `~/.gemini/antigravity-cli`) and reads the transcripts, with nothing to install. To
+see sessions **live** and the **usage quotas** on the card:
+
+```bash
+npm run antigravity:install            # live hooks in ~/.gemini/config/hooks.json (backup first; other hooks stay)
+npm run antigravity:install -- --uso   # optional: quotas update instantly while agy is open (see Antigravity)
+npm run antigravity:status             # check
+```
+
+With the `agy` CLI installed, the **5-hour and weekly quotas** show up on the card with nothing else: Habblaud reads
+agy's `/usage` every 5 minutes. Works on macOS, Linux and Windows (there the saved commands run in cmd, PowerShell
+and Git Bash).
+
 ### Open on your phone (optional)
 
 By default Habblaud only accepts connections from the computer it runs on. To open it on your phone (on the same Wi-Fi), with Docker:
@@ -348,6 +365,7 @@ npm run docker:up        # tira o container codetown e copia os dados do volume 
 ```bash
 npm run mod:uninstall                       # tira o mod, os plugins de permissões e de mensagens e o marketplace
 npm run codex:uninstall                     # tira os hooks do Habblaud do Codex (os outros ficam)
+npm run antigravity:uninstall               # removes Habblaud's hooks and statusLine from Antigravity (others stay)
 npm run docker:down                         # para o container
 docker volume rm habblaud_habblaud-data     # apaga os dados do container (nomes, salas, linha do tempo e estatísticas)
 docker image rm habblaud:local              # apaga a imagem
@@ -608,6 +626,34 @@ Codex account chip is hollow and carries the **CODEX** tag.
   little while to leave after you close the terminal.
 - ChatGPT cloud conversations (with no file on the computer) don't show up. `HABBLAUD_CODEX=0` turns Codex off.
 
+### Antigravity
+
+Antigravity sessions (app or `agy` CLI) show up like Claude Code ones: character, project room, activity, step list,
+read-only terminal and 7-day history. The account chip is outlined and carries the **AGY** badge. Approvals, questions
+and answers stay in Antigravity itself.
+
+- **With nothing installed**, Habblaud follows recent transcripts in `~/.gemini/antigravity*/brain/`.
+- **With the hooks** (`npm run antigravity:install`), Antigravity tells Habblaud about every step and the session shows
+  up right away. The hook only observes: it doesn't register `PreToolUse` and never touches Antigravity's permissions;
+  with Habblaud down, it exits immediately.
+- **5-hour and weekly usage, with nothing installed:** with `agy` installed (on PATH, in `%LOCALAPPDATA%\agy\bin`, in
+  `~/.local/bin` or in `HABBLAUD_AGY_BIN`), the server runs `agy -p /usage --output-format json` every 5 minutes
+  (`HABBLAUD_AGY_USAGE_POLL`, in seconds; `0` turns it off). It's a local agy command: it doesn't call the model or use
+  quota (0 tokens) and works even with the limit exhausted. Only the quotas are kept, written to the same file as the
+  statusline. Outside Docker only.
+- **Instantly, through the statusline (optional):** with `npm run antigravity:install -- --uso`, Habblaud copies a statusline to
+  `~/.habblaud/antigravity-statusline.mjs` and adds a `statusLine` (with `stack_with_default`: agy's default line stays)
+  to `~/.gemini/antigravity-cli/settings.json`, with a backup. On every screen, `agy` passes its quotas to that command,
+  which writes only `{fetchedAt, planTier, quota}` to `~/.habblaud/usage/antigravity-quota.json` (email, folder and
+  transcript are dropped). The card shows the **5-hour** and **weekly** bars of the Gemini group (`gemini-5h` and
+  `gemini-weekly`, the same numbers as agy's `/usage`) and, in the tooltip, the quotas of the other model groups. With the
+  statusline, the numbers update instantly while `agy` is open.
+- **Which account gets the quota:** the CLI one (`antigravity-cli`), where the statusline comes from; with a single
+  Antigravity account, that one. For a single card (the app's, with the quota), use
+  `HABBLAUD_ANTIGRAVITY_DIRS=~/.gemini/antigravity`, knowing that CLI sessions no longer show up in the office.
+- A `statusLine` that already exists and isn't Habblaud's is **never replaced** (the installer warns and exits with 1).
+  Without `--uso`, agy's `settings.json` is never touched. `HABBLAUD_ANTIGRAVITY=0` turns Antigravity off.
+
 ### GitHub in the office
 
 What the agents do on GitHub livens up the project's room, with no token and no internet access: Habblaud reads the
@@ -729,6 +775,10 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_CODEX` | on | `0` turns off Codex in the office. |
 | `HABBLAUD_CODEX_DIRS` | automatic detection | Codex folders, comma-separated (instead of `~/.codex*` and `CODEX_HOME`). |
 | `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
+| `HABBLAUD_ANTIGRAVITY` | on | `0` turns Antigravity off in the office. |
+| `HABBLAUD_ANTIGRAVITY_DIRS` | automatic detection | Antigravity folders, comma-separated (instead of `~/.gemini/antigravity*`); one account per folder. |
+| `HABBLAUD_AGY_USAGE_POLL` | `300` | How often (seconds) the server reads agy's `/usage` (minimum 60); `0` turns it off (the statusline remains). |
+| `HABBLAUD_AGY_BIN` | `agy` from PATH or the official installer | The `agy` executable used to read `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | on | `0` turns off the new-version check (a request to the repository's releases on GitHub every 6 h). |
 | `HABBLAUD_LANG` | system language (except English), otherwise `pt-BR` | Language of the texts the server builds (activities, notices, logs): `pt-BR`, `en`, `es` or `fr`. The interface follows the browser or the choice in Settings › Language. See [Languages](#languages). |
 | `HABBLAUD_ACCOUNTS` | — | JSON to customize name, letter or color, matched by the account folder name. E.g. `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |
