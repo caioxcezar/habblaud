@@ -76,6 +76,8 @@ export interface ProjectionResult {
 export const WORLD_STATUSES: readonly WorldAgentStatus[] = ['working', 'waiting', 'idle', 'shell'];
 
 const isWorldStatus = (s: string): s is WorldAgentStatus => (WORLD_STATUSES as readonly string[]).includes(s);
+/** Ferramentas aceitas pelo schema do Habblaud World (shared/world/schema.json); outras ficam só no escritório local. */
+const isWorldProvider = (p: AgentInfo['provider']): boolean => p === undefined || p === 'claude' || p === 'codex';
 
 /** Faixa das tarefas concluídas no dia: 0, 1–2, 3–5, 6+ → 0..3. */
 export function tasksBand(n: number): 0 | 1 | 2 | 3 {
@@ -139,7 +141,7 @@ export function projectWithReport(input: ProjectionInput, ids: WorldIdSource, no
   const byRoom = new Map<string, AgentInfo[]>();
   for (const a of input.agents) {
     if (isDemoId(a.id) || isDemoId(a.roomId) || !roomIds.has(a.roomId)) continue;
-    if ((a.kind !== 'main' && a.kind !== 'sub') || !isWorldStatus(a.status)) continue;
+    if ((a.kind !== 'main' && a.kind !== 'sub') || !isWorldStatus(a.status) || !isWorldProvider(a.provider)) continue;
     const list = byRoom.get(a.roomId);
     if (list) list.push(a);
     else byRoom.set(a.roomId, [a]);

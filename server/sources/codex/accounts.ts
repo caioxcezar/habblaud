@@ -12,15 +12,12 @@
 // 'codex'`, com o `configDir` do host: é nele que o `codex queue` roda).
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import {
-  ACCOUNT_COLORS,
-  accountIds,
+  detectExternalAccounts,
   expandHome,
   isCodexHome,
   parseAccountOverrides,
-  readShellAliases,
-  shortcutsByDir,
   type AccountOverride,
   type DetectedAccount,
 } from '../../accounts/detect';
@@ -81,11 +78,6 @@ export function codexOverrides(raw: string | undefined): AccountOverride[] {
   return parseAccountOverrides(raw).filter((o) => o.provider === 'codex');
 }
 
-function matchOverride(overrides: AccountOverride[], id: string, dir: string, home: string): AccountOverride | undefined {
-  const norm = (p: unknown) => (typeof p === 'string' && p.trim() ? expandHome(p, home) : undefined);
-  return overrides.find((o) => norm(o.mountDir) === dir) ?? overrides.find((o) => norm(o.configDir) === dir) ?? overrides.find((o) => o.id === id);
-}
-
 /** Letras candidatas de uma conta sem alias: a inicial do sufixo (".codex-trabalho" → T), X, Y, Z... e o alfabeto. */
 function letterCandidates(dir: string): string[] {
   const suffix = /^\.?codex[-_.]+([A-Za-z])/i.exec(basename(dir))?.[1]?.toUpperCase();
@@ -110,38 +102,14 @@ export interface CodexDetectOptions {
 export function detectCodexAccounts(dirs: string[], opts: CodexDetectOptions = {}): DetectedAccount[] {
   const env = opts.env ?? process.env;
   const home = opts.home ?? (env.HOME || homedir());
-  const overrides = codexOverrides(env.HABBLAUD_ACCOUNTS);
-  const shortcuts = shortcutsByDir(readShellAliases(home, 'codex'), home, defaultCodexHome(env, home));
-  const ids = accountIds(dirs);
-  const usedShorts = new Set([...(opts.taken?.shorts ?? [])].map((s) => s.toUpperCase()));
-  const usedColors = new Set(opts.taken?.colors ?? []);
-
-  const partial = dirs.map((dir, i) => {
-    const ov = matchOverride(overrides, ids[i], resolve(dir), home);
-    const short = str(ov?.short)?.slice(0, 3) ?? shortcuts.get(resolve(dir));
-    return { dir, id: str(ov?.id) ?? ids[i], ov, short: short && !usedShorts.has(short.toUpperCase()) ? short : undefined };
-  });
-  for (const p of partial) if (p.short) usedShorts.add(p.short.toUpperCase());
-
-  return partial.map((p) => {
-    const short = p.short ?? letterCandidates(p.dir).find((l) => !usedShorts.has(l)) ?? '?';
-    usedShorts.add(short.toUpperCase());
-    let color = str(p.ov?.color);
-    if (!color) {
-      color = ACCOUNT_COLORS.find((c) => !usedColors.has(c)) ?? ACCOUNT_COLORS[usedColors.size % ACCOUNT_COLORS.length];
-      usedColors.add(color);
-    }
-    const acc: DetectedAccount = {
-      id: p.id,
-      provider: 'codex',
-      configDir: str(p.ov?.configDir) ?? p.dir,
-      short,
-      name: str(p.ov?.name) ?? (dirs.length > 1 ? `Codex ${short}` : 'Codex'),
-      color,
-    };
-    const plan = str(p.ov?.plan);
-    if (plan) acc.plan = plan;
-    return acc;
+  return detectExternalAccounts(dirs, {
+    provider: 'codex',
+    home,
+    env,
+    defaultDir: defaultCodexHome(env, home),
+    taken: opts.taken,
+    letterCandidates,
+    defaultName: (_dir, short, count) => (count > 1 ? `Codex ${short}` : 'Codex'),
   });
 }
 
