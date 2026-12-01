@@ -40,6 +40,9 @@ if (prompt === 'limite') {
   out({ type: 'error', message: 'You have hit your usage limit.' });
   out({ type: 'turn.failed', error: { message: 'You have hit your usage limit.' } });
   process.exit(1);
+} else if (prompt === 'reconecta') {
+  out({ type: 'error', message: 'Reconnecting... 1/5' });
+  setTimeout(() => out({ type: 'turn.completed', usage: {} }), 50);
 } else if (prompt === 'lento') {
   setTimeout(() => { out({ type: 'turn.completed' }); }, 10000);
 } else if (prompt === 'mudo') {
@@ -117,6 +120,16 @@ describe('codex exec (binário falso)', () => {
     expect(await r.started).toEqual({ ok: true, id: OLD });
     expect(await r.finished).toEqual({ ok: false, error: 'You have hit your usage limit.', denied: [] });
     expect(calls()[0].args).toEqual(['exec', 'resume', '--json', OLD, '--', 'limite']);
+  });
+
+  it.runIf(FAKE_RUNS)('erro transitório (reconexão) seguido de turn.completed e retorno 0: o turno deu certo', async () => {
+    const r = runner()(job({ text: 'reconecta' }));
+    expect(await r.started).toEqual({ ok: true, id: NEW });
+    expect(await r.finished).toEqual({ ok: true, denied: [] });
+    const s: HeadlessState = { denied: [] };
+    parseCodexEvent({ type: 'error', message: 'Reconnecting... 1/5' }, s);
+    parseCodexEvent({ type: 'turn.completed' }, s);
+    expect([s.done, s.error]).toEqual([true, undefined]);
   });
 
   it.runIf(FAKE_RUNS)('pasta recusada: falha antes do thread, com a linha certa do stderr', async () => {
