@@ -155,6 +155,7 @@ impl ManagedServer {
             .stdin(Stdio::null())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+        scrub_appimage_env(&mut cmd);
         // No Windows, o app é de janela (sem console): sem esta flag, o node.exe abriria uma janela de console própria,
         // e fechá-la derrubaria o servidor.
         #[cfg(windows)]
@@ -277,12 +278,12 @@ pub fn find_node_bin() -> Option<PathBuf> {
     #[cfg(unix)]
     {
         let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-        if let Ok(out) = Command::new(shell)
-            .args(["-lc", "command -v node"])
+        let mut cmd = Command::new(shell);
+        cmd.args(["-lc", "command -v node"])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-        {
+            .stderr(Stdio::null());
+        scrub_appimage_env(&mut cmd);
+        if let Ok(out) = cmd.output() {
             if out.status.success() {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 let p = PathBuf::from(s);
@@ -294,6 +295,48 @@ pub fn find_node_bin() -> Option<PathBuf> {
     }
 
     None
+}
+
+/// Remove caminhos de dentro do AppImage (`APPDIR`) de `LD_LIBRARY_PATH` ao lançar processos
+/// externos (`node`, shell de login), evitando que binários do sistema carreguem bibliotecas mais
+/// antigas empacotadas no AppImage (ex.: `libnghttp2`, `libssl`, `libstdc++`).
+fn scrub_appimage_env(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        let Some(appdir) = env::var_os("APPDIR").filter(|v| !v.is_empty()) else {
+            return;
+        };
+        let Some(ld) = env::var_os("LD_LIBRARY_PATH") else {
+            return;
+        };
+        match strip_appdir_from_path_list(Path::new(&appdir), &ld) {
+            Some(cleaned) => {
+                cmd.env("LD_LIBRARY_PATH", cleaned);
+            }
+            None => {
+                cmd.env_remove("LD_LIBRARY_PATH");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = cmd;
+    }
+}
+
+#[cfg(unix)]
+fn strip_appdir_from_path_list(
+    appdir: &Path,
+    raw: &std::ffi::OsStr,
+) -> Option<std::ffi::OsString> {
+    let kept: Vec<PathBuf> = env::split_paths(raw)
+        .filter(|p| !p.as_os_str().is_empty() && !p.starts_with(appdir))
+        .collect();
+    if kept.is_empty() {
+        None
+    } else {
+        env::join_paths(kept).ok()
+    }
 }
 
 /// GET HTTP/1.1 simples em `127.0.0.1:<port><path>` (somente loopback).
@@ -492,5 +535,29 @@ mod tests {
         };
         assert_eq!(format_tray_status(&one_idle, &en), "1 agent idle");
         assert_eq!(format_tray_status(&one_idle, &pt), "1 agente à toa");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strips_appdir_entries_from_ld_library_path() {
+        use std::ffi::OsStr;
+        let appdir = Path::new("/tmp/.mount_Habbla123");
+
+        assert_eq!(
+            strip_appdir_from_path_list(
+                appdir,
+                OsStr::new("/tmp/.mount_Habbla123/usr/lib:/tmp/.mount_Habbla123/usr/lib/x86_64-linux-gnu")
+            ),
+            None
+        );
+        assert_eq!(
+            strip_appdir_from_path_list(
+                appdir,
+                OsStr::new("/tmp/.mount_Habbla123/usr/lib:/opt/custom/lib:/tmp/.mount_Habbla1234/usr/lib")
+            ),
+            Some(std::ffi::OsString::from(
+                "/opt/custom/lib:/tmp/.mount_Habbla1234/usr/lib"
+            ))
+        );
     }
 }

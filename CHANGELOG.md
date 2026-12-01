@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **AppImage no Linux:** ao iniciar o servidor `node` (e o shell de login para encontrá-lo), o aplicativo desktop agora
+  remove de `LD_LIBRARY_PATH` os caminhos internos do AppImage (`APPDIR`), evitando falhas de símbolo com o `node` do
+  sistema (como `libnghttp2`) em distribuições mais novas. Falhas na inicialização do servidor também passam a aparecer
+  na tela de carregamento em vez de ficarem presas em "Abrindo o escritório…".
+
 ## [1.3.0] - 2026-12-01
 
 ### Adicionado
