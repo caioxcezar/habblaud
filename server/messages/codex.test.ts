@@ -12,7 +12,11 @@ import { Office } from '../model/office';
 import { FAKE_CODEX_RUNS, fakeCodexCalls, writeFakeCodex } from '../test/fake-codex';
 import { tempDir } from '../test/fixtures';
 import { createCodexQueueRunner, findCodexBin, firstLine, queueArgs, type CodexQueueJob, type CodexQueueResult, type CodexQueueRunner } from './codex';
+import type { CodexExecJob } from '../spawn/codex';
+import { HeadlessHost } from '../spawn/headless';
+import type { HeadlessOutcome, HeadlessRun, HeadlessStart } from '../spawn/headless-run';
 import {
+  ERR_CODEX_BUSY,
   ERR_CODEX_HOME,
   ERR_CODEX_NOT_FETCHED,
   ERR_CODEX_SLOW,
@@ -24,6 +28,7 @@ import {
   QUEUED_TIMEOUT_MS,
   SENT_TIMEOUT_MS,
   type CodexDeliveryOptions,
+  type CodexExecDelivery,
   type SendResult,
 } from './registry';
 
@@ -208,6 +213,73 @@ describe('MessageRegistry: Codex no modo Node (o servidor roda o codex queue)', 
     s.registry.tick();
     expect(s.registry.get(id2)).toMatchObject({ status: 'failed', error: ERR_GONE });
     void office;
+  });
+});
+
+describe('MessageRegistry: thread sem tela do Habblaud (Novo agente: codex exec resume)', () => {
+  /** Turnos do `codex exec resume` controlados pelo teste, com o host de verdade. */
+  function execDelivery(locked = false) {
+    const host = new HeadlessHost();
+    const jobs: CodexExecJob[] = [];
+    const ends: Array<(o: HeadlessOutcome) => void> = [];
+    const starts: Array<(s: HeadlessStart) => void> = [];
+    const exec: CodexExecDelivery = {
+      target: (agentId) => {
+        if (agentId !== MAIN || !host.holds('codex', THREAD)) return undefined;
+        if (host.busy('codex', THREAD)) return 'busy';
+        return locked ? undefined : { thread: THREAD, cwd: '/p/loja', codexHome };
+      },
+      run: (job) => {
+        jobs.push(job);
+        const run: HeadlessRun = {
+          started: new Promise((ok) => starts.push(ok)),
+          finished: new Promise((ok) => ends.push(ok)),
+        };
+        return host.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, run, 'message');
+      },
+    };
+    // O pedido inicial (Novo agente) já terminou: o host segura o thread.
+    host.track('codex', THREAD, { cwd: '/p/loja', home: codexHome }, { started: Promise.resolve({ ok: true, id: THREAD }), finished: Promise.resolve({ ok: true, denied: [] }) }, 'spawn');
+    const tick = () => new Promise((ok) => setTimeout(ok, 0));
+    return { host, exec, jobs, starts, ends, tick };
+  }
+
+  it('vai por codex exec resume (não pelo codex queue); um turno por vez; erro do fim do turno no agente', async () => {
+    const queue = manualRunner();
+    const d = execDelivery();
+    await d.tick();
+    const { office, registry } = setup({ run: queue.run, exec: d.exec });
+    expect(snapAgent(office, MAIN)!.canMessage).toBe(true);
+    const id = sent(registry.send({ agentId: MAIN, text: '-x segunda instrução' }));
+    expect(d.jobs).toEqual([{ codexHome, cwd: '/p/loja', thread: THREAD, text: '-x segunda instrução' }]);
+    expect(queue.jobs).toEqual([]);
+    expect(registry.get(id)!.status).toBe('sent');
+    d.starts[0]({ ok: true, id: THREAD });
+    await d.tick();
+    expect(registry.get(id)!.status).toBe('delivered');
+    // Turno rodando: o agente não recebe outra (nem pela página nem pela fila).
+    expect(snapAgent(office, MAIN)!.canMessage).toBeUndefined();
+    expect(registry.send({ agentId: MAIN, text: 'mais' })).toEqual({ error: 'unavailable', reason: ERR_CODEX_BUSY });
+    d.ends[0]({ ok: false, error: 'You have hit your usage limit.', denied: [] });
+    await d.tick();
+    expect(snapAgent(office, MAIN)!.canMessage).toBe(true);
+    expect(snapAgent(office, MAIN)!.recent.some((a) => a.text === 'O turno pelo Habblaud falhou' && a.detail === 'You have hit your usage limit.')).toBe(true);
+    // Recusa logo de cara: a mensagem falha com o motivo.
+    const id2 = sent(registry.send({ agentId: MAIN, text: 'de novo' }));
+    d.starts[1]({ ok: false, error: 'Not inside a trusted directory' });
+    await d.tick();
+    expect(registry.get(id2)).toMatchObject({ status: 'failed', error: 'Not inside a trusted directory' });
+  });
+
+  it('com o thread aberto por outro processo (lock) ou fora do host: pelo codex queue, como sempre', async () => {
+    const queue = manualRunner();
+    const d = execDelivery(true);
+    await d.tick();
+    const { registry } = setup({ run: queue.run, exec: d.exec });
+    sent(registry.send({ agentId: MAIN, text: 'oi' }));
+    sent(registry.send({ agentId: OTHER, text: 'outro' }));
+    expect(d.jobs).toEqual([]);
+    expect(queue.jobs.map((j) => j.text)).toEqual(['oi', 'outro']);
   });
 });
 
