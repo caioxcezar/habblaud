@@ -10,6 +10,7 @@ import {
   findExecutable,
   fixSpawnHelper,
   isExecutableFile,
+  nodePtyProblem,
   MAX_PTYS,
   PtyError,
   PtyManager,
@@ -325,6 +326,35 @@ describe('carregar o node-pty e achar o claude', () => {
       expect(() => fixSpawnHelper(join(dir, 'vazia'), 'darwin', 'arm64')).not.toThrow();
     }),
   );
+
+  it('nodePtyProblem: pacote ausente, sem o binário nativo da plataforma e com o binário nos lugares do node-pty', () => {
+    expect(nodePtyProblem(null, 'linux', 'x64')).toMatch(/node-pty não instalado/);
+    const dir = mkdtempSync(join(tmpdir(), 'habblaud-nodepty-'));
+    try {
+      // Só os prebuilds de outras plataformas (como o node-pty 1.1.0 publica): indisponível, com a plataforma no motivo.
+      for (const p of ['darwin-arm64', 'win32-x64']) {
+        mkdirSync(join(dir, 'prebuilds', p), { recursive: true });
+        writeFileSync(join(dir, 'prebuilds', p, p.startsWith('win32') ? 'conpty.node' : 'pty.node'), '');
+      }
+      expect(nodePtyProblem(dir, 'linux', 'x64')).toMatch(/linux-x64/);
+      expect(nodePtyProblem(dir, 'darwin', 'arm64')).toBeUndefined();
+      expect(nodePtyProblem(dir, 'win32', 'x64')).toBeUndefined();
+      // O pty.node de outra plataforma não serve: darwin-x64 continua sem binário.
+      expect(nodePtyProblem(dir, 'darwin', 'x64')).toMatch(/darwin-x64/);
+      // Compilado no lugar (build/Release): disponível.
+      mkdirSync(join(dir, 'build', 'Release'), { recursive: true });
+      writeFileSync(join(dir, 'build', 'Release', 'pty.node'), '');
+      expect(nodePtyProblem(dir, 'linux', 'x64')).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // Empacotado (lib/build/Release): disponível.
+    const bundled = new Set([join('/pkg', 'lib', 'build', 'Release', 'pty.node')]);
+    expect(nodePtyProblem('/pkg', 'linux', 'arm64', (p) => bundled.has(p))).toBeUndefined();
+    // No Windows, o pty.node do winpty também serve.
+    const winpty = new Set([join('/pkg', 'prebuilds', 'win32-arm64', 'pty.node')]);
+    expect(nodePtyProblem('/pkg', 'win32', 'arm64', (p) => winpty.has(p))).toBeUndefined();
+  });
 
   it('terminal de teste: aponta o motivo quando o spawn falha ou o processo sai com erro', async () => {
     const failing: SpawnPty = () => {

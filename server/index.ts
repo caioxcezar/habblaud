@@ -22,7 +22,7 @@ import { NameStore } from './model/names';
 import { Office } from './model/office';
 import { RoomAliases } from './model/room-aliases';
 import { createPtyRoutes } from './http/pty';
-import { claudeBinFrom, hasNodePty, isExecutableFile, loadPty, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
+import { claudeBinFrom, isExecutableFile, loadPty, nodePtyProblem, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
 import { loadHeadlessScreen } from './pty/screen';
 import { openMainAgent, SessionHistory } from './sources/history';
 import { HistorySet, SourceSet } from './sources/source';
@@ -318,7 +318,7 @@ let ptyOff: string | undefined;
 let ptyAvailability: { available: boolean; reason?: string };
 if (!ptyOptIn) {
   ptyOff = ptyFlag ? tr('desligado por HABBLAUD_PTY={0}', [ptyFlag]) : tr('desligado (ligue com HABBLAUD_PTY=1)');
-  const unavail = ptyPrereqReason() ?? (hasNodePty() ? undefined : tr('node-pty não instalado'));
+  const unavail = ptyPrereqReason() ?? nodePtyProblem();
   ptyAvailability = unavail ? { available: false, reason: unavail } : { available: true };
 } else {
   const prereq = ptyPrereqReason();

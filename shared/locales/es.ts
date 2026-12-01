@@ -3415,6 +3415,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "No se pudieron proteger los permisos del archivo o de la carpeta.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "No se pudo aplicar una ACL privada a {0}. En Windows, usa un volumen NTFS y comprueba que la directiva local permite PowerShell.",
   "node-pty não instalado": "node-pty no instalado",
+  "node-pty sem o binário nativo para {0} (procurado em build/Release, build/Debug e prebuilds/{0})": "node-pty no tiene el binario nativo para {0} (buscado en build/Release, build/Debug y prebuilds/{0})",
   "Terminal interativo": "Terminal interactivo",
   "Terminal interativo (HABBLAUD_PTY)": "Terminal interactivo (HABBLAUD_PTY)",
   "Terminal interativo (servidor externo)": "Terminal interactivo (servidor externo)",

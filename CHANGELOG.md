@@ -16,7 +16,8 @@ do meio (0.**3**.0).
   salva em `settings.json` na pasta de configuração do app (`app_config_dir`), pede confirmação em diálogo nativo com o
   resumo do aviso de segurança antes de ligar e reinicia o servidor gerenciado recarregando a janela. Respeita
   `HABBLAUD_PTY` quando já definido no ambiente, fica desabilitada em servidores externos e sinaliza indisponibilidade
-  (com o motivo no log) quando `/api/health` indica ausência de dependências de terminal interativo — mantendo a opção
+  (com o motivo no log) quando `/api/health` indica ausência de dependências de terminal interativo — inclusive quando
+  falta o binário nativo do `node-pty` para a plataforma, conferido antes de ligar (#55) — mantendo a opção
   habilitada para desligar caso já estivesse ligada. (#16; contexto relacionado: terminal interativo em
   [marmottajr/habblaud#24](https://github.com/marmottajr/habblaud/issues/24) /
   [marmottajr/habblaud#37](https://github.com/marmottajr/habblaud/pull/37)).

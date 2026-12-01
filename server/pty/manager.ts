@@ -9,7 +9,7 @@
 //
 // Segurança: quem controla um terminal destes executa comandos na máquina. O recurso é opt-in (HABBLAUD_PTY=1),
 // as rotas só aceitam conexões do próprio computador (ver http/pty.ts) e ele fica desligado no Docker.
-import { chmodSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -561,9 +561,34 @@ function nodePtyDir(): string | undefined {
   }
 }
 
-/** Confere se `node-pty` está instalado e resolvível (sem carregar o binário nativo nem abrir processo). */
-export function hasNodePty(): boolean {
-  return nodePtyDir() !== undefined;
+/**
+ * Arquivos que o node-pty tenta carregar como binário nativo nesta plataforma, na mesma ordem do `loadNativeModule`
+ * dele (lib/utils.js): `build/Release`, `build/Debug` e `prebuilds/<plataforma>-<arquitetura>`, relativos à pasta do
+ * pacote e à `lib/` (pacote empacotado). No Windows o módulo é o `conpty` (ou o `pty` do winpty); nos demais, o `pty`.
+ */
+export function nodePtyNativeCandidates(dir: string, platform: NodeJS.Platform = process.platform, arch: string = process.arch): string[] {
+  const names = platform === 'win32' ? ['conpty', 'pty'] : ['pty'];
+  const out: string[] = [];
+  for (const sub of ['build/Release', 'build/Debug', `prebuilds/${platform}-${arch}`]) {
+    for (const base of [dir, join(dir, 'lib')]) for (const name of names) out.push(join(base, sub, `${name}.node`));
+  }
+  return out;
+}
+
+/**
+ * Por que o terminal interativo não conseguiria carregar o node-pty, conferindo só a existência dos arquivos (sem
+ * carregar o binário nativo nem abrir processo). `undefined` = o pacote e o binário desta plataforma estão lá.
+ * `dir` null = pacote não encontrado.
+ */
+export function nodePtyProblem(
+  dir: string | null = nodePtyDir() ?? null,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  if (!dir) return tr('node-pty não instalado');
+  if (nodePtyNativeCandidates(dir, platform, arch).some((p) => exists(p))) return undefined;
+  return tr('node-pty sem o binário nativo para {0} (procurado em build/Release, build/Debug e prebuilds/{0})', [`${platform}-${arch}`]);
 }
 
 /**
