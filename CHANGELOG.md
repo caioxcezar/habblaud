@@ -22,6 +22,16 @@ do meio (0.**3**.0).
   confiável é recusada com a explicação. Erros do turno (ex.: limite de uso) aparecem no agente. Só no modo Node (no
   Docker, o Novo agente continua só com o Claude Code). O Novo agente do Claude Code não muda. (#36)
 
+### Corrigido
+
+- **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo
+  arquivo ao mesmo tempo (duas abas, ou a mesma imagem em dois lugares) somavam os bytes dele duas vezes no total do
+  cache, sem devolver os da entrada substituída. O total passava do teto de 80 MB sem o cache ter 80 MB e, a partir
+  daí, cada leitura nova descartava os arquivos antigos: a mesma entrega era lida do disco (ou pedida ao auxiliar do
+  computador) outra vez a cada clique. Agora quem remove uma entrada devolve os bytes dela, e o total é sempre a soma
+  real do que está guardado. (#47; contribuição de André Almeida em
+  [marmottajr/habblaud#236](https://github.com/marmottajr/habblaud/pull/236))
+
 ## [1.5.0] - 2026-12-01
 
 ### Adicionado
