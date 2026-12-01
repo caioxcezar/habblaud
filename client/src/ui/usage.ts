@@ -213,6 +213,26 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
   return tr('O Codex só grava o uso enquanto alguma sessão roda: estes números são da última leitura ({0}).', [age]);
 }
 
+/**
+ * Contas que viram cartão na barra de uso. O Antigravity App e a CLI agy usam a mesma conta Google (a mesma cota):
+ * com mais de uma conta do Antigravity, a barra mostra um cartão só, chamado "Antigravity", no lugar da primeira.
+ * Fica a que tem números; sem números, a do CLI; senão a primeira. As outras partes do Habblaud seguem com as contas
+ * separadas (os agentes do App e do CLI no escritório).
+ */
+export function usageBarAccounts(accounts: readonly AccountInfo[]): AccountInfo[] {
+  const agy = accounts.filter((a) => isAntigravity(a));
+  if (agy.length < 2) return [...accounts];
+  const isCli = (a: AccountInfo) => a.configDir.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase() === 'antigravity-cli';
+  const pick = agy.find((a) => a.usage) ?? agy.find(isCli) ?? agy[0];
+  const merged: AccountInfo = { ...pick, name: 'Antigravity' };
+  const out: AccountInfo[] = [];
+  for (const a of accounts) {
+    if (!isAntigravity(a)) out.push(a);
+    else if (a === agy[0]) out.push(merged);
+  }
+  return out;
+}
+
 export class UsageCards {
   readonly el: HTMLElement;
   private list: KeyedList<AccountInfo>;
@@ -230,7 +250,7 @@ export class UsageCards {
   }
 
   render(): void {
-    const accounts = this.ctx.store.snapshot?.accounts ?? [];
+    const accounts = usageBarAccounts(this.ctx.store.snapshot?.accounts ?? []);
     this.list.sync(accounts);
     this.el.classList.toggle('is-empty', accounts.length === 0);
     setStyleVar(this.el, '--count', String(accounts.length));

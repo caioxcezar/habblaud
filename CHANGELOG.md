@@ -12,8 +12,9 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Antigravity:** com o App e a CLI `agy` instalados, o cartão do App também mostra o uso de 5 h e da semana (a cota
-  é da conta Google, a mesma nos dois) em vez de "sem dados: instale a CLI agy".
+- **Antigravity:** com o App e a CLI `agy` instalados, a barra de uso mostra um cartão só, "Antigravity", com o uso de
+  5 h e da semana (a cota é da conta Google, a mesma nos dois), em vez de um cartão do App em "sem dados: instale a CLI
+  agy" ao lado do cartão do CLI. No escritório, os agentes do App e do CLI continuam separados.
 - **AppImage no Linux:** ao iniciar o servidor `node` (e o shell de login para encontrá-lo), o aplicativo desktop agora
   remove de `LD_LIBRARY_PATH` os caminhos internos do AppImage (`APPDIR`), evitando falhas de símbolo com o `node` do
   sistema (como `libnghttp2`) em distribuições mais novas. Falhas na inicialização do servidor também passam a aparecer
