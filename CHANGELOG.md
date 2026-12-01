@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
+  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242).
+
 ## [1.5.0] - 2026-12-01
 
 ### Adicionado
