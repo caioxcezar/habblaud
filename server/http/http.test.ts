@@ -137,7 +137,29 @@ describe('API HTTP', () => {
     expect(await ok.json()).toMatchObject({ agent: { id: '.claude:1' }, history: [] });
     expect((await fetch(`${env.base}/api/agents/nao-existe`)).status).toBe(404);
     const health = await (await fetch(`${env.base}/api/health`)).json();
-    expect(health).toMatchObject({ ok: true, version: '9.9.9', demo: false, docker: false, terminal: false, accounts: [{ id: '.claude', usageStatus: 'disabled' }] });
+    expect(health).toMatchObject({ ok: true, version: '9.9.9', demo: false, docker: false, terminal: false, pty: false, ptyAvailable: false, accounts: [{ id: '.claude', usageStatus: 'disabled' }] });
+    expect((health as { ptyReason?: string }).ptyReason).toBeUndefined();
+  });
+
+  it('GET /api/health informa disponibilidade e motivo do terminal interativo', async () => {
+    const avail = await start({ ptyAvailability: { available: true } });
+    try {
+      const h = (await (await fetch(`${avail.base}/api/health`)).json()) as { pty: boolean; ptyAvailable: boolean; ptyReason?: string };
+      expect(h).toMatchObject({ pty: false, ptyAvailable: true });
+      expect(h.ptyReason).toBeUndefined();
+    } finally {
+      await avail.close();
+      avail.cleanup();
+    }
+
+    const unavail = await start({ ptyAvailability: { available: false, reason: 'node-pty não instalado' } });
+    try {
+      const h = (await (await fetch(`${unavail.base}/api/health`)).json()) as { pty: boolean; ptyAvailable: boolean; ptyReason?: string };
+      expect(h).toMatchObject({ pty: false, ptyAvailable: false, ptyReason: 'node-pty não instalado' });
+    } finally {
+      await unavail.close();
+      unavail.cleanup();
+    }
   });
 
   it('GET /api/updates e POST /api/updates/check sem verificador: desligado', async () => {

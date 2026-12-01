@@ -60,6 +60,11 @@ export interface ApiDeps {
    */
   pty?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
   /**
+   * Disponibilidade estrutural do terminal interativo (para o app desktop saber se o pacote/ambiente suporta ligar
+   * o recurso mesmo antes de ativar HABBLAUD_PTY=1, e o motivo quando indisponível). Nunca exposto pela porta remota.
+   */
+  ptyAvailability?: { available: boolean; reason?: string };
+  /**
    * Fonte do Codex ao vivo: recebe os eventos dos hooks do Codex (POST /api/codex/events, server/codex/http.ts). Sem
    * ela a rota responde {ok: false}. Só com Host local e, fora do Docker, conexão pelo loopback (os eventos só observam:
    * não dependem da trava do terminal).
@@ -379,6 +384,8 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           permissions: !!deps.permissions && (!remote || trusted(req, 'permissions')),
           // O terminal interativo (pty) nunca vale pela porta remota.
           pty: !!deps.pty && !remote,
+          ptyAvailable: !remote && (!!deps.pty || (deps.ptyAvailability?.available ?? false)),
+          ...(!remote && !deps.pty && deps.ptyAvailability?.reason ? { ptyReason: deps.ptyAvailability.reason } : {}),
           messages: !!deps.messages && (!remote || trusted(req, 'messages')),
           codexEvents: !!deps.codexLive,
           antigravityEvents: !!deps.antigravityLive,

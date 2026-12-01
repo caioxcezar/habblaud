@@ -6,9 +6,11 @@
 
 mod i18n;
 mod server;
+mod settings;
 mod tray;
 
 use server::{ManagedServer, ServerPaths};
+use settings::DesktopSettings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -54,6 +56,7 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             // A janela é criada aqui (e não pelo tauri.conf.json) para receber o script que traduz a tela de carregamento.
@@ -83,38 +86,44 @@ pub fn run() {
                 .build()?;
 
             let resource_dir = app.path().resource_dir().ok();
+            let config_dir = app.path().app_config_dir().ok();
+            let desktop_settings = DesktopSettings::load(config_dir.as_deref());
             let paths = ServerPaths::resolve(resource_dir.as_deref())
                 .map_err(|msg| std::io::Error::new(std::io::ErrorKind::NotFound, msg))?;
-            let server = ManagedServer::new(paths);
+            let server = ManagedServer::new(paths, desktop_settings.interactive_terminal);
 
             if let Ok(mut guard) = managed_holder.lock() {
                 *guard = Some(server.clone());
             }
 
-            tray::setup_tray(app.handle(), server.clone(), shutdown.clone())?;
+            let tray_controls =
+                tray::setup_tray(app.handle(), server.clone(), config_dir, shutdown.clone())?;
 
             // Sobe o servidor em segundo plano e redireciona a WebView assim que `/api/health` responder.
             let handle = app.handle().clone();
-            thread::spawn(move || match server.ensure_started() {
-                Ok(()) => {
-                    if let Ok(mut guard) = startup_error.lock() {
-                        *guard = None;
+            thread::spawn(move || {
+                match server.ensure_started() {
+                    Ok(()) => {
+                        if let Ok(mut guard) = startup_error.lock() {
+                            *guard = None;
+                        }
+                        if let Some(win) = handle.get_webview_window("main") {
+                            if let Ok(url) = server.app_url().parse::<tauri::Url>() {
+                                let _ = win.navigate(url);
+                            }
+                        }
                     }
-                    if let Some(win) = handle.get_webview_window("main") {
-                        if let Ok(url) = server.app_url().parse::<tauri::Url>() {
-                            let _ = win.navigate(url);
+                    Err(err) => {
+                        eprintln!("[habblaud-desktop] {err}");
+                        if let Ok(mut guard) = startup_error.lock() {
+                            *guard = Some(err.clone());
+                        }
+                        if let Some(win) = handle.get_webview_window("main") {
+                            show_splash_error(&win, &err);
                         }
                     }
                 }
-                Err(err) => {
-                    eprintln!("[habblaud-desktop] {err}");
-                    if let Ok(mut guard) = startup_error.lock() {
-                        *guard = Some(err.clone());
-                    }
-                    if let Some(win) = handle.get_webview_window("main") {
-                        show_splash_error(&win, &err);
-                    }
-                }
+                tray_controls.sync(&server);
             });
 
             Ok(())

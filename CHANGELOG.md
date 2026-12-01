@@ -10,6 +10,17 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Desktop (Tauri): caixa "Terminal interativo" no menu da bandeja (opt-in, com aviso).** Desligada por padrão e
+  salva em `settings.json` na pasta de configuração do app (`app_config_dir`), pede confirmação em diálogo nativo com o
+  resumo do aviso de segurança antes de ligar e reinicia o servidor gerenciado recarregando a janela. Respeita
+  `HABBLAUD_PTY` quando já definido no ambiente, fica desabilitada em servidores externos e sinaliza indisponibilidade
+  (com o motivo no log) quando `/api/health` indica ausência de dependências de terminal interativo — mantendo a opção
+  habilitada para desligar caso já estivesse ligada. (#16; contexto relacionado: terminal interativo em
+  [marmottajr/habblaud#24](https://github.com/marmottajr/habblaud/issues/24) /
+  [marmottajr/habblaud#37](https://github.com/marmottajr/habblaud/pull/37)).
+
 ## [1.3.1] - 2026-12-01
 
 ### Corrigido

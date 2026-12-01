@@ -1,26 +1,149 @@
-//! Ícone na bandeja do sistema (*system tray*), menu contextual, autostart e monitor em segundo
-//! plano de `/api/mod/summary` para atualizar o status e avisar quando algum agente precisar de você.
+//! Ícone na bandeja do sistema (*system tray*), menu contextual, autostart, terminal interativo
+//! opt-in e monitor em segundo plano de `/api/mod/summary` e `/api/health`.
 
-use crate::i18n::tr;
-use crate::server::{fetch_summary, format_tray_status, format_tray_tooltip, ManagedServer};
+use crate::i18n::{tr, Tr};
+use crate::server::{
+    env_pty_override, fetch_health, fetch_summary, format_tray_status, format_tray_tooltip,
+    HealthStatus, ManagedServer,
+};
+use crate::settings::DesktopSettings;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_notification::NotificationExt;
 
 const TRAY_ID: &str = "habblaud-tray";
 const MENU_OPEN: &str = "open";
 const MENU_STATUS: &str = "status";
 const MENU_AUTOSTART: &str = "autostart";
+const MENU_INTERACTIVE_TERMINAL: &str = "interactive-terminal";
 const MENU_RESTART: &str = "restart";
 const MENU_QUIT: &str = "quit";
 const SUMMARY_POLL_INTERVAL: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PtyMenuState {
+    pub text: String,
+    pub enabled: bool,
+    pub checked: bool,
+    pub unavailable_reason: Option<String>,
+}
+
+/// Calcula texto, estado habilitado e marcação do item "Terminal interativo" na bandeja.
+pub fn resolve_pty_menu_state(
+    t: &Tr,
+    env_pty: Option<bool>,
+    owned: bool,
+    saved_enabled: bool,
+    restarting: bool,
+    health: Option<&HealthStatus>,
+) -> PtyMenuState {
+    if let Some(env_on) = env_pty {
+        let unavailable_reason = health
+            .filter(|h| !h.pty && !h.pty_available)
+            .and_then(|h| h.pty_reason.clone());
+        return PtyMenuState {
+            text: t.get("menuInteractiveTerminalEnv"),
+            enabled: false,
+            checked: env_on,
+            unavailable_reason,
+        };
+    }
+
+    if restarting {
+        return PtyMenuState {
+            text: t.get("menuInteractiveTerminal"),
+            enabled: false,
+            checked: saved_enabled,
+            unavailable_reason: None,
+        };
+    }
+
+    let Some(h) = health else {
+        return PtyMenuState {
+            text: t.get("menuInteractiveTerminal"),
+            enabled: false,
+            checked: saved_enabled,
+            unavailable_reason: None,
+        };
+    };
+
+    if !owned {
+        return PtyMenuState {
+            text: t.get("menuInteractiveTerminalExternal"),
+            enabled: false,
+            checked: h.pty,
+            unavailable_reason: None,
+        };
+    }
+
+    if !h.pty && !h.pty_available {
+        return PtyMenuState {
+            text: t.get("menuInteractiveTerminalUnavailable"),
+            enabled: false,
+            checked: false,
+            unavailable_reason: h.pty_reason.clone(),
+        };
+    }
+
+    PtyMenuState {
+        text: t.get("menuInteractiveTerminal"),
+        enabled: true,
+        checked: saved_enabled,
+        unavailable_reason: None,
+    }
+}
+
+#[derive(Clone)]
+pub struct TrayControls {
+    pty_item: CheckMenuItem<Wry>,
+    restarting: Arc<AtomicBool>,
+    last_logged_reason: Arc<Mutex<Option<String>>>,
+}
+
+impl TrayControls {
+    /// Atualiza o item na bandeja usando uma leitura já obtida de `/api/health` (sem I/O).
+    pub fn sync_with_health(&self, server: &ManagedServer, health: Option<&HealthStatus>) {
+        let t = tr();
+        let state = resolve_pty_menu_state(
+            &t,
+            env_pty_override(),
+            server.is_owned(),
+            server.pty_enabled(),
+            self.restarting.load(Ordering::SeqCst),
+            health,
+        );
+        let _ = self.pty_item.set_text(&state.text);
+        let _ = self.pty_item.set_enabled(state.enabled);
+        let _ = self.pty_item.set_checked(state.checked);
+
+        if let Ok(mut last) = self.last_logged_reason.lock() {
+            if state.unavailable_reason != *last {
+                if let Some(ref reason) = state.unavailable_reason {
+                    eprintln!(
+                        "[habblaud-desktop] {}",
+                        t.fmt("logInteractiveTerminalUnavailable", &[reason])
+                    );
+                }
+                *last = state.unavailable_reason;
+            }
+        }
+    }
+
+    /// Consulta `/api/health` e atualiza o item na bandeja (chamar apenas em thread de fundo).
+    pub fn sync(&self, server: &ManagedServer) {
+        let health = fetch_health(server.port());
+        self.sync_with_health(server, health.as_ref());
+    }
+}
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -30,11 +153,56 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn reload_main_window(app: &AppHandle, server: &ManagedServer) {
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(url) = server.app_url().parse::<tauri::Url>() {
+            let _ = win.navigate(url);
+        }
+    }
+}
+
+fn apply_pty_toggle(
+    app: AppHandle,
+    server: ManagedServer,
+    config_dir: Option<PathBuf>,
+    controls: TrayControls,
+    enable: bool,
+) {
+    if controls.restarting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let settings = DesktopSettings {
+        interactive_terminal: enable,
+    };
+    if let Err(err) = settings.save(config_dir.as_deref()) {
+        eprintln!("[habblaud-desktop] {err}");
+        controls.restarting.store(false, Ordering::SeqCst);
+        let srv = server.clone();
+        let ctrl = controls.clone();
+        thread::spawn(move || ctrl.sync(&srv));
+        return;
+    }
+
+    server.set_pty_enabled(enable);
+    controls.sync_with_health(&server, None);
+
+    thread::spawn(move || {
+        match server.restart() {
+            Ok(()) => reload_main_window(&app, &server),
+            Err(err) => eprintln!("[habblaud-desktop] {err}"),
+        }
+        controls.restarting.store(false, Ordering::SeqCst);
+        controls.sync(&server);
+    });
+}
+
 pub fn setup_tray(
     app: &AppHandle,
     server: ManagedServer,
+    config_dir: Option<PathBuf>,
     shutdown: Arc<AtomicBool>,
-) -> tauri::Result<()> {
+) -> tauri::Result<TrayControls> {
     let t = tr();
     let open_item = MenuItem::with_id(app, MENU_OPEN, t.get("menuOpen"), true, None::<&str>)?;
     let status_item = MenuItem::with_id(
@@ -53,6 +221,24 @@ pub fn setup_tray(
         autostart_enabled,
         None::<&str>,
     )?;
+
+    let initial_pty = resolve_pty_menu_state(
+        &t,
+        env_pty_override(),
+        server.is_owned(),
+        server.pty_enabled(),
+        false,
+        None,
+    );
+    let pty_item = CheckMenuItem::with_id(
+        app,
+        MENU_INTERACTIVE_TERMINAL,
+        &initial_pty.text,
+        initial_pty.enabled,
+        initial_pty.checked,
+        None::<&str>,
+    )?;
+
     let restart_item =
         MenuItem::with_id(app, MENU_RESTART, t.get("menuRestart"), true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
@@ -64,15 +250,24 @@ pub fn setup_tray(
             &status_item,
             &PredefinedMenuItem::separator(app)?,
             &autostart_item,
+            &pty_item,
             &restart_item,
             &PredefinedMenuItem::separator(app)?,
             &quit_item,
         ],
     )?;
 
+    let controls = TrayControls {
+        pty_item: pty_item.clone(),
+        restarting: Arc::new(AtomicBool::new(false)),
+        last_logged_reason: Arc::new(Mutex::new(None)),
+    };
+
     let server_for_menu = server.clone();
     let shutdown_for_menu = shutdown.clone();
     let autostart_item_for_menu = autostart_item.clone();
+    let controls_for_menu = controls.clone();
+    let config_dir_for_menu = config_dir;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Habblaud")
@@ -92,17 +287,65 @@ pub fn setup_tray(
                     let _ = autostart_item_for_menu.set_checked(actual);
                 }
             }
+            MENU_INTERACTIVE_TERMINAL => {
+                if env_pty_override().is_some()
+                    || !server_for_menu.is_owned()
+                    || controls_for_menu.restarting.load(Ordering::SeqCst)
+                {
+                    let srv = server_for_menu.clone();
+                    let ctrl = controls_for_menu.clone();
+                    thread::spawn(move || ctrl.sync(&srv));
+                    return;
+                }
+
+                let want = controls_for_menu.pty_item.is_checked().unwrap_or(false);
+                if want {
+                    // Mantém desmarcado até o usuário confirmar explicitamente no diálogo nativo.
+                    let _ = controls_for_menu.pty_item.set_checked(false);
+                    let handle = app.clone();
+                    let srv = server_for_menu.clone();
+                    let cfg = config_dir_for_menu.clone();
+                    let ctrl = controls_for_menu.clone();
+                    let port = srv.port();
+                    app.dialog()
+                        .message(t.fmt("dialogInteractiveTerminalBody", &[&port]))
+                        .title(t.get("dialogInteractiveTerminalTitle"))
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            t.get("dialogInteractiveTerminalConfirm"),
+                            t.get("dialogInteractiveTerminalCancel"),
+                        ))
+                        .show(move |confirmed| {
+                            if confirmed {
+                                apply_pty_toggle(handle, srv, cfg, ctrl, true);
+                            } else {
+                                thread::spawn(move || ctrl.sync(&srv));
+                            }
+                        });
+                } else {
+                    apply_pty_toggle(
+                        app.clone(),
+                        server_for_menu.clone(),
+                        config_dir_for_menu.clone(),
+                        controls_for_menu.clone(),
+                        false,
+                    );
+                }
+            }
             MENU_RESTART => {
+                if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
+                    return;
+                }
                 let srv = server_for_menu.clone();
                 let handle = app.clone();
+                let ctrl = controls_for_menu.clone();
+                ctrl.sync_with_health(&srv, None);
                 thread::spawn(move || {
                     if srv.restart().is_ok() {
-                        if let Some(win) = handle.get_webview_window("main") {
-                            if let Ok(url) = srv.app_url().parse::<tauri::Url>() {
-                                let _ = win.navigate(url);
-                            }
-                        }
+                        reload_main_window(&handle, &srv);
                     }
+                    ctrl.restarting.store(false, Ordering::SeqCst);
+                    ctrl.sync(&srv);
                 });
             }
             MENU_QUIT => {
@@ -129,12 +372,17 @@ pub fn setup_tray(
 
     let _tray = builder.build(app)?;
 
-    // Monitor em segundo plano: mantém o tooltip/status atualizados e notifica novos pedidos quando a janela está oculta.
+    // Monitor em segundo plano: mantém o tooltip/status atualizados, sincroniza o item do terminal
+    // interativo e notifica novos pedidos quando a janela está oculta.
     let handle = app.clone();
-    let port = server.port();
+    let server_for_monitor = server;
+    let controls_for_monitor = controls.clone();
+    let port = server_for_monitor.port();
     thread::spawn(move || {
         let mut seen_waiting: HashSet<String> = HashSet::new();
         while !shutdown.load(Ordering::SeqCst) {
+            controls_for_monitor.sync(&server_for_monitor);
+
             if let Some(summary) = fetch_summary(port) {
                 let status_text = format_tray_status(&summary, &t);
                 let tooltip = format_tray_tooltip(&summary, &t);
@@ -179,5 +427,72 @@ pub fn setup_tray(
         }
     });
 
-    Ok(())
+    Ok(controls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn health(pty: bool, pty_available: bool, pty_reason: Option<&str>) -> HealthStatus {
+        HealthStatus {
+            ok: true,
+            pty,
+            pty_available,
+            pty_reason: pty_reason.map(|s| s.to_string()),
+        }
+    }
+
+    #[test]
+    fn resolves_env_override_as_disabled_and_authoritative() {
+        let pt = Tr::for_locale("pt-BR");
+        let h = health(true, true, None);
+        let state = resolve_pty_menu_state(&pt, Some(true), true, false, false, Some(&h));
+        assert!(!state.enabled);
+        assert!(state.checked);
+        assert_eq!(state.text, "Terminal interativo (HABBLAUD_PTY)");
+
+        let off = resolve_pty_menu_state(&pt, Some(false), true, true, false, Some(&health(false, true, None)));
+        assert!(!off.enabled);
+        assert!(!off.checked);
+    }
+
+    #[test]
+    fn resolves_external_server_as_disabled_with_remote_state() {
+        let pt = Tr::for_locale("pt-BR");
+        let h = health(true, true, None);
+        let state = resolve_pty_menu_state(&pt, None, false, false, false, Some(&h));
+        assert!(!state.enabled);
+        assert!(state.checked);
+        assert_eq!(state.text, "Terminal interativo (servidor externo)");
+    }
+
+    #[test]
+    fn resolves_unavailable_pty_as_disabled_with_reason() {
+        let pt = Tr::for_locale("pt-BR");
+        let h = health(false, false, Some("node-pty não instalado"));
+        let state = resolve_pty_menu_state(&pt, None, true, false, false, Some(&h));
+        assert!(!state.enabled);
+        assert!(!state.checked);
+        assert_eq!(state.text, "Terminal interativo (indisponível)");
+        assert_eq!(
+            state.unavailable_reason.as_deref(),
+            Some("node-pty não instalado")
+        );
+    }
+
+    #[test]
+    fn resolves_managed_available_state_as_controllable() {
+        let pt = Tr::for_locale("pt-BR");
+        let h = health(false, true, None);
+        let off = resolve_pty_menu_state(&pt, None, true, false, false, Some(&h));
+        assert!(off.enabled);
+        assert!(!off.checked);
+        assert_eq!(off.text, "Terminal interativo");
+        assert!(off.unavailable_reason.is_none());
+
+        let restarting = resolve_pty_menu_state(&pt, None, true, true, true, Some(&h));
+        assert!(!restarting.enabled);
+        assert!(restarting.checked);
+    }
 }

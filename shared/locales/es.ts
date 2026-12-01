@@ -3414,4 +3414,13 @@ export const ES: Readonly<Record<string, string>> = {
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Retomando la actualización interrumpida (punto de retorno: tag {0}).",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "No se pudieron proteger los permisos del archivo o de la carpeta.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "No se pudo aplicar una ACL privada a {0}. En Windows, usa un volumen NTFS y comprueba que la directiva local permite PowerShell.",
+  "node-pty não instalado": "node-pty no instalado",
+  "Terminal interativo": "Terminal interactivo",
+  "Terminal interativo (HABBLAUD_PTY)": "Terminal interactivo (HABBLAUD_PTY)",
+  "Terminal interativo (servidor externo)": "Terminal interactivo (servidor externo)",
+  "Terminal interativo (indisponível)": "Terminal interactivo (no disponible)",
+  "Ligar terminal interativo?": "¿Activar terminal interactivo?",
+  "Com o terminal interativo ligado, qualquer programa nesta máquina que fale com http://127.0.0.1:{0} — inclusive um agente executando comandos — poderá abrir sessões de agentes em qualquer pasta, digitar comandos (inclusive comandos de shell) e encerrar ou assumir sessões locais. Em computadores compartilhados ou com agentes sem supervisão, deixe desligado. O servidor local será reiniciado.": "Con el terminal interactivo activado, cualquier programa en esta máquina que hable con http://127.0.0.1:{0} — incluido un agente ejecutando comandos — podrá abrir sesiones de agentes en cualquier carpeta, escribir comandos (incluidos comandos de shell) y finalizar o asumir sesiones locales. En equipos compartidos o con agentes sin supervisión, déjalo desactivado. El servidor local se reiniciará.",
+  "Ligar e reiniciar": "Activar y reiniciar",
+  "Terminal interativo indisponível: {0}": "Terminal interactivo no disponible: {0}",
 };
