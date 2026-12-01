@@ -73,7 +73,7 @@ export interface QuotaBody {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** O JSON do agy (a última linha que é um objeto JSON, caso venha algum aviso antes). */
-function lastJson(stdout: string): unknown {
+export function lastJson(stdout: string): unknown {
   const lines = stdout.split(/\r?\n/).map((l) => l.trim());
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].startsWith('{')) continue;

@@ -682,6 +682,14 @@ actividad, lista de pasos, terminal de solo lectura e historial de 7 días. El c
   (`HABBLAUD_AGY_USAGE_POLL`, en segundos; `0` lo apaga). Es un comando local de `agy`: no llama al modelo ni gasta cuota
   (0 tokens) y funciona incluso con el límite agotado. Del resultado solo quedan las cuotas, guardadas en el mismo
   archivo del statusline. Solo fuera de Docker.
+- **Enviar mensajes (solo conversaciones cerradas de la CLI):** con `agy` instalado y Habblaud fuera de Docker, la
+  caja **Enviar mensaje** funciona para conversaciones de `agy` que no están abiertas en ningún `agy`: el servidor
+  ejecuta `agy --conversation <id> -p <texto> --output-format json` y la respuesta aparece en el agente. Con la
+  conversación abierta en un `agy` interactivo, la caja pide responder allí (un turno desde fuera bifurcaría el
+  historial). Un mensaje a la vez; nunca aprueba herramientas (`agy` sin pantalla niega solo lo que necesitaría
+  aprobación, y el agente muestra **Necesitó permiso**) ni cambia la configuración de `agy`
+  (`--disable-slash-commands`). Sigue el bloqueo de los mensajes y `HABBLAUD_ANTIGRAVITY_MENSAGENS=0` desactiva solo
+  esto. Antigravity App queda fuera.
 - **Al instante, por el statusline (opcional):** con `npm run antigravity:install -- --uso`, Habblaud copia un statusline a
   `~/.habblaud/antigravity-statusline.mjs` y añade un `statusLine` (con `stack_with_default`: la línea por defecto de
   `agy` sigue) a `~/.gemini/antigravity-cli/settings.json`, con respaldo. En cada pantalla, `agy` pasa sus cuotas a ese
@@ -821,8 +829,9 @@ Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de e
 | `HABBLAUD_ANTIGRAVITY` | activado | `0` apaga Antigravity en la oficina. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | detección automática | Carpetas de Antigravity, separadas por coma (en lugar de `~/.gemini/antigravity*`); una cuenta por carpeta. |
 | `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Tiempo de inactividad (en segundos, mínimo 60) para sesiones de Antigravity cuando no son visibles ni los bloqueos de presencia ni los PIDs del host (p. ej., Docker o Antigravity App). |
+| `HABBLAUD_ANTIGRAVITY_MENSAGENS` | activado (con los mensajes) | `0` desactiva solo los mensajes a conversaciones de `agy` (`agy --conversation <id> -p`). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | Cada cuántos segundos el servidor lee el `/usage` de `agy` (mínimo 60); `0` lo apaga (queda el statusline). |
-| `HABBLAUD_AGY_BIN` | `agy` del PATH o del instalador oficial | El ejecutable de `agy` usado para leer el `/usage`. |
+| `HABBLAUD_AGY_BIN` | `agy` del PATH o del instalador oficial | El ejecutable de `agy` usado para leer el `/usage` y entregar los mensajes. |
 | `HABBLAUD_UPDATE_CHECK` | activada | `0` desactiva la comprobación de versión nueva (una consulta a las releases del repositorio en GitHub cada 6 h). |
 | `HABBLAUD_LANG` | idioma del sistema (salvo inglés); si no, `pt-BR` | Idioma de los textos que arma el servidor (actividades, avisos, logs): `pt-BR`, `en`, `es` o `fr`. La interfaz sigue al navegador o la elección en Configuración › Idioma. Consulta [Idiomas](#idiomas). |
 | `HABBLAUD_ACCOUNTS` | — | JSON para personalizar el nombre, la letra o el color, emparejado por el nombre de la carpeta de la cuenta. P. ej.: `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |

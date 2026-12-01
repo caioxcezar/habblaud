@@ -17,11 +17,18 @@
 // auxiliar do host (npm run codex:bridge) busca em POST /api/codex/bridge/poll e confirma em
 // POST /api/codex/bridge/ack. Mesmos estados, prazos e limites; canMessage = há entregador (o binário no modo Node ou
 // o auxiliar visto há até PRESENCE_MS). `delivered` = entrou na fila da sessão (entra quando ela ficar ociosa).
+//
+// Agentes do Antigravity também não têm plugin: as mensagens vão pelo entregador do agy (`agy --conversation <id> -p`,
+// messages/antigravity.ts), só no modo Node e só com a conversa fechada (AntigravitySource.closedConversation): com
+// ela aberta num `agy`, o histórico bifurcaria. Um turno por vez por conversa: enquanto o turno mandado daqui não
+// termina, o agente não recebe outra. `delivered` = o turno começou; ferramentas negadas e erros do fim do turno
+// viram atividades no agente.
 import { randomBytes } from 'node:crypto';
 import { truncate } from '../../shared/activity';
 import { describeMessage, MESSAGE_MAX } from '../../shared/messages';
 import type { Activity, AgentInfo, InboxMessage, OutboxMessage } from '../../shared/types';
 import { errMsg, log } from '../log';
+import type { AgyPromptOutcome, AgyPromptResult, AgyPromptRunner } from './antigravity';
 import type { CodexQueueResult, CodexQueueRunner } from './codex';
 import { tr } from '../../shared/i18n';
 
@@ -53,6 +60,10 @@ export const ERR_CODEX_SLOW = tr('o Codex demorou demais com as mensagens anteri
 export const ERR_CODEX_NOT_CONFIRMED = tr('o auxiliar do Codex não confirmou a entrega');
 export const ERR_CODEX_HOME = tr('a pasta da conta do Codex deste agente é desconhecida');
 export const ERR_CODEX_REFUSED = tr('o codex queue não aceitou a mensagem');
+export const ERR_AGY_OPEN = tr('a conversa está aberta num agy (ou não dá para confirmar que está fechada): responda no Antigravity');
+export const ERR_AGY_BUSY = tr('o agente ainda está respondendo à mensagem anterior mandada pelo Habblaud');
+export const ERR_AGY_UNAVAILABLE = tr('não há como entregar ao Antigravity agora: rode o Habblaud fora do Docker com o agy instalado (ou HABBLAUD_AGY_BIN)');
+export const ERR_AGY_REFUSED = tr('o agy não aceitou a mensagem');
 
 const ERROR_MAX = 300;
 const ID_MAX = 300;
@@ -74,6 +85,13 @@ export interface CodexDeliveryOptions {
   homeOf: (account: string) => string | undefined;
 }
 
+/** Entregador do Antigravity (`agy --conversation <id> -p`). */
+export interface AntigravityDeliveryOptions {
+  run: AgyPromptRunner;
+  /** Conversa fechada do agente (AntigravitySource.closedConversation); undefined = não dá para mandar agora. */
+  target: (agentId: string) => { conversationId: string; cwd: string } | undefined;
+}
+
 export interface MessageRegistryOptions {
   office: OfficeLike;
   /** Agente do demo (Office.demoAgent): esses só existem no snapshot. */
@@ -82,6 +100,8 @@ export interface MessageRegistryOptions {
   demoDeliver?: (agentId: string, text: string) => boolean;
   /** Mensagens aos agentes do Codex; ausente = eles não recebem. */
   codex?: CodexDeliveryOptions;
+  /** Mensagens aos agentes do Antigravity; ausente = eles não recebem. */
+  antigravity?: AntigravityDeliveryOptions;
   now?: () => number;
   /** Intervalo do relógio interno (start). */
   tickMs?: number;
@@ -124,6 +144,8 @@ interface Entry {
   /** Mensagem a um agente do Codex: sai pelo entregador do Codex ('node' = o servidor rodou; 'bridge' = o auxiliar). */
   codex?: true;
   via?: 'node' | 'bridge';
+  /** Mensagem a um agente do Antigravity: sai pelo entregador do agy. */
+  agy?: true;
   /** Falhou por falta de confirmação: uma confirmação atrasada ainda corrige a situação. */
   late?: boolean;
 }
@@ -152,7 +174,11 @@ const isFinal = (e: Entry) => e.msg.status === 'delivered' || e.msg.status === '
 function unavailableReason(a: AgentInfo, reachable: boolean): string | undefined {
   if (a.kind !== 'main') return tr('subagentes não recebem mensagens: mande para o agente principal');
   if (!present(a)) return tr('o agente já saiu do escritório');
-  if (!reachable) return a.provider === 'codex' ? ERR_CODEX_UNAVAILABLE : tr('a sessão não está com o plugin habblaud-mensagens conectado (npm run mod:install)');
+  if (!reachable) {
+    if (a.provider === 'codex') return ERR_CODEX_UNAVAILABLE;
+    if (a.provider === 'antigravity') return ERR_AGY_OPEN;
+    return tr('a sessão não está com o plugin habblaud-mensagens conectado (npm run mod:install)');
+  }
   return undefined;
 }
 
@@ -186,6 +212,8 @@ export class MessageRegistry {
   private seen = new Map<string, number>();
   /** Última vez que o auxiliar do Codex no host buscou mensagens. */
   private bridgeAt?: number;
+  /** Agentes do Antigravity com um turno mandado daqui ainda rodando (um por vez por conversa). */
+  private agyRunning = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private seq = 0;
   private readonly now: () => number;
@@ -234,12 +262,17 @@ export class MessageRegistry {
     const out = new Set<string>();
     for (const id of this.seen.keys()) if (this.canMessage(id)) out.add(id);
     if (this.codexAvailable()) for (const a of this.opts.office.list()) if (a.provider === 'codex' && a.kind === 'main' && present(a)) out.add(a.id);
+    if (this.opts.antigravity) for (const a of this.opts.office.list()) if (a.provider === 'antigravity' && this.canMessage(a.id)) out.add(a.id);
     return out;
   }
 
   canMessage(agentId: string): boolean {
     const a = this.opts.office.get(agentId);
     if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main';
+    if (a?.provider === 'antigravity') {
+      const g = this.opts.antigravity;
+      return !!g && present(a) && a.kind === 'main' && !this.agyRunning.has(agentId) && !!g.target(agentId);
+    }
     const at = this.seen.get(agentId);
     if (at === undefined || this.now() - at >= this.presenceMs) return false;
     return present(a) && a.kind === 'main';
@@ -262,6 +295,10 @@ export class MessageRegistry {
     const demo = real ? undefined : this.opts.demoAgent?.(agentId);
     const agent = real ?? demo;
     if (!agent) return { error: 'not-found' };
+    if (real?.provider === 'antigravity' && real.kind === 'main' && present(real)) {
+      if (!this.opts.antigravity) return { error: 'unavailable', reason: ERR_AGY_UNAVAILABLE };
+      if (this.agyRunning.has(agentId)) return { error: 'unavailable', reason: ERR_AGY_BUSY };
+    }
     const reason = unavailableReason(agent, real ? this.canMessage(agentId) : demo!.canMessage === true);
     if (reason) return { error: 'unavailable', reason };
     let open = 0;
@@ -273,9 +310,11 @@ export class MessageRegistry {
     const entry: Entry = { msg: { id, agentId, status: 'queued', createdAt: now, updatedAt: now }, text, activity: describeMessage(text), target: agent.sessionId };
     if (demo) entry.demo = true;
     else if (real?.provider === 'codex') entry.codex = true;
+    else if (real?.provider === 'antigravity') entry.agy = true;
     this.messages.set(id, entry);
     const out = { ...entry.msg };
     if (entry.codex) this.pumpCodex();
+    if (entry.agy) this.pumpAgy();
     return { message: out };
   }
 
@@ -294,10 +333,10 @@ export class MessageRegistry {
     const session = shortStr(r?.session, ID_MAX);
     if (!r || !session) throw new InvalidRequest('esperado {session, account?}');
     const account = shortStr(r.account, ID_MAX);
-    // O plugin é do Claude Code: agentes do Codex nunca recebem por aqui.
+    // O plugin é do Claude Code: agentes do Codex e do Antigravity nunca recebem por aqui.
     const agent = this.opts.office
       .list()
-      .find((a) => a.kind === 'main' && a.provider !== 'codex' && a.sessionId === session && (!account || a.account === account) && present(a));
+      .find((a) => a.kind === 'main' && a.provider !== 'codex' && a.provider !== 'antigravity' && a.sessionId === session && (!account || a.account === account) && present(a));
     if (!agent) return [];
 
     const now = this.now();
@@ -309,7 +348,7 @@ export class MessageRegistry {
     const out: InboxMessage[] = [];
     for (const e of this.messages.values()) {
       if (out.length >= INBOX_BATCH) break;
-      if (e.demo || e.codex || e.msg.agentId !== agent.id || e.msg.status !== 'queued' || e.target !== session) continue;
+      if (e.demo || e.codex || e.agy || e.msg.agentId !== agent.id || e.msg.status !== 'queued' || e.target !== session) continue;
       this.setStatus(e, 'sent', now);
       e.session = session;
       e.sentAt = now;
@@ -330,7 +369,7 @@ export class MessageRegistry {
     const now = this.now();
     for (const x of ackResults(r)) {
       const e = this.messages.get(x.id);
-      if (!e || e.demo || e.codex || e.session !== session) continue;
+      if (!e || e.demo || e.codex || e.agy || e.session !== session) continue;
       if (e.msg.status !== 'sent' && !(e.msg.status === 'failed' && e.late)) continue;
       if (x.ok) this.finish(e, 'delivered', now);
       else this.fail(e, now, x.error ?? ERR_REFUSED);
@@ -407,9 +446,9 @@ export class MessageRegistry {
       if (!present(a)) this.fail(e, now, ERR_GONE);
       else if (e.msg.status === 'queued' && a.sessionId !== e.target) this.fail(e, now, ERR_SESSION_CHANGED);
       else if (e.msg.status === 'queued' && now - e.msg.createdAt >= this.queuedTimeoutMs) {
-        this.fail(e, now, !e.codex ? ERR_NOT_FETCHED : this.opts.codex?.run ? ERR_CODEX_SLOW : ERR_CODEX_NOT_FETCHED);
+        this.fail(e, now, e.agy ? ERR_AGY_BUSY : !e.codex ? ERR_NOT_FETCHED : this.opts.codex?.run ? ERR_CODEX_SLOW : ERR_CODEX_NOT_FETCHED);
       } else if (e.msg.status === 'sent' && now - (e.sentAt ?? now) >= this.sentTimeoutMs) {
-        this.fail(e, now, e.codex ? ERR_CODEX_NOT_CONFIRMED : ERR_NOT_CONFIRMED);
+        this.fail(e, now, e.codex ? ERR_CODEX_NOT_CONFIRMED : e.agy ? ERR_AGY_REFUSED : ERR_NOT_CONFIRMED);
         e.late = true;
       }
     }
@@ -425,6 +464,7 @@ export class MessageRegistry {
       if (!this.opts.codex?.run) this.opts.office.markDirty();
     }
     this.pumpCodex();
+    this.pumpAgy();
   }
 
   // ---------------------------------------------------------------- internos
@@ -476,6 +516,83 @@ export class MessageRegistry {
     if (r.ok) this.finish(e, 'delivered', now);
     else this.fail(e, now, truncate(r.error, ERROR_MAX) || ERR_CODEX_REFUSED);
     this.pumpCodex();
+  }
+
+  /**
+   * Roda `agy -p` para a próxima mensagem de cada agente do Antigravity sem turno rodando, se a conversa continua
+   * fechada (senão a mensagem falha: mandá-la bifurcaria o histórico).
+   */
+  private pumpAgy(): void {
+    const g = this.opts.antigravity;
+    if (!g) return;
+    const now = this.now();
+    for (const e of this.messages.values()) {
+      if (!e.agy || e.msg.status !== 'queued' || this.agyRunning.has(e.msg.agentId)) continue;
+      const a = this.opts.office.get(e.msg.agentId);
+      if (!present(a)) {
+        this.fail(e, now, ERR_GONE);
+        continue;
+      }
+      if (a.sessionId !== e.target) {
+        this.fail(e, now, ERR_SESSION_CHANGED);
+        continue;
+      }
+      const target = g.target(a.id);
+      if (!target || target.conversationId !== e.target) {
+        this.fail(e, now, ERR_AGY_OPEN);
+        continue;
+      }
+      const agentId = a.id;
+      this.agyRunning.add(agentId);
+      this.opts.office.markDirty();
+      this.setStatus(e, 'sent', now);
+      e.sentAt = now;
+      const run = g.run({ conversation: target.conversationId, cwd: target.cwd, text: e.text });
+      run.started.then(
+        (r) => this.agyStarted(e, r),
+        (err: unknown) => this.agyStarted(e, { ok: false, error: errMsg(err) }),
+      );
+      run.finished.then(
+        (o) => this.agyFinished(agentId, e.msg.id, o),
+        (err: unknown) => this.agyFinished(agentId, e.msg.id, { ok: false, error: errMsg(err), denied: [] }),
+      );
+    }
+  }
+
+  /** O turno do agy começou (entregue) ou foi recusado logo de cara. */
+  private agyStarted(e: Entry, r: AgyPromptResult): void {
+    if (this.messages.get(e.msg.id) !== e || e.msg.status !== 'sent') return;
+    const now = this.now();
+    if (r.ok) this.finish(e, 'delivered', now);
+    else this.fail(e, now, truncate(r.error, ERROR_MAX) || ERR_AGY_REFUSED);
+  }
+
+  /**
+   * Fim do turno do agy: libera o agente para a próxima mensagem e conta no agente o que a página não vê (ferramentas
+   * que o agy negou sozinho e erro depois da entrega).
+   */
+  private agyFinished(agentId: string, msgId: string, o: AgyPromptOutcome): void {
+    this.agyRunning.delete(agentId);
+    this.opts.office.markDirty();
+    const e = this.messages.get(msgId);
+    const delivered = e?.msg.status === 'delivered';
+    const now = this.now();
+    if (o.denied.length && this.opts.office.get(agentId)) {
+      this.opts.office.addActivity(
+        agentId,
+        { id: `${agentId}#msg:${msgId}:denied`, kind: 'error', icon: '⛔', text: tr('Precisou de permissão: continue no Antigravity'), detail: o.denied.join(', '), at: now, error: true },
+        false,
+      );
+    }
+    if (delivered && !o.ok && this.opts.office.get(agentId)) {
+      const detail = o.error ? truncate(o.error, ERROR_MAX) : undefined;
+      this.opts.office.addActivity(
+        agentId,
+        { id: `${agentId}#msg:${msgId}:error`, kind: 'error', icon: '⚠️', text: tr('O turno pelo Habblaud falhou'), ...(detail ? { detail } : {}), at: now, error: true },
+        false,
+      );
+    }
+    this.pumpAgy();
   }
 
   private setStatus(e: Entry, status: OutboxMessage['status'], now: number): void {

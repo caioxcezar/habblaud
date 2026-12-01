@@ -74,6 +74,7 @@ const ANTIGRAVITY_HELP: string[] = [
   tr('Os agentes do Antigravity têm o chip da conta vazado (só a borda na cor da conta) e o selo AGY / Antigravity na etiqueta e nos detalhes.'),
   tr('{0} Sem os hooks, o escritório acompanha os transcripts recentes em `~/.gemini/antigravity*/brain/`.', [ANTIGRAVITY_LIVE_HINT]),
   tr('Aprovações, perguntas e respostas continuam no próprio Antigravity; a lista de passos (`update_steps`), o terminal somente leitura e o histórico de 7 dias aparecem aqui.'),
+  tr('Mensagens: só para conversas da CLI `agy` que não estão abertas em nenhum `agy`; o Habblaud roda um turno com `agy -p` e a resposta aparece no agente. Com a conversa aberta, responda no próprio Antigravity. Ferramentas que precisariam de aprovação são negadas e aparecem como “Precisou de permissão”.'),
   tr('Uso: com a CLI `agy` instalada, o cartão mostra as cotas de 5 h e da semana, lidas do /usage do agy a cada 5 min (sem gastar cota); `npm run antigravity:install -- --uso` as atualiza na hora enquanto o agy está aberto. Meu dia: só tokens, sem custo em dólar.'),
 ];
 
