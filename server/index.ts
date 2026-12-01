@@ -22,7 +22,7 @@ import { NameStore } from './model/names';
 import { Office } from './model/office';
 import { RoomAliases } from './model/room-aliases';
 import { createPtyRoutes } from './http/pty';
-import { claudeBinFrom, isExecutableFile, loadPty, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
+import { claudeBinFrom, hasNodePty, isExecutableFile, loadPty, PtyManager, type ScreenFactory, type SpawnPty } from './pty/manager';
 import { loadHeadlessScreen } from './pty/screen';
 import { openMainAgent, SessionHistory } from './sources/history';
 import { HistorySet, SourceSet } from './sources/source';
@@ -305,22 +305,36 @@ late.messages = messages;
 // do Docker, com node-pty e o executável do claude no PATH.
 const claudeBinSetting = process.env.HABBLAUD_CLAUDE_BIN?.trim();
 const claudeBin = claudeBinFrom();
+const ptyPrereqReason = (): string | undefined => {
+  if (config.inDocker) return tr('indisponível no Docker (rode com npm start)');
+  if (!config.terminal) return tr('mesma trava do terminal ({0})', [terminalOffReason(process.env, config.host, config.inDocker)]);
+  if (!claudeBin) return claudeBinSetting ? tr('HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})', [claudeBinSetting]) : tr('executável "claude" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)');
+  if (!isExecutableFile(claudeBin)) return tr('o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)', [claudeBin]);
+  return undefined;
+};
 let spawnPty: SpawnPty | null = null;
 let ptyScreen: ScreenFactory | undefined;
 let ptyOff: string | undefined;
-if (!ptyOptIn) ptyOff = ptyFlag ? tr('desligado por HABBLAUD_PTY={0}', [ptyFlag]) : tr('desligado (ligue com HABBLAUD_PTY=1)');
-else if (config.inDocker) ptyOff = tr('indisponível no Docker (rode com npm start)');
-else if (!config.terminal) ptyOff = tr('mesma trava do terminal ({0})', [terminalOffReason(process.env, config.host, config.inDocker)]);
-else if (!claudeBin) ptyOff = claudeBinSetting ? tr('HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})', [claudeBinSetting]) : tr('executável "claude" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)');
-else if (!isExecutableFile(claudeBin)) ptyOff = tr('o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)', [claudeBin]);
-else {
-  const loaded = await loadPty();
-  spawnPty = loaded.spawn;
-  ptyOff = loaded.reason;
-  if (spawnPty) {
-    const screen = await loadHeadlessScreen();
-    ptyScreen = screen.create ?? undefined;
-    if (screen.reason) log.warn(tr('Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.', [screen.reason]));
+let ptyAvailability: { available: boolean; reason?: string };
+if (!ptyOptIn) {
+  ptyOff = ptyFlag ? tr('desligado por HABBLAUD_PTY={0}', [ptyFlag]) : tr('desligado (ligue com HABBLAUD_PTY=1)');
+  const unavail = ptyPrereqReason() ?? (hasNodePty() ? undefined : tr('node-pty não instalado'));
+  ptyAvailability = unavail ? { available: false, reason: unavail } : { available: true };
+} else {
+  const prereq = ptyPrereqReason();
+  if (prereq) {
+    ptyOff = prereq;
+    ptyAvailability = { available: false, reason: prereq };
+  } else {
+    const loaded = await loadPty();
+    spawnPty = loaded.spawn;
+    ptyOff = loaded.reason;
+    ptyAvailability = spawnPty ? { available: true } : { available: false, reason: loaded.reason };
+    if (spawnPty) {
+      const screen = await loadHeadlessScreen();
+      ptyScreen = screen.create ?? undefined;
+      if (screen.reason) log.warn(tr('Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.', [screen.reason]));
+    }
   }
 }
 const ptys = spawnPty
@@ -383,6 +397,7 @@ const api = createApiHandler({
   permissions: permissions ? createPermissionRoutes(permissions) : undefined,
   messages: messages ? createMessageRoutes(messages) : undefined,
   pty: ptys ? createPtyRoutes(ptys) : undefined,
+  ptyAvailability,
   spawn,
   attachments,
   dictation,

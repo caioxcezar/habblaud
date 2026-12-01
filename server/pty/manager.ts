@@ -561,6 +561,11 @@ function nodePtyDir(): string | undefined {
   }
 }
 
+/** Confere se `node-pty` está instalado e resolvível (sem carregar o binário nativo nem abrir processo). */
+export function hasNodePty(): boolean {
+  return nodePtyDir() !== undefined;
+}
+
 /**
  * O node-pty 1.1.0 publica o `spawn-helper` do macOS (prebuilds/darwin-*) sem permissão de execução, e nenhum script
  * de instalação a devolve: sem ela, todo terminal falha com "posix_spawnp failed". Devolve a permissão nas pastas em

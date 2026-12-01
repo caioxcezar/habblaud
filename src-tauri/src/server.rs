@@ -18,6 +18,41 @@ const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const HTTP_TIMEOUT: Duration = Duration::from_millis(1_500);
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct HealthStatus {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub pty: bool,
+    #[serde(rename = "ptyAvailable", default)]
+    pub pty_available: bool,
+    #[serde(rename = "ptyReason", default)]
+    pub pty_reason: Option<String>,
+}
+
+/// Mesma regra de `isTruthy` em `server/config.ts`.
+pub fn is_truthy(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "sim" | "on"
+    )
+}
+
+/// Interpreta um valor opcional de `HABBLAUD_PTY`: vazio ou ausente = `None` (a escolha da bandeja vale).
+pub fn parse_env_pty(raw: Option<&str>) -> Option<bool> {
+    let val = raw?.trim();
+    if val.is_empty() {
+        None
+    } else {
+        Some(is_truthy(val))
+    }
+}
+
+/// Se `HABBLAUD_PTY` já está definido no ambiente do processo desktop, o ambiente manda.
+pub fn env_pty_override() -> Option<bool> {
+    parse_env_pty(env::var("HABBLAUD_PTY").ok().as_deref())
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct ModWaitingAgent {
     pub id: String,
     pub name: String,
@@ -98,6 +133,8 @@ struct ServerState {
     child: Option<Child>,
     /// `true` quando o próprio app desktop subiu o servidor; `false` se conectou a um servidor já ativo.
     owned: bool,
+    /// Escolha opt-in salva na bandeja (só vale quando `HABBLAUD_PTY` não está definido no ambiente).
+    pty_enabled: bool,
 }
 
 #[derive(Clone)]
@@ -107,12 +144,13 @@ pub struct ManagedServer {
 }
 
 impl ManagedServer {
-    pub fn new(paths: ServerPaths) -> Self {
+    pub fn new(paths: ServerPaths, pty_enabled: bool) -> Self {
         Self {
             paths,
             state: Arc::new(Mutex::new(ServerState {
                 child: None,
                 owned: false,
+                pty_enabled,
             })),
         }
     }
@@ -123,6 +161,20 @@ impl ManagedServer {
 
     pub fn app_url(&self) -> String {
         self.paths.app_url()
+    }
+
+    pub fn is_owned(&self) -> bool {
+        self.state.lock().map(|g| g.owned).unwrap_or(false)
+    }
+
+    pub fn pty_enabled(&self) -> bool {
+        self.state.lock().map(|g| g.pty_enabled).unwrap_or(false)
+    }
+
+    pub fn set_pty_enabled(&self, enabled: bool) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.pty_enabled = enabled;
+        }
     }
 
     /// Garante que há um servidor Habblaud respondendo em `127.0.0.1:<port>`.
@@ -164,8 +216,15 @@ impl ManagedServer {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        // HABBLAUD_PTY (terminal interativo e Novo agente) segue o ambiente, como no `npm start`: desligado por
-        // padrão. O app não o liga por conta própria (ver o aviso em "Privacidade e segurança" no README).
+        // HABBLAUD_PTY: o ambiente manda se já estiver definido; caso contrário, segue a caixa opt-in da
+        // bandeja (desligada por padrão; ver o aviso em "Privacidade e segurança" no README).
+        if env_pty_override().is_none() {
+            if self.pty_enabled() {
+                cmd.env("HABBLAUD_PTY", "1");
+            } else {
+                cmd.env_remove("HABBLAUD_PTY");
+            }
+        }
 
         let child = cmd
             .spawn()
@@ -416,14 +475,13 @@ fn decode_chunked(mut data: &[u8]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
+pub fn fetch_health(port: u16) -> Option<HealthStatus> {
+    let body = http_get_local(port, "/api/health").ok()?;
+    serde_json::from_str::<HealthStatus>(&body).ok()
+}
+
 pub fn check_health(port: u16) -> bool {
-    let Ok(body) = http_get_local(port, "/api/health") else {
-        return false;
-    };
-    serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|v| v.get("ok")?.as_bool())
-        .unwrap_or(false)
+    fetch_health(port).map(|h| h.ok).unwrap_or(false)
 }
 
 pub fn fetch_summary(port: u16) -> Option<ModSummary> {
@@ -559,5 +617,34 @@ mod tests {
                 "/opt/custom/lib:/tmp/.mount_Habbla1234/usr/lib"
             ))
         );
+    }
+
+    #[test]
+    fn parses_env_pty_like_server() {
+        assert_eq!(parse_env_pty(None), None);
+        assert_eq!(parse_env_pty(Some("")), None);
+        assert_eq!(parse_env_pty(Some("   ")), None);
+        assert_eq!(parse_env_pty(Some("1")), Some(true));
+        assert_eq!(parse_env_pty(Some("TRUE")), Some(true));
+        assert_eq!(parse_env_pty(Some("sim")), Some(true));
+        assert_eq!(parse_env_pty(Some("on")), Some(true));
+        assert_eq!(parse_env_pty(Some("0")), Some(false));
+        assert_eq!(parse_env_pty(Some("false")), Some(false));
+    }
+
+    #[test]
+    fn parses_health_status_with_pty_availability() {
+        let json = r#"{"ok":true,"pty":false,"ptyAvailable":false,"ptyReason":"node-pty não instalado"}"#;
+        let h: HealthStatus = serde_json::from_str(json).expect("health");
+        assert!(h.ok);
+        assert!(!h.pty);
+        assert!(!h.pty_available);
+        assert_eq!(h.pty_reason.as_deref(), Some("node-pty não instalado"));
+
+        let legacy: HealthStatus = serde_json::from_str(r#"{"ok":true}"#).expect("legacy");
+        assert!(legacy.ok);
+        assert!(!legacy.pty);
+        assert!(!legacy.pty_available);
+        assert!(legacy.pty_reason.is_none());
     }
 }
