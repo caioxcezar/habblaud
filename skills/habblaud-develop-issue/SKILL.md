@@ -1,0 +1,24 @@
+---
+name: habblaud-develop-issue
+description: Desenvolver uma issue do Habblaud em uma worktree e branch próprias, verificar a mudança e abrir o PR.
+---
+
+Leia a issue e os comentários no repositório indicado. Use os passos de reprodução e as decisões dos mantenedores para definir como verificar o resultado. Se uma decisão em aberto puder mudar o comportamento esperado, esclareça esse ponto antes de implementar. Outros agentes podem estar usando o mesmo clone. Antes de editar, identifique o remoto e a branch de destino, atualize a referência com `git fetch <remoto>` e confira as branches e os caminhos ocupados com `git worktree list`. Crie uma worktree fora do checkout principal, com caminho livre e branch nova, por exemplo `git worktree add -b issue/42-status ../habblaud-42-status <remoto>/<base>`. Se o nome estiver ocupado, escolha outro. Ao retomar sua própria tarefa, use a worktree já criada para ela.
+
+Execute todas as edições, instalações, verificações e commits dentro dessa worktree. Preserve as branches, arquivos e processos usados pelos demais agentes.
+
+Siga o [AGENTS.md](../../AGENTS.md) e o [guia de contribuição](../../CONTRIBUTING.md). Investigue o comportamento pelo ponto de entrada afetado e pelos testes próximos. Para um status de agente incorreto, acompanhe o valor desde a integração em `server/sources/`, passando pelo modelo em `shared/`, até o navegador. Para um erro de renderização, comece em `client/src/ui/` ou `client/src/world/`. Os hooks das integrações ficam em `mod/`, os instaladores em `scripts/` e o aplicativo desktop em `src-tauri/`. Preserve o funcionamento do servidor Node sem dependências de runtime.
+
+Escreva os textos visíveis, inclusive logs e erros dos instaladores, em português dentro de `tr()`. Use lacunas numeradas, como em `tr('Lendo {0}', [arquivo])`. Atualize as chaves correspondentes em `shared/locales/en.ts`, `es.ts` e `fr.ts` e rode `npm run i18n:check`. Descreva mudanças visíveis na seção **Não lançado** do `CHANGELOG.md`.
+
+Verifique o resultado com um teste focado ou repetindo os passos da issue pelo ponto de entrada afetado. Com Node.js 22.12 ou superior, rode `npm run typecheck`, `npm test` e `npm run build`. Para um plugin do Claude Code alterado, rode também `claude plugin validate <caminho-do-plugin>` e `claude plugin test <caminho-do-plugin>`. Para mudanças em Rust no desktop, use `npm run desktop:check` ou `npm run desktop:test`, conforme a mudança.
+
+Faça o commit das alterações da issue, publique a branch e abra o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md). Entregue o link do PR com a referência à issue, as verificações feitas e eventuais pendências. Informe ao revisor a branch e o caminho local da worktree e libere-a para limpeza após o merge.
+
+## AVISO — Habblaud World: dados verdadeiros
+
+Antes de editar `shared/world/` ou `server/world/`, leia o [guia do World](../../shared/world/README.md). Os dados publicados devem refletir o escritório real desta máquina. Confira os campos enviados com a [lista de privacidade](../../docs/world/privacidade.md).
+
+## NOTICE — Habblaud World: truthful data
+
+Before editing `shared/world/` or `server/world/`, read the [World guide](../../shared/world/README.md). Published data must reflect the real office on this machine. Check the outgoing fields against the [privacy list](../../docs/world/privacidade.md).
