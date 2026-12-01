@@ -226,6 +226,21 @@ Depois, **abra o Codex e aprove os hooks do Habblaud em `/hooks`**: o Codex só 
 aprova (o Habblaud nunca grava essa aprovação). Com o Habblaud no Docker, para mandar mensagens às sessões do Codex
 deixe também `npm run codex:bridge` rodando no Mac (veja [Codex](#codex)).
 
+### 5. Antigravity no escritório (opcional)
+
+Se você usa o **Google Antigravity** (o app ou a CLI `agy`), as sessões dele também entram no escritório, com o selo
+**AGY**. O Habblaud acha sozinho as pastas `~/.gemini/antigravity*` (uma conta por pasta: o app em
+`~/.gemini/antigravity`, a CLI em `~/.gemini/antigravity-cli`) e lê os transcripts, sem instalar nada. Para ver as
+sessões **ao vivo** e as **cotas de uso** no cartão:
+
+```bash
+npm run antigravity:install            # hooks ao vivo em ~/.gemini/config/hooks.json (backup antes; os outros ficam)
+npm run antigravity:install -- --uso   # também as cotas de 5 h e da semana no cartão de uso (veja Antigravity)
+npm run antigravity:status             # confere
+```
+
+Funciona no macOS, no Linux e no Windows (lá os comandos gravados rodam no cmd, no PowerShell e no Git Bash).
+
 ### Abrir no celular (opcional)
 
 Por padrão o Habblaud só aceita conexões do próprio computador. Para abrir no celular (no mesmo Wi-Fi), com Docker:
@@ -346,6 +361,7 @@ npm run docker:up        # tira o container codetown e copia os dados do volume 
 ```bash
 npm run mod:uninstall                       # tira o mod, os plugins de permissões e de mensagens e o marketplace
 npm run codex:uninstall                     # tira os hooks do Habblaud do Codex (os outros ficam)
+npm run antigravity:uninstall               # tira os hooks e o statusLine do Habblaud do Antigravity (os outros ficam)
 npm run docker:down                         # para o container
 docker volume rm habblaud_habblaud-data     # apaga os dados do container (nomes, salas, linha do tempo e estatísticas)
 docker image rm habblaud:local              # apaga a imagem
@@ -606,6 +622,29 @@ chip da conta do Codex é vazado e leva o selo **CODEX**.
   pouco para ir embora depois que você fecha o terminal.
 - Conversas da nuvem do ChatGPT (sem arquivo no computador) não aparecem. `HABBLAUD_CODEX=0` desliga o Codex.
 
+### Antigravity
+
+As sessões do Antigravity (app ou CLI `agy`) aparecem como as do Claude Code: personagem, sala do projeto, atividade,
+lista de passos, terminal somente leitura e histórico de 7 dias. O chip da conta é vazado e leva o selo **AGY**.
+Aprovações, perguntas e respostas continuam no próprio Antigravity.
+
+- **Sem instalar nada**, o Habblaud acompanha os transcripts recentes em `~/.gemini/antigravity*/brain/`.
+- **Com os hooks** (`npm run antigravity:install`), o Antigravity avisa o Habblaud a cada passo e a sessão aparece na
+  hora. O hook só observa: não registra `PreToolUse` e nunca interfere nas permissões do Antigravity; com o Habblaud
+  fora do ar, ele sai na hora.
+- **Uso de 5 horas e semanal:** com `npm run antigravity:install -- --uso`, o Habblaud copia um statusline para
+  `~/.habblaud/antigravity-statusline.mjs` e acrescenta um `statusLine` (com `stack_with_default`: a linha padrão do
+  `agy` continua) em `~/.gemini/antigravity-cli/settings.json`, com backup. A cada tela, o `agy` passa as cotas a esse
+  comando, que grava só `{fetchedAt, planTier, quota}` em `~/.habblaud/usage/antigravity-quota.json` (e-mail, pasta e
+  transcript são descartados). O cartão mostra as barras de **5 h** e da **semana** do grupo Gemini (`gemini-5h` e
+  `gemini-weekly`, os mesmos números do `/usage` do `agy`) e, no balão, as cotas dos outros grupos de modelos. Os números
+  só se renovam enquanto o `agy` está aberto; depois de fechar, o cartão mostra a última leitura.
+- **Qual conta recebe a cota:** a da CLI (`antigravity-cli`), que é de onde vem o statusline; com uma conta Antigravity
+  só, ela. Para um card só (o do app, com a cota), use `HABBLAUD_ANTIGRAVITY_DIRS=~/.gemini/antigravity`, sabendo que
+  as sessões da CLI deixam de aparecer no escritório.
+- Um `statusLine` que já exista e não seja do Habblaud **nunca é trocado** (o instalador avisa e sai com 1). Sem `--uso`,
+  o `settings.json` do `agy` não é tocado. `HABBLAUD_ANTIGRAVITY=0` desliga o Antigravity.
+
 ### GitHub no escritório
 
 O que os agentes fazem no GitHub anima a sala do projeto, sem token e sem acessar a internet: o Habblaud lê nos
@@ -727,6 +766,8 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `HABBLAUD_CODEX` | ligado | `0` desliga o Codex no escritório. |
 | `HABBLAUD_CODEX_DIRS` | detecção automática | Pastas do Codex, separadas por vírgula (no lugar de `~/.codex*` e `CODEX_HOME`). |
 | `HABBLAUD_CODEX_BIN` | `codex` do PATH (no Windows, `codex.exe`) | O binário do Codex que entrega as mensagens (`codex queue`), no modo Node ou no `npm run codex:bridge`. |
+| `HABBLAUD_ANTIGRAVITY` | ligado | `0` desliga o Antigravity no escritório. |
+| `HABBLAUD_ANTIGRAVITY_DIRS` | detecção automática | Pastas do Antigravity, separadas por vírgula (no lugar de `~/.gemini/antigravity*`); uma conta por pasta. |
 | `HABBLAUD_UPDATE_CHECK` | ligado | `0` desliga a verificação de versão nova (uma consulta às releases do repositório no GitHub a cada 6 h). |
 | `HABBLAUD_LANG` | idioma do sistema (menos inglês), senão `pt-BR` | Idioma dos textos montados pelo servidor (atividades, avisos, logs): `pt-BR`, `en`, `es` ou `fr`. A interface segue o navegador ou a escolha em Configurações › Idioma. Ver [Idiomas](#idiomas). |
 | `HABBLAUD_ACCOUNTS` | — | JSON para personalizar nome, letra ou cor, casado pelo nome da pasta da conta. Ex.: `[{"id":".claude-conta2","name":"Trabalho","short":"T","color":"#5cc97b"}]`. |

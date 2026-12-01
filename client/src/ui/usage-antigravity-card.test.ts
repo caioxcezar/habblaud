@@ -63,10 +63,11 @@ describe('cartão do Antigravity com números', () => {
 
 describe('cartão do Antigravity sem números', () => {
   const [card] = renderCards([agy({ usage: undefined, usageStatus: 'disabled' })], NOW);
-  it('manda rodar o instalador com --uso e não oferece "Ativar"', () => {
+  it('manda rodar o instalador com --uso e oferece "Como funciona" (a ajuda do Antigravity), não "Ativar"', () => {
     expect(card!.one('ui-usage-card__msg').visible).toBe(true);
     expect(card!.one('ui-usage-card__msg-long').textContent).toContain('npm run antigravity:install -- --uso');
-    expect(card!.one('ui-usage-card__how').visible).toBe(false);
+    expect(card!.one('ui-usage-card__how').visible).toBe(true);
+    expect(card!.one('ui-usage-card__how').textContent).toContain('Como funciona');
     expect(card!.one('ui-usage-card__meters').visible).toBe(false);
   });
   it('a dica repete o comando e não mostra o passo a passo do Claude Code', () => {

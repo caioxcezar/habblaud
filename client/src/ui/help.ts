@@ -74,7 +74,7 @@ const ANTIGRAVITY_HELP: string[] = [
   tr('Os agentes do Antigravity têm o chip da conta vazado (só a borda na cor da conta) e o selo AGY / Antigravity na etiqueta e nos detalhes.'),
   tr('{0} Sem os hooks, o escritório acompanha os transcripts recentes em `~/.gemini/antigravity*/brain/`.', [ANTIGRAVITY_LIVE_HINT]),
   tr('Aprovações, perguntas e respostas continuam no próprio Antigravity; a lista de passos (`update_steps`), o terminal somente leitura e o histórico de 7 dias aparecem aqui.'),
-  tr('Uso e Meu dia: o Antigravity registra tokens por sessão, sem janelas de cota locais nem custo em dólar.'),
+  tr('Uso: com `npm run antigravity:install -- --uso`, o cartão mostra as cotas de 5 h e da semana (as mesmas do /usage do agy), lidas do statusline da CLI. Meu dia: só tokens, sem custo em dólar.'),
 ];
 
 /** O fim da espera (o servidor marca com uma atividade ✅ ou ❌). */

@@ -17,23 +17,25 @@ do meio (0.**3**.0).
   `HABBLAUD_ANTIGRAVITY=0` desliga), lê os transcripts em `brain/`, acompanha sessões ao vivo via hooks globais
   (`npm run antigravity:install`, `POST /api/antigravity/events`), mostra tarefas (`update_steps`), tokens, terminal
   somente leitura e histórico, e monta somente `brain/` (somente leitura) no Docker (`npm run docker:up`).
-
-### Corrigido
-
-- O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
-
-## [1.0.3] - 2026-10-16
-
-- **Uso e cotas semanais do Antigravity no cartão de uso.** `npm run antigravity:install -- --uso` copia o statusline
+- **Uso de 5 horas e semanal do Antigravity no cartão de uso.** `npm run antigravity:install -- --uso` copia o statusline
   (`mod/habblaud-antigravity/statusline.mjs`) para `~/.habblaud/` e acrescenta um `statusLine` (com `stack_with_default`,
-  então a linha padrão do `agy` continua) em `~/.gemini/antigravity-cli/settings.json`, com backup. O `agy` entrega a cota
-  semanal a esse comando; ele grava só `{fetchedAt, planTier, quota}` em `~/.habblaud/usage/antigravity-quota.json` (e-mail,
+  então a linha padrão do `agy` continua) em `~/.gemini/antigravity-cli/settings.json`, com backup. O `agy` entrega as cotas
+  a esse comando; ele grava só `{fetchedAt, planTier, quota}` em `~/.habblaud/usage/antigravity-quota.json` (e-mail,
   pasta e transcript são descartados) e o cartão do Antigravity CLI mostra as barras de 5 h e da semana do grupo
   principal (Gemini; `gemini-5h` e `gemini-weekly` no agy 1.5+) e as cotas dos outros grupos no balão, o mesmo número do
   `/usage` do `agy`. Com um agy que só informa a semanal, uma barra única com o nome do grupo. Com App e CLI, só a conta do CLI recebe a cota (com uma conta só, ela).
   Um `statusLine` que já exista e não seja do Habblaud nunca é trocado (o instalador avisa e sai com 1); sem `--uso` o
   `settings.json` não é tocado, e `antigravity:uninstall` remove o `statusLine`, a cópia e o arquivo da cota. Veio do
   [PR #82 do upstream](https://github.com/marmottajr/habblaud/pull/82), adaptado à fonte do fork.
+
+### Corrigido
+
+- O título do agente e a atividade de prompt agora ocultam segredos recebidos pelos hooks do Antigravity.
+- **Windows:** os comandos que `npm run codex:install` e `npm run antigravity:install` gravam nos hooks agora são
+  `node C:/caminho/hook.mjs` (sem aspas, com `/`); antes, as aspas simples quebravam no cmd e no PowerShell.
+
+## [1.0.3] - 2026-10-16
+
 ### Corrigido
 
 - **Cidade: “Responder” e “Mostrar no escritório” nos avisos voltam ao escritório e abrem o pedido do agente.** Com
