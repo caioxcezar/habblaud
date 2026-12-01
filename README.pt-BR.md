@@ -782,6 +782,7 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `HABBLAUD_CODEX_BIN` | `codex` do PATH (no Windows, `codex.exe`) | O binário do Codex que entrega as mensagens (`codex queue`), no modo Node ou no `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | ligado | `0` desliga o Antigravity no escritório. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | detecção automática | Pastas do Antigravity, separadas por vírgula (no lugar de `~/.gemini/antigravity*`); uma conta por pasta. |
+| `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Tempo de inatividade (em segundos, mínimo 60) para sessões do Antigravity quando nem travas de presença nem PIDs do host estão visíveis (ex.: Docker ou Antigravity App). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | De quantos em quantos segundos o servidor lê o `/usage` do `agy` (mínimo 60); `0` desliga (sobra o statusline). |
 | `HABBLAUD_AGY_BIN` | `agy` do PATH ou do instalador oficial | O executável do `agy` usado para ler o `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | ligado | `0` desliga a verificação de versão nova (uma consulta às releases do repositório no GitHub a cada 6 h). |

@@ -143,7 +143,17 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 const codex = codexDirs.length ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home }) : undefined;
 if (codex) agents.add(codex);
 const antigravityDirs = config.antigravity ? discoverAntigravityDirs(process.env, config.home) : [];
-const antigravity = antigravityDirs.length ? new AntigravitySource({ accounts, office, dirs: antigravityDirs, env: process.env, home: config.home, usageFile: join(config.usageDir, 'antigravity-quota.json') }) : undefined;
+const antigravity = antigravityDirs.length
+  ? new AntigravitySource({
+      accounts,
+      office,
+      dirs: antigravityDirs,
+      inDocker: config.inDocker,
+      env: process.env,
+      home: config.home,
+      usageFile: join(config.usageDir, 'antigravity-quota.json'),
+    })
+  : undefined;
 if (antigravity) agents.add(antigravity);
 // Uso do Antigravity sem o agy aberto: roda `agy -p /usage` (local, 0 tokens) e grava o mesmo arquivo do statusline.
 const agyBin = antigravity && !config.inDocker ? findAgyBin(process.env, config.home) : undefined;

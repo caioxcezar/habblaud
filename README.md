@@ -786,6 +786,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | on | `0` turns Antigravity off in the office. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | automatic detection | Antigravity folders, comma-separated (instead of `~/.gemini/antigravity*`); one account per folder. |
+| `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Inactivity timeout (seconds, minimum 60) for Antigravity sessions when neither presence locks nor host PIDs are visible (e.g. Docker or Antigravity App). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | How often (seconds) the server reads agy's `/usage` (minimum 60); `0` turns it off (the statusline remains). |
 | `HABBLAUD_AGY_BIN` | `agy` from PATH or the official installer | The `agy` executable used to read `/usage`. |
 | `HABBLAUD_UPDATE_CHECK` | on | `0` turns off the new-version check (a request to the repository's releases on GitHub every 6 h). |
