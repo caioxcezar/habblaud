@@ -23,6 +23,20 @@ describe('arquivos das entregas', () => {
     }
   });
 
+  it('reconhece nomes sensíveis em vários idiomas antes de extensões de visualização', () => {
+    for (const bad of [
+      '/fixtures/CONTRASEÑAS.HTML', '/fixtures/contrase\u006e\u0303as.docx', '/fixtures/secretos.log',
+      '/fixtures/dados.2026.kdbx.webp', '/fixtures/dados.pem.final.pdf', '/fixtures/credenciais.pptx',
+      '/fixtures\\chaves.csv', '/fixtures\\.ssh\\tela.png', '/fixtures\\.config\\gh\\tela.png',
+    ]) {
+      expect(pathProblem(bad), bad).toBe('arquivo protegido');
+    }
+    for (const ok of ['/fixtures/keyboard.png', '/fixtures/monkey.png', '/fixtures/chaveiro.png', '/fixtures\\relatorio.pdf']) {
+      expect(pathProblem(ok), ok).toBeUndefined();
+    }
+    expect(pathProblem('/fixtures\\..\\tela.png')).toBe('caminho inválido');
+  });
+
   it('checkFile: confere o caminho real (link para segredo cai), tamanho e tipo', () => {
     const fs = (real: string, size = 10, file = true) => ({ realpath: () => real, stat: () => ({ isFile: () => file, size }) });
     expect(checkFile('/Users/a/p/x.png', fs('/Users/a/p/x.png'))).toEqual({ path: '/Users/a/p/x.png', size: 10 });
