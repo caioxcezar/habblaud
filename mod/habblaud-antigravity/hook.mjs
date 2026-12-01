@@ -24,6 +24,20 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65_536;
 const AGY_COMM_RE = /^agy(\.exe)?$/i;
 
+/** Analisa a saída de `ps -eo pid=,ppid=,comm=` (macOS) em um mapa `pid -> { ppid, comm }`. */
+export function parsePsTable(output) {
+  const table = new Map();
+  for (const line of output.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const pid = Number.parseInt(m[1], 10);
+    const ppid = Number.parseInt(m[2], 10);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    table.set(pid, { ppid, comm: basename(m[3].trim()) });
+  }
+  return table;
+}
+
 /**
  * Sobe a árvore de processos a partir do pai do hook até achar o processo `agy` (pulando wrappers como sh/bash).
  * Só devolve um PID quando o nome do processo é `agy`, evitando associar a sessão a um shell passageiro ou ao
@@ -34,30 +48,32 @@ export function findAgyPid(opts = {}) {
   const startPid = opts.ppid ?? process.ppid;
   if (!Number.isInteger(startPid) || startPid <= 1) return undefined;
 
-  const inspect =
-    opts.inspect ??
-    (platform === 'linux'
-      ? (pid) => {
-          const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
-          const open = raw.indexOf('(');
-          const close = raw.lastIndexOf(')');
-          if (open < 0 || close <= open) return undefined;
-          const comm = raw.slice(open + 1, close);
-          const fields = raw.slice(close + 2).split(' ');
-          return { comm, ppid: Number.parseInt(fields[1] ?? '', 10) };
-        }
-      : platform === 'darwin'
-        ? (pid) => {
-            const out = execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], {
-              encoding: 'utf8',
-              timeout: 200,
-              stdio: ['ignore', 'pipe', 'ignore'],
-            }).trim();
-            const m = /^(\d+)\s+(.+)$/.exec(out);
-            if (!m) return undefined;
-            return { ppid: Number.parseInt(m[1], 10), comm: basename(m[2].trim()) };
-          }
-        : undefined);
+  let inspect = opts.inspect;
+  if (!inspect) {
+    if (platform === 'linux') {
+      inspect = (pid) => {
+        const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
+        const open = raw.indexOf('(');
+        const close = raw.lastIndexOf(')');
+        if (open < 0 || close <= open) return undefined;
+        const comm = raw.slice(open + 1, close);
+        const fields = raw.slice(close + 2).split(' ');
+        return { comm, ppid: Number.parseInt(fields[1] ?? '', 10) };
+      };
+    } else if (platform === 'darwin') {
+      try {
+        const out = execFileSync('ps', ['-eo', 'pid=,ppid=,comm='], {
+          encoding: 'utf8',
+          timeout: 200,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const table = parsePsTable(out);
+        inspect = (pid) => table.get(pid);
+      } catch {
+        return undefined;
+      }
+    }
+  }
 
   if (!inspect) return undefined;
   let cur = startPid;

@@ -7,9 +7,10 @@ import { antigravityDisabled, planAntigravityMounts, renderOverride } from '../.
 const hookMod = (await import(pathToFileURL(resolve('mod/habblaud-antigravity/hook.mjs')).href)) as {
   antigravityHomeOf: (env: NodeJS.ProcessEnv, input: Record<string, unknown>) => string;
   findAgyPid: (opts?: { platform?: NodeJS.Platform; ppid?: number; inspect?: (pid: number) => { comm: string; ppid: number } | undefined }) => number | undefined;
+  parsePsTable: (output: string) => Map<number, { ppid: number; comm: string }>;
   run: (rawStdin: string, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, pid?: number) => Promise<void>;
 };
-const { antigravityHomeOf, findAgyPid, run: runHook } = hookMod;
+const { antigravityHomeOf, findAgyPid, parsePsTable, run: runHook } = hookMod;
 
 describe('antigravity hook & installer', () => {
   it('deduz antigravityHome a partir do transcriptPath (App e CLI)', () => {
@@ -66,6 +67,18 @@ describe('antigravity hook & installer', () => {
     expect(findAgyPid({ platform: 'linux', ppid: 200, inspect: (p) => tree.get(p) })).toBe(200);
     expect(findAgyPid({ platform: 'linux', ppid: 400, inspect: (p) => tree.get(p) })).toBeUndefined();
     expect(findAgyPid({ platform: 'win32', ppid: 300 })).toBeUndefined();
+
+    // Formato do `ps -eo pid=,ppid=,comm=` no macOS (uma única chamada):
+    const macPs = parsePsTable(
+      [
+        '  100     1 /bin/zsh',
+        '  200   100 /Users/dev/.local/bin/agy',
+        '  300   200 /bin/sh',
+        '  400     1 /Applications/Antigravity.app/Contents/MacOS/Antigravity',
+      ].join('\n'),
+    );
+    expect(findAgyPid({ platform: 'darwin', ppid: 300, inspect: (p) => macPs.get(p) })).toBe(200);
+    expect(findAgyPid({ platform: 'darwin', ppid: 400, inspect: (p) => macPs.get(p) })).toBeUndefined();
   });
 
   it('planInstall / planUninstall preservam outros hooks e são idempotentes', () => {

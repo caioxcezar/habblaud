@@ -292,6 +292,62 @@ describe('AntigravitySource: encerramento por PID do hook e fallback', () => {
     source.stop();
   });
 
+  it('mesmo PID em nova conversa (sem trava, ex.: macOS): SessionStart fecha a antiga na hora; outros eventos devolvem ao timeout', () => {
+    const root = makeTmp();
+    const cli = join(root, '.gemini', 'antigravity-cli');
+    const repo = join(root, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+
+    let now = Date.parse('2026-12-01T10:00:00Z');
+    writeTranscript(cli, CONV_1, repo, now);
+    writeTranscript(cli, CONV_2, repo, now);
+
+    const alive = new Set<number>([5555]);
+    const { accounts, office } = makeOffice(root, () => now);
+    const source = new AntigravitySource({
+      accounts,
+      office,
+      dirs: [cli],
+      env: {},
+      home: root,
+      pollMs: 60_000,
+      now: () => now,
+      readLocks: () => null,
+      isAlive: (pid) => alive.has(pid),
+    });
+
+    const id1 = `antigravity-cli:${CONV_1}`;
+    const id2 = `antigravity-cli:${CONV_2}`;
+
+    // 1) Troca via SessionStart (`/new` ou `/resume` no mesmo agy): fecha CONV_1 imediatamente.
+    source.applyHookEvent('antigravity-cli', { hookEventName: 'PreInvocation', conversationId: CONV_1, cwd: repo }, { pid: 5555 });
+    expect(office.get(id1)?.status).toBe('working');
+
+    now += 5_000;
+    source.applyHookEvent('antigravity-cli', { hookEventName: 'SessionStart', conversationId: CONV_2, cwd: repo }, { pid: 5555 });
+    expect(['offline', 'done', undefined]).toContain(office.get(id1)?.status);
+    expect(office.get(id2)?.status).toBe('idle');
+    expect(source.sources()[0].sessions).toBe(1);
+
+    // Poll seguinte não ressuscita CONV_1 mesmo com transcript recente.
+    now += 2_500;
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(1);
+
+    // 2) Dois eventos não-SessionStart com o mesmo PID: a conversa antiga volta ao timeout de inatividade (não fica presa 2 h).
+    now += 5_000;
+    source.applyHookEvent('antigravity-cli', { hookEventName: 'PreInvocation', conversationId: CONV_1, cwd: repo }, { pid: 5555 });
+    expect(source.sources()[0].sessions).toBe(2);
+
+    now += 2 * 60 * 60_000; // 2 horas depois, PID 5555 ainda vivo
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(1);
+    expect(office.get(id1)?.status).toBe('idle');
+    expect(['offline', 'done', undefined]).toContain(office.get(id2)?.status);
+
+    source.stop();
+  });
+
   it('no Docker ignora PIDs/travas e usa HABBLAUD_ANTIGRAVITY_TIMEOUT no fallback', () => {
     expect(sessionTimeoutMs({})).toBe(RECENT_SESSION_MS);
     expect(sessionTimeoutMs({ HABBLAUD_ANTIGRAVITY_TIMEOUT: 'abc' })).toBe(RECENT_SESSION_MS);

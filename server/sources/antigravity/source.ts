@@ -302,7 +302,16 @@ export class AntigravitySource implements AgentSource, HookLive {
     t.lastHookAt = now;
     t.missingSince = undefined;
     const pid = !this.inDocker && meta?.pid !== undefined && Number.isInteger(meta.pid) && meta.pid > 1 ? meta.pid : undefined;
-    if (pid !== undefined) t.pid = pid;
+    if (pid !== undefined) {
+      // Sem trava de presença (ex.: macOS), o mesmo `agy` pode trocar de conversa (`/new`, `/resume`):
+      // SessionStart encerra a anterior na hora; outros eventos devolvem-na ao timeout de inatividade.
+      for (const other of [...this.tracked.values()]) {
+        if (other.account !== acc || other.conversationId === conversationId || other.pid !== pid || other.hadLock) continue;
+        if (eventName === 'SessionStart') this.closeTracked(other);
+        else other.pid = undefined;
+      }
+      t.pid = pid;
+    }
 
     const cwd = cwdFromHook(input);
     if (cwd && !t.cwd) t.cwd = cwd;
@@ -405,6 +414,8 @@ export class AntigravitySource implements AgentSource, HookLive {
         const existing = this.tracked.get(agentId);
         const lockPid = accLocks?.get(ent.name);
         const locked = lockPid !== undefined;
+        const recent = now - st.mtimeMs <= this.timeoutMs;
+        if (!locked && !recent && !existing) continue;
 
         if (locked) {
           this.closedAtMtime.delete(agentId);
@@ -417,9 +428,6 @@ export class AntigravitySource implements AgentSource, HookLive {
             this.closedAtMtime.delete(agentId);
           }
         }
-
-        const recent = now - st.mtimeMs <= this.timeoutMs;
-        if (!locked && !recent && !existing) continue;
 
         // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
