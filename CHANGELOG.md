@@ -22,6 +22,12 @@ do meio (0.**3**.0).
   (`--disable-slash-commands`). `HABBLAUD_ANTIGRAVITY_MENSAGENS=0` desliga só isso. É a base para o Novo agente do
   Antigravity (#37). (#18)
 
+### Corrigido
+
+- **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
+  página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
+  [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
+
 ## [1.4.0] - 2026-12-01
 
 ### Adicionado
