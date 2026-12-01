@@ -3370,4 +3370,5 @@ export const ES: Readonly<Record<string, string>> = {
   "Antigravity: o /usage do agy não trouxe cotas (formato novo?); o cartão segue com a última leitura.": "Antigravity: el /usage de agy no trajo cuotas (¿formato nuevo?); la tarjeta sigue con la última lectura.",
   "o agy não respondeu em {0} s": "agy no respondió en {0} s",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "No se pudieron proteger los permisos del archivo o de la carpeta.",
+  "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "No se pudo aplicar una ACL privada a {0}. En Windows, usa un volumen NTFS y comprueba que la directiva local permite PowerShell.",
 };

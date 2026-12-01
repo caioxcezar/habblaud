@@ -43,7 +43,7 @@
 // - O social leve do dono (Fase 5, social.ts): `likes.today`, `away.summary` e `knock` vão para lá com a cena aberta ou
 //   não (e para a cena também); `summary.seen` e `unblock` saem por `sendCity`.
 import { readFileSync, rmSync } from 'node:fs';
-import { protectPrivateFile, writePrivateFile } from '../private-files';
+import { protectPrivateFile, writePrivateFileInBackground } from '../private-files';
 import { dayKeyOf, systemTimeZone } from '../../shared/daystats';
 import { tr } from '../../shared/i18n';
 import { isDemoId } from '../../shared/timeline';
@@ -235,6 +235,8 @@ export class BuildingUplink {
   private forceNext = false;
   private names = new Map<string, string>();
   private last?: LastRecord;
+  private pendingLast?: { data: string };
+  private writingLast?: Promise<void>;
   /** Andares e agentes do prédio que vieram no `welcome` (antes da primeira remessa). */
   private fromWelcome?: { floors: number; agents: number };
   /** Visitantes dentro do prédio agora (↓ `visitors`, nesta conexão); esquecido quando ela cai. */
@@ -271,8 +273,8 @@ export class BuildingUplink {
     this.sync();
   }
 
-  /** Fecha tudo (fim do processo). */
-  stop(): void {
+  /** Fecha a conexão e devolve a gravação pendente (fim do processo). */
+  stop(): Promise<void> | undefined {
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
@@ -282,6 +284,7 @@ export class BuildingUplink {
     this.observeTimer = undefined;
     this.clearReconnect();
     void this.closeSocket();
+    return this.writingLast;
   }
 
   /** Confere se deve estar conectado (a conta ou a pausa mudaram) e conecta ou desconecta. */
@@ -812,14 +815,29 @@ export class BuildingUplink {
   private saveLast(): void {
     const file = this.o.lastFile;
     if (!file || !this.last) return;
+    this.pendingLast = { data: JSON.stringify(this.last) };
+    this.writingLast ??= this.flushLast(file);
+  }
+
+  private async flushLast(file: string): Promise<void> {
     try {
-      writePrivateFile(file, JSON.stringify(this.last));
-    } catch (err) {
-      log.warnOnce('world-last-uplink', tr('Não foi possível gravar {0} ({1}).', [file, (err as NodeJS.ErrnoException).code ?? '?']));
+      while (this.pendingLast) {
+        const pending = this.pendingLast;
+        try {
+          await writePrivateFileInBackground(file, pending.data, () => this.pendingLast === pending);
+          log.clearOnce('world-last-uplink');
+        } catch (err) {
+          log.warnOnce('world-last-uplink', tr('Não foi possível gravar {0} ({1}).', [file, (err as NodeJS.ErrnoException).code ?? '?']));
+        }
+        if (this.pendingLast === pending) this.pendingLast = undefined;
+      }
+    } finally {
+      this.writingLast = undefined;
     }
   }
 
   private removeLast(): void {
+    this.pendingLast = undefined;
     if (!this.o.lastFile) return;
     try {
       rmSync(this.o.lastFile, { force: true });

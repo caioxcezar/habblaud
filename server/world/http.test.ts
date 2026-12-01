@@ -585,6 +585,7 @@ describe('o prédio no mundo (uplink) pelas rotas', () => {
     const last = (await call(s.base, 'GET', '/api/world/last-uplink')).body;
     expect(last).toEqual({ at: st.building.lastUplinkAt, bytes: w.ws.uplinks[0].bytes, uplink: w.ws.uplinks[0].uplink, ack: { ok: true, at: expect.any(Number), bytes: w.ws.uplinks[0].bytes } });
     expect(JSON.stringify(last)).not.toMatch(/projeto-secreto|Users|\.claude|sess-x/);
+    await waitFor(() => existsSync(s.lastFile), 'última remessa no disco');
     expectPrivate(s.lastFile);
 
     // Tema: grava e manda o pacote com o tema novo; fora da lista, 422.

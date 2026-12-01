@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hash32 } from '../../shared/hash';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentInfo } from '../../shared/types';
@@ -13,6 +13,7 @@ import schemaJson from '../../shared/world/schema.json';
 import { compileValidator } from '../../shared/world/schema-validator';
 import { worldSocketUrl } from '../config';
 import { setQuiet } from '../log';
+import * as privateFiles from '../private-files';
 import { startFakeWorld, type FakeWorld } from '../test/fake-world';
 import { tempDir } from '../test/fixtures';
 import { expectPrivate } from '../test/private-files';
@@ -237,14 +238,13 @@ describe('BuildingUplink: conexão e remessas', () => {
   });
 
   it('última remessa em arquivo privado, sem token, relida só na mesma sessão', async () => {
-    // Este caso usa o disco e pode iniciar o PowerShell durante a troca de mensagens.
-    const h = await start({ persist: true, timing: { pingMs: 30_000 } });
+    const h = await start({ persist: true });
     await waitFor(() => !!h.uplink.lastUplink()?.ack, 'ack');
+    await h.uplink.stop();
     expectPrivate(h.lastFile);
     const text = readFileSync(h.lastFile, 'utf8');
     expect(text).not.toContain(h.token);
     expect(JSON.parse(text).uplink).toEqual(h.uplink.lastUplink()!.uplink);
-    h.uplink.stop();
     // Outro processo, mesma sessão: mostra a última remessa antes de conectar.
     h.canAct.v = false;
     const again = h.make();
@@ -255,6 +255,34 @@ describe('BuildingUplink: conexão e remessas', () => {
     again.sync();
     expect(again.lastUplink()).toBeUndefined();
     expect(existsSync(h.lastFile)).toBe(false);
+  });
+
+  it('processa o ack durante uma gravação lenta e descarta a remessa pendente ao sair', async () => {
+    let markWriting!: () => void;
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => { markWriting = resolve; });
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const write = privateFiles.writePrivateFileInBackground;
+    const spy = vi.spyOn(privateFiles, 'writePrivateFileInBackground').mockImplementationOnce(async (...args) => {
+      markWriting();
+      await blocked;
+      return write(...args);
+    });
+    try {
+      const h = await start({ persist: true });
+      await writing;
+      await waitFor(() => h.uplink.status().lastAck?.ok === true, 'ack durante a gravação');
+      expect(existsSync(h.lastFile)).toBe(false);
+      h.store.clear();
+      h.uplink.sync();
+      release();
+      await h.uplink.stop();
+      expect(existsSync(h.lastFile)).toBe(false);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
   });
 
   it('só conecta com a conta aprovada, o personagem, a trava do terminal e sem pausa', async () => {

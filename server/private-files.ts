@@ -1,8 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, linkSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { tr } from '../shared/i18n';
+import { log } from './log';
 
 const WINDOWS = process.platform === 'win32';
 
@@ -69,25 +72,38 @@ function permissionsError(): NodeJS.ErrnoException {
   return Object.assign(new Error(tr('Não foi possível proteger as permissões do arquivo ou da pasta.')), { code: 'EACCES' });
 }
 
-function windowsAcl(path: string, operation: 'create' | 'file' | 'directory' | 'publish', destination?: string): void {
-  const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  try {
-    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', ACL_SCRIPT], {
+function aclCommand(path: string, operation: 'create' | 'file' | 'directory' | 'publish', destination?: string) {
+  return {
+    exe: join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', ACL_SCRIPT],
+    options: {
       env: {
         ...process.env,
         HABBLAUD_ACL_PATH: resolve(path),
         HABBLAUD_ACL_OPERATION: operation,
         HABBLAUD_ACL_DESTINATION: destination && resolve(destination),
       },
-      stdio: 'ignore',
       timeout: 10_000,
       windowsHide: true,
-    });
+    },
+  };
+}
+
+function windowsAclError(path: string): Error {
+  const message = tr('Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.', [path]);
+  log.warnOnce('private-files-windows-acl', message);
+  return Object.assign(new Error(message), { code: 'EACCES' });
+}
+
+function windowsAcl(path: string, operation: 'create' | 'file' | 'directory' | 'publish', destination?: string): void {
+  const { exe, args, options } = aclCommand(path, operation, destination);
+  try {
+    execFileSync(exe, args, { ...options, stdio: 'ignore' });
   } catch (err) {
     if (operation === 'publish' && (err as { status?: number }).status === 3) {
       throw Object.assign(permissionsError(), { code: 'EEXIST' });
     }
-    throw permissionsError();
+    throw windowsAclError(destination ?? path);
   }
 }
 
@@ -110,14 +126,37 @@ export function ensurePrivateDirectory(dir: string): void {
   }
 }
 
-/** Publica o conteúdo de uma vez. Com exclusivo, outro processo pode criar o destino primeiro. */
+function publishPrivatePosixFile(tmp: string, file: string, data: string | Uint8Array): void {
+  try {
+    linkSync(tmp, file);
+    return;
+  } catch (err) {
+    // Volumes que aceitam chmod podem recusar hard links. O_EXCL ainda impede sobrescrever o segredo de outro processo.
+    if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+  }
+  const fd = openSync(file, 'wx', 0o600);
+  try {
+    try {
+      fchmodSync(fd, 0o600);
+      if ((fstatSync(fd).mode & 0o777) !== 0o600) throw permissionsError();
+      writeFileSync(fd, data);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (err) {
+    rmSync(file, { force: true });
+    throw err;
+  }
+}
+
+/** Grava um arquivo privado. Com exclusivo, falha se outro processo já criou o destino. */
 export function writePrivateFile(file: string, data: string | Uint8Array, exclusive = false): void {
   const dir = dirname(file);
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.habblaud-${randomUUID()}.tmp`);
   try {
     if (WINDOWS) {
-      windowsAcl(tmp, 'create');
+      windowsAcl(tmp, 'create', file);
       writeFileSync(tmp, data, { flag: 'r+' });
     } else {
       writeFileSync(tmp, data, { mode: 0o600, flag: 'wx' });
@@ -125,8 +164,36 @@ export function writePrivateFile(file: string, data: string | Uint8Array, exclus
     }
     if (!exclusive) renameSync(tmp, file);
     else if (WINDOWS) windowsAcl(tmp, 'publish', file);
-    else linkSync(tmp, file);
+    else publishPrivatePosixFile(tmp, file, data);
   } finally {
     rmSync(tmp, { force: true });
+  }
+}
+
+const execFileAsync = promisify(execFile);
+
+/** Grava em segundo plano. Confere a sessão de novo antes de publicar, sem ceder o controle entre a conferência e o rename. */
+export async function writePrivateFileInBackground(file: string, data: string, isCurrent: () => boolean): Promise<void> {
+  const dir = dirname(file);
+  await mkdir(dir, { recursive: true });
+  if (!isCurrent()) return;
+  const tmp = join(dir, `.habblaud-${randomUUID()}.tmp`);
+  try {
+    if (WINDOWS) {
+      const { exe, args, options } = aclCommand(tmp, 'create');
+      try {
+        await execFileAsync(exe, args, options);
+      } catch {
+        throw windowsAclError(file);
+      }
+      if (!isCurrent()) return;
+      await writeFile(tmp, data, { flag: 'r+' });
+    } else {
+      await writeFile(tmp, data, { mode: 0o600, flag: 'wx' });
+      await chmod(tmp, 0o600);
+    }
+    if (isCurrent()) renameSync(tmp, file);
+  } finally {
+    await rm(tmp, { force: true });
   }
 }

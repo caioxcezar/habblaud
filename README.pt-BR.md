@@ -1116,6 +1116,19 @@ trabalho, anote as mudanças em "Não lançado". Para lançar:
 ## Solução de problemas
 
 <details>
+<summary><b>O Windows avisa que não foi possível aplicar a ACL privada</b></summary>
+
+Use NTFS para as pastas de dados, anexos e temporários do Habblaud. A política local precisa permitir que o Windows
+PowerShell 5.1 execute os comandos de ACL do .NET. Volumes FAT/exFAT não aplicam essas ACLs, e políticas como
+AppLocker ou Constrained Language Mode podem bloquear os comandos. O Habblaud registra no log o caminho afetado.
+
+Se o Habblaud não conseguir proteger um arquivo, as novas credenciais do World e o segredo de assinatura do
+acesso remoto ficam em memória durante a execução. Uma sessão existente do World só é carregada se o Habblaud
+conseguir proteger o arquivo. Anexos, ditado e configuração de TLS podem falhar até as pastas aceitarem ACLs privadas.
+
+</details>
+
+<details>
 <summary><b>O escritório está vazio</b></summary>
 
 Só aparecem sessões **abertas** do Claude Code. Confira se há alguma rodando e se a conta foi detectada em

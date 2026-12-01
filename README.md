@@ -1121,6 +1121,19 @@ working, note the changes under "Não lançado" (Unreleased). To release:
 ## Troubleshooting
 
 <details>
+<summary><b>Windows reports that it could not apply a private ACL</b></summary>
+
+Use NTFS for the Habblaud data, attachment and temporary folders. The local policy must allow Windows PowerShell
+5.1 to run the .NET filesystem ACL commands. For example, FAT/exFAT cannot enforce these ACLs, and AppLocker or
+Constrained Language Mode can block the commands. Habblaud logs the affected path when protection fails.
+
+If Habblaud cannot protect a file, it keeps new World credentials and the remote-access signing secret in memory
+for the current run. It skips loading an existing World session if it cannot protect the session file.
+Attachment uploads, dictation and TLS setup can fail until the affected folders support private ACLs.
+
+</details>
+
+<details>
 <summary><b>The office is empty</b></summary>
 
 Only **open** Claude Code sessions show up. Check whether there's one running and whether the account was detected at
