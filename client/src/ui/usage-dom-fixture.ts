@@ -3,6 +3,7 @@
 import type { AccountInfo } from '../../../shared/types';
 import type { UiContext } from './context';
 import { UsageCards } from './usage';
+import { DEFAULT_PREFS, type UiPrefs } from './prefs';
 
 export class FakeText {
   parentNode: FakeEl | null = null;
@@ -124,8 +125,8 @@ export function restoreFakeDom(): void {
 }
 
 /** Monta o UsageCards com as contas e devolve os cartões (FakeEl), na ordem. */
-export function renderCards(accounts: AccountInfo[], now: number): FakeEl[] {
-  const ctx = { store: { snapshot: { accounts } }, now: () => now, openHelp: () => {} } as unknown as UiContext;
+export function renderCards(accounts: AccountInfo[], now: number, prefs: Partial<UiPrefs> = {}): FakeEl[] {
+  const ctx = { store: { snapshot: { accounts, agents: [] } }, prefs: { ...DEFAULT_PREFS, ...prefs }, now: () => now, openHelp: () => {} } as unknown as UiContext;
   const cards = new UsageCards(ctx);
   cards.render();
   return (cards.el as unknown as FakeEl).children.filter((c): c is FakeEl => c instanceof FakeEl);

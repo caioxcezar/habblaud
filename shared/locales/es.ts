@@ -3414,4 +3414,8 @@ export const ES: Readonly<Record<string, string>> = {
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Retomando la actualización interrumpida (punto de retorno: tag {0}).",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "No se pudieron proteger los permisos del archivo o de la carpeta.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "No se pudo aplicar una ACL privada a {0}. En Windows, usa un volumen NTFS y comprueba que la directiva local permite PowerShell.",
+  "sem dados próprios: veja a dica": "sin datos propios: mira la pista",
+  "A cota chega pelo /usage do agy, na outra conta do Antigravity. Se o App e o agy estão conectados na mesma conta Google, ligue \"App e CLI na mesma conta Google\" em Configurações → Antigravity para ver a cota aqui.": "La cuota llega por el /usage de agy, en la otra cuenta de Antigravity. Si la App y agy están conectados a la misma cuenta de Google, activa \"App y CLI en la misma cuenta de Google\" en Configuración → Antigravity para ver la cuota aquí.",
+  "App e CLI na mesma conta Google": "App y CLI en la misma cuenta de Google",
+  "Ligue só se o Antigravity App e o agy estão conectados na mesma conta Google: a barra de uso mostra um cartão só, com a cota do agy (dois quando os dois estão em uso). O Habblaud não tem como conferir isso sozinho.": "Actívalo solo si la App de Antigravity y agy están conectados a la misma cuenta de Google: la barra de uso muestra una sola tarjeta, con la cuota de agy (dos cuando ambos están en uso). Habblaud no puede comprobarlo por sí solo.",
 };

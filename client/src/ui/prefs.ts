@@ -25,6 +25,11 @@ export interface UiPrefs {
   hiddenAccounts: string[];
   /** Habblaud World: aviso quando o primeiro visitante entra no seu prédio (a cada conexão). Ligado por padrão. */
   worldVisitNotify: boolean;
+  /**
+   * Antigravity: o App e a CLI agy estão conectados na mesma conta Google (confirmado pelo usuário). Ligado, a barra de
+   * uso junta os cartões e mostra a cota do agy no App; desligado (padrão: não dá para conferir), cada um com os seus.
+   */
+  antigravitySameAccount: boolean;
 }
 
 export const DEFAULT_PREFS: UiPrefs = {
@@ -40,6 +45,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   feedOpen: true,
   hiddenAccounts: [],
   worldVisitNotify: true,
+  antigravitySameAccount: false,
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -66,6 +72,7 @@ export function sanitizePrefs(raw: unknown): UiPrefs {
     feedOpen: bool(o.feedOpen, d.feedOpen),
     hiddenAccounts: Array.isArray(o.hiddenAccounts) ? o.hiddenAccounts.filter((x): x is string => typeof x === 'string').slice(0, 20) : [],
     worldVisitNotify: bool(o.worldVisitNotify, d.worldVisitNotify),
+    antigravitySameAccount: bool(o.antigravitySameAccount, d.antigravitySameAccount),
   };
 }
 

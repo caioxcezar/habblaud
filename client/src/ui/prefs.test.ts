@@ -36,6 +36,11 @@ describe('preferências', () => {
     expect(p.sound).toBe(false);
     expect(p.hiddenAccounts).toEqual(['.claude']);
   });
+  it('Antigravity "mesma conta Google": desligado por padrão (não dá para conferir), só aceita booleano', () => {
+    expect(DEFAULT_PREFS.antigravitySameAccount).toBe(false);
+    expect(sanitizePrefs({ antigravitySameAccount: true }).antigravitySameAccount).toBe(true);
+    expect(sanitizePrefs({ antigravitySameAccount: 'sim' }).antigravitySameAccount).toBe(false);
+  });
   it('salva e carrega de volta', () => {
     const st = memoryStorage();
     savePrefs(st, { ...DEFAULT_PREFS, bubbles: 'none', feedOpen: false });

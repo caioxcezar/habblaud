@@ -12,10 +12,11 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Antigravity:** com o App e a CLI `agy` instalados, a barra de uso mostra um cartão só, "Antigravity", com o uso de
-  5 h e da semana, quando só um dos dois está em uso (a cota é da conta Google, a mesma nos dois), em vez de um cartão
-  em "sem dados: instale a CLI agy" ao lado do outro. Com os dois em uso (sessão aberta ou agente no escritório), os
-  dois cartões aparecem separados, ambos com a cota.
+- **Antigravity:** nova opção em Configurações → Antigravity, "App e CLI na mesma conta Google" (aparece só com o App
+  e a CLI `agy` instalados; desligada por padrão, porque o Habblaud não tem como conferir a conta). Ligada, a barra de
+  uso mostra um cartão só, "Antigravity", com o uso de 5 h e da semana do agy quando só um dos dois está em uso, e os
+  dois cartões, ambos com a cota, quando os dois estão. Desligada, cada cartão mostra os seus números, e o do App sem
+  números aponta a opção em vez de mandar instalar o agy.
 - **AppImage no Linux:** ao iniciar o servidor `node` (e o shell de login para encontrá-lo), o aplicativo desktop agora
   remove de `LD_LIBRARY_PATH` os caminhos internos do AppImage (`APPDIR`), evitando falhas de símbolo com o `node` do
   sistema (como `libnghttp2`) em distribuições mais novas. Falhas na inicialização do servidor também passam a aparecer

@@ -183,10 +183,10 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
 }
 
 /** Mensagem no lugar das barras (estados sem números): [longa, curta]. */
-export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): [string, string] {
+export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>, peerHasQuota = false): [string, string] {
   const state = cardState(a);
   if (state === 'noquota') return [tr('sem cota'), tr('sem cota')];
-  if (isAntigravity(a)) return [tr('sem dados: instale a CLI agy'), tr('sem dados')];
+  if (isAntigravity(a)) return peerHasQuota ? [tr('sem dados próprios: veja a dica'), tr('sem dados')] : [tr('sem dados: instale a CLI agy'), tr('sem dados')];
   if (isCodex(a)) return [tr('sem dados ainda'), tr('sem dados')];
   return [tr('sem dados de uso'), tr('sem dados')];
 }
@@ -216,17 +216,29 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
 /** Agente que conta como "em uso" para a barra (no escritório e não encerrado). */
 type UsageAgent = { account: string; status: AgentStatus };
 
+/** Há mais de uma conta do Antigravity (ex.: App e CLI)? É quando a opção "mesma conta Google" faz diferença. */
+export function hasSeveralAntigravity(accounts: readonly AccountInfo[]): boolean {
+  return accounts.filter((a) => isAntigravity(a)).length > 1;
+}
+
 /**
- * Contas que viram cartão na barra de uso. O Antigravity App e a CLI agy usam a mesma conta Google (a mesma cota, que
- * chega pelo /usage do agy). Uma conta do Antigravity está "em uso" se tem sessão aberta ou agente no escritório:
- * - App e CLI em uso: os dois cartões, e o que não tem números mostra os da outra (é a mesma cota);
- * - só um em uso (ou nenhum): um cartão só, "Antigravity", no lugar do primeiro — o da conta em uso (ou o que tem
- *   números, ou o do CLI), com a cota.
+ * Contas que viram cartão na barra de uso. A cota do Antigravity é da conta Google e chega pelo /usage do agy, mas o
+ * Habblaud não tem como saber se o App e a CLI estão conectados na mesma conta. Por isso:
+ * - `sameAccount` desligado (padrão, ou conta desconhecida): todos os cartões, cada um com os seus números, sem copiar a
+ *   cota de um para o outro (o App fica em "sem dados" se não tiver números próprios);
+ * - `sameAccount` ligado (o usuário confirmou em Configurações): uma conta está "em uso" se tem sessão aberta ou agente
+ *   no escritório. App e CLI em uso: os dois cartões, e o que não tem números mostra os do outro. Só um em uso (ou
+ *   nenhum): um cartão só, "Antigravity", no lugar do primeiro — o da conta em uso (ou o que tem números, ou o do
+ *   CLI), com a cota.
  * As outras partes do Habblaud seguem com as contas separadas (os agentes do App e do CLI no escritório).
  */
-export function usageBarAccounts(accounts: readonly AccountInfo[], agents: readonly UsageAgent[] = []): AccountInfo[] {
+export function usageBarAccounts(
+  accounts: readonly AccountInfo[],
+  agents: readonly UsageAgent[] = [],
+  sameAccount = false,
+): AccountInfo[] {
   const agy = accounts.filter((a) => isAntigravity(a));
-  if (agy.length < 2) return [...accounts];
+  if (agy.length < 2 || !sameAccount) return [...accounts];
   const usage = agy.find((a) => a.usage);
   const withQuota = (a: AccountInfo): AccountInfo =>
     a.usage || !usage ? a : { ...a, usage: usage.usage, usageStatus: usage.usageStatus };
@@ -260,7 +272,7 @@ export class UsageCards {
 
   render(): void {
     const snap = this.ctx.store.snapshot;
-    const accounts = usageBarAccounts(snap?.accounts ?? [], snap?.agents ?? []);
+    const accounts = usageBarAccounts(snap?.accounts ?? [], snap?.agents ?? [], this.ctx.prefs.antigravitySameAccount);
     this.list.sync(accounts);
     this.el.classList.toggle('is-empty', accounts.length === 0);
     setStyleVar(this.el, '--count', String(accounts.length));
@@ -380,6 +392,12 @@ export class UsageCards {
     return card;
   }
 
+  /** Antigravity sem números, com outra conta do Antigravity com cota (App e CLI separados): a dica aponta a opção. */
+  private peerHasQuota(a: AccountInfo): boolean {
+    if (!isAntigravity(a) || a.usage) return false;
+    return (this.ctx.store.snapshot?.accounts ?? []).some((o) => o.id !== a.id && isAntigravity(o) && !!o.usage);
+  }
+
   private updateCard(card: HTMLElement, a: AccountInfo): void {
     const r = this.refs.get(card)!;
     const now = this.ctx.now();
@@ -436,7 +454,7 @@ export class UsageCards {
 
     // Sem números: "sem dados de uso" + "Como ativar" (no Codex, "Como funciona": não há o que instalar). Sem cota:
     // a mensagem, sem botão.
-    const [msgLong, msgShort] = usageMessage(a);
+    const [msgLong, msgShort] = usageMessage(a, this.peerHasQuota(a));
     setText(r.msgLong, msgLong);
     setText(r.msgShort, msgShort);
     const external = provider !== 'claude';
@@ -506,7 +524,9 @@ export class UsageCards {
         ? codexUsageNote(a, now)
         : hasQuota
           ? tr('É o mesmo número do /usage do agy (cotas de 5 h e da semana por grupo de modelos).')
-          : tr('Para mostrar o uso, instale a CLI agy: o Habblaud lê o /usage dela a cada 5 min (sem gastar cota). Para números na hora com o agy aberto: npm run antigravity:install -- --uso.');
+          : this.peerHasQuota(a)
+            ? tr('A cota chega pelo /usage do agy, na outra conta do Antigravity. Se o App e o agy estão conectados na mesma conta Google, ligue "App e CLI na mesma conta Google" em Configurações → Antigravity para ver a cota aqui.')
+            : tr('Para mostrar o uso, instale a CLI agy: o Habblaud lê o /usage dela a cada 5 min (sem gastar cota). Para números na hora com o agy aberto: npm run antigravity:install -- --uso.');
       setText(r.tipNote, note);
       setHidden(r.tipNote, !note);
       setHidden(r.tipSetup, !usageSetupVisible(a));

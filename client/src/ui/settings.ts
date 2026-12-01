@@ -11,6 +11,7 @@ import type { SoundControl } from './sound';
 import { AboutGroup } from './version';
 import type { WorldThemeLink } from './world/world-dialog';
 import { LOCALE_STORAGE_KEY, LOCALES, normalizeLocale, tr, type Locale } from '../../../shared/i18n';
+import { hasSeveralAntigravity } from './usage';
 
 type LanguageChoice = 'auto' | Locale;
 
@@ -92,6 +93,8 @@ export class SettingsPopover implements UiComponent {
   private language: ReturnType<typeof segmented<LanguageChoice>>;
   private soundGroup: SoundSettingsGroup;
   private demoGroup: HTMLElement;
+  /** Só com mais de uma conta do Antigravity (App e CLI): a barra de uso junta os cartões se for a mesma conta. */
+  private antigravityGroup: HTMLElement;
   /** Só na página do celular (porta remota com login): sair deste aparelho. */
   private remoteGroup: HTMLElement;
   private logoutBtn: HTMLButtonElement;
@@ -170,6 +173,17 @@ export class SettingsPopover implements UiComponent {
       sw('demo', tr('Modo demonstração'), tr('Coloca agentes fictícios no escritório, junto com os reais.'), () => void this.toggleDemo()),
     );
 
+    this.antigravityGroup = h(
+      'div',
+      { class: 'ui-set-group' },
+      h('h3', { text: 'Antigravity' }),
+      sw(
+        'antigravitySameAccount',
+        tr('App e CLI na mesma conta Google'),
+        tr('Ligue só se o Antigravity App e o agy estão conectados na mesma conta Google: a barra de uso mostra um cartão só, com a cota do agy (dois quando os dois estão em uso). O Habblaud não tem como conferir isso sozinho.'),
+        flip('antigravitySameAccount'),
+      ),
+    );
     this.logoutBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Sair'), on: { click: () => void this.logout() } }) as HTMLButtonElement;
     this.remoteGroup = h(
       'div',
@@ -213,6 +227,7 @@ export class SettingsPopover implements UiComponent {
         sw('browserNotifications', tr('Notificações do navegador'), tr('Avisa quando alguém precisa de você e a aba está em segundo plano.'), () => void this.toggleNotifications()),
       ),
       this.soundGroup.el,
+      this.antigravityGroup,
       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Idioma') }), this.language.row),
       this.demoGroup,
       this.remoteGroup,
@@ -288,6 +303,7 @@ export class SettingsPopover implements UiComponent {
     this.language.set(savedLanguage());
     this.soundGroup.render();
     setHidden(this.demoGroup, this.ctx.store.mock || access().remote);
+    setHidden(this.antigravityGroup, !hasSeveralAntigravity(this.ctx.store.snapshot?.accounts ?? []));
     setHidden(this.remoteGroup, !access().remote);
     this.about.render();
 

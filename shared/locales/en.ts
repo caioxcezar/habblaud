@@ -3413,4 +3413,8 @@ export const EN: Readonly<Record<string, string>> = {
   "Retomando a atualização interrompida (ponto de retorno: tag {0}).": "Resuming the interrupted update (return point: tag {0}).",
   "Não foi possível proteger as permissões do arquivo ou da pasta.": "Couldn't secure the file or directory permissions.",
   "Não foi possível aplicar a ACL privada em {0}. No Windows, use um volume NTFS e verifique se a política local permite o PowerShell.": "Could not apply a private ACL to {0}. On Windows, use an NTFS volume and check that local policy allows PowerShell.",
+  "sem dados próprios: veja a dica": "no data of its own: see the tip",
+  "A cota chega pelo /usage do agy, na outra conta do Antigravity. Se o App e o agy estão conectados na mesma conta Google, ligue \"App e CLI na mesma conta Google\" em Configurações → Antigravity para ver a cota aqui.": "The quota comes from agy's /usage, on the other Antigravity account. If the App and agy are signed in to the same Google account, turn on \"App and CLI on the same Google account\" in Settings → Antigravity to see the quota here.",
+  "App e CLI na mesma conta Google": "App and CLI on the same Google account",
+  "Ligue só se o Antigravity App e o agy estão conectados na mesma conta Google: a barra de uso mostra um cartão só, com a cota do agy (dois quando os dois estão em uso). O Habblaud não tem como conferir isso sozinho.": "Turn on only if the Antigravity App and agy are signed in to the same Google account: the usage bar shows a single card with agy's quota (two when both are in use). Habblaud can't check this on its own.",
 };

@@ -91,3 +91,24 @@ describe('o Claude Code segue como antes', () => {
     expect(tipRows(card!).find(([k]) => k === 'Origem')?.[1]).toBe('ao vivo (statusline do Claude Code)');
   });
 });
+
+describe('App e CLI na barra (montados de verdade)', () => {
+  const usage = { source: 'antigravity' as const, fetchedAt: NOW - 60_000, sevenDay: week, labels: { sevenDay: 'Gemini' } };
+  const app = agy({ id: 'antigravity', name: 'Antigravity App', configDir: 'C:\Users\a\.gemini\antigravity', sessions: 2 });
+  const cli = agy({ id: 'antigravity-cli', name: 'Antigravity CLI', configDir: 'C:\Users\a\.gemini\antigravity-cli', sessions: 0, usage });
+
+  it('opção desligada: dois cartões; o do App sem números manda ver a dica, e a dica aponta Configurações → Antigravity', () => {
+    const cards = renderCards([app, cli], NOW);
+    expect(cards.map((c) => c.one('ui-usage-card__name').textContent)).toEqual(['Antigravity App', 'Antigravity CLI']);
+    const appCard = cards[0]!;
+    expect(appCard.one('ui-usage-card__msg-long').textContent).toBe('sem dados próprios: veja a dica');
+    expect(appCard.one('ui-usage-tip__note').textContent).toMatch(/Configurações → Antigravity/);
+    expect(cards[1]!.all('ui-meter')[1]!.one('ui-meter__pct').textContent).toBe('17%');
+  });
+
+  it('opção ligada (mesma conta) e só o App em uso: um cartão "Antigravity" com a cota', () => {
+    const cards = renderCards([app, cli], NOW, { antigravitySameAccount: true });
+    expect(cards.map((c) => c.one('ui-usage-card__name').textContent)).toEqual(['Antigravity']);
+    expect(cards[0]!.all('ui-meter')[1]!.one('ui-meter__pct').textContent).toBe('17%');
+  });
+});
