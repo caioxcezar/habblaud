@@ -6,9 +6,10 @@ import { antigravityDisabled, planAntigravityMounts, renderOverride } from '../.
 
 const hookMod = (await import(pathToFileURL(resolve('mod/habblaud-antigravity/hook.mjs')).href)) as {
   antigravityHomeOf: (env: NodeJS.ProcessEnv, input: Record<string, unknown>) => string;
-  run: (rawStdin: string, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch) => Promise<void>;
+  findAgyPid: (opts?: { platform?: NodeJS.Platform; ppid?: number; inspect?: (pid: number) => { comm: string; ppid: number } | undefined }) => number | undefined;
+  run: (rawStdin: string, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, pid?: number) => Promise<void>;
 };
-const { antigravityHomeOf, run: runHook } = hookMod;
+const { antigravityHomeOf, findAgyPid, run: runHook } = hookMod;
 
 describe('antigravity hook & installer', () => {
   it('deduz antigravityHome a partir do transcriptPath (App e CLI)', () => {
@@ -42,15 +43,29 @@ describe('antigravity hook & installer', () => {
       }),
       { HOME: '/home/dev', HABBLAUD_PORT: '4848' },
       fakeFetch,
+      4242,
     );
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toBe('http://127.0.0.1:4848/api/antigravity/events');
-    expect(sent[0].body).toMatchObject({ account: 'antigravity-cli', antigravityHome: '/home/dev/.gemini/antigravity-cli' });
+    expect(sent[0].body).toMatchObject({ account: 'antigravity-cli', antigravityHome: '/home/dev/.gemini/antigravity-cli', pid: 4242 });
 
     // Falha de rede nunca rejeita
     await expect(
-      runHook(JSON.stringify({ hookEventName: 'Stop' }), { HOME: '/home/dev' }, (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch),
+      runHook(JSON.stringify({ hookEventName: 'Stop' }), { HOME: '/home/dev' }, (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch, undefined),
     ).resolves.toBeUndefined();
+  });
+
+  it('findAgyPid sobe pelos wrappers de shell até achar o processo agy e ignora outros ancestrais', () => {
+    const tree = new Map<number, { comm: string; ppid: number }>([
+      [300, { comm: 'sh', ppid: 200 }],
+      [200, { comm: 'agy', ppid: 100 }],
+      [100, { comm: 'fish', ppid: 1 }],
+      [400, { comm: 'Electron', ppid: 1 }],
+    ]);
+    expect(findAgyPid({ platform: 'linux', ppid: 300, inspect: (p) => tree.get(p) })).toBe(200);
+    expect(findAgyPid({ platform: 'linux', ppid: 200, inspect: (p) => tree.get(p) })).toBe(200);
+    expect(findAgyPid({ platform: 'linux', ppid: 400, inspect: (p) => tree.get(p) })).toBeUndefined();
+    expect(findAgyPid({ platform: 'win32', ppid: 300 })).toBeUndefined();
   });
 
   it('planInstall / planUninstall preservam outros hooks e são idempotentes', () => {

@@ -20,6 +20,16 @@ do meio (0.**3**.0).
   Se algo falhar no meio, a próxima rodada retoma as etapas que faltam. Nunca instala nada novo nem sobe o servidor.
   Opções: `--dry-run`, `--force` e `--test`.
 
+### Corrigido
+
+- **Antigravity CLI (`agy`):** agentes agora saem da sala logo após o encerramento ou troca de conversa no `agy`, em vez
+  de permanecerem ociosos por 30 minutos. No Linux (fora do Docker), a fonte observa de forma somente leitura as travas
+  ativas em `presence/<conversationId>.lock` via `/proc/locks` e `/proc/<pid>/fd` (sem precisar de hooks nem abrir os
+  arquivos de trava); quando os hooks estão instalados (`npm run antigravity:install`), o `hook.mjs` também informa o
+  PID do processo `agy` para acompanhamento via `pidAlive` no Linux e macOS. Em ambientes sem trava nem PID visível
+  (Docker ou Antigravity App), continua o fallback por inatividade, agora configurável em segundos via
+  `HABBLAUD_ANTIGRAVITY_TIMEOUT` (padrão `1800`, mínimo `60`). (#30)
+
 ## [1.2.0] - 2026-12-01
 
 ### Adicionado

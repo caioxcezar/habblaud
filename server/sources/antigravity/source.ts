@@ -10,11 +10,13 @@ import type { Activity, AgentStatus, SourceInfo } from '../../../shared/types';
 import type { AccountsService } from '../../accounts/service';
 import { toEpochMs, usageFromAntigravity } from '../../accounts/usage';
 import type { Office, TranscriptSummary } from '../../model/office';
-import type { HookLive } from '../live';
+import type { HookEventMeta, HookLive } from '../live';
+import { pidAlive } from '../registry';
 import type { AgentSource } from '../source';
 import { FileTail } from '../tail';
 import type { TerminalParser } from '../terminal';
 import { detectAntigravityAccounts } from './accounts';
+import { hasPresenceLockFile, readPresenceLocks } from './presence';
 import {
   BRAIN_DIR,
   createAntigravityState,
@@ -27,8 +29,12 @@ import {
 } from './transcript';
 import { tr } from '../../../shared/i18n';
 
-/** Sem registro de PID: conversa com escrita recente (ou evento de hook) fica presente por este tempo. */
+/** Sem trava nem PID visível: conversa com escrita recente (ou evento de hook) fica presente por este tempo. */
 export const RECENT_SESSION_MS = 30 * 60_000;
+/** Mínimo aceito em HABBLAUD_ANTIGRAVITY_TIMEOUT (segundos). */
+export const MIN_SESSION_TIMEOUT_S = 60;
+/** Folga antes de fechar uma sessão cuja trava ou PID sumiu (mesmo padrão de Claude Code e Codex). */
+export const CLOSE_AFTER_MISSING_MS = 1_500;
 /** 'working' sem nenhuma escrita no transcript nem evento de hook por este tempo: volta para ocioso. */
 export const WORKING_QUIET_MS = 10 * 60_000;
 /** Janela inicial lida do fim de transcripts grandes ao abrir uma conversa (1 MB). */
@@ -39,20 +45,42 @@ const DEFAULT_POLL_MS = 2_500;
 export const USAGE_POLL_MS = 5_000;
 /** O arquivo das cotas tem ~300 bytes; maior que isto não é dele. */
 const USAGE_MAX_BYTES = 16 * 1024;
+/** Limite de conversas lembradas como encerradas (evita ressuscitar por mtime recente sem crescer sem fim). */
+const MAX_CLOSED_MEMORY = 500;
 const MAIN_ROLE = tr('Agente principal (Antigravity)');
 
 const HOOK_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']);
+
+/**
+ * HABBLAUD_ANTIGRAVITY_TIMEOUT (segundos): timeout de inatividade no fallback (sem trava de presença nem PID visível,
+ * como no Docker ou no Antigravity App). Ausente ou inválido = 30 min; abaixo de 60 s vira 60 s.
+ */
+export function sessionTimeoutMs(env: NodeJS.ProcessEnv = {}): number {
+  const raw = env.HABBLAUD_ANTIGRAVITY_TIMEOUT?.trim();
+  if (!raw) return RECENT_SESSION_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return RECENT_SESSION_MS;
+  return Math.max(MIN_SESSION_TIMEOUT_S, Math.round(n)) * 1_000;
+}
 
 export interface AntigravitySourceOptions {
   accounts: AccountsService;
   office: Office;
   /** Pastas do Antigravity lidas por este processo (no Docker, as montadas), uma por conta. */
   dirs: string[];
+  /** Rodando em container: PIDs do host e `/proc/locks` não valem, cai no timeout de inatividade. */
+  inDocker?: boolean;
   env?: NodeJS.ProcessEnv;
   home?: string;
   now?: () => number;
   pollMs?: number;
   tailBytes?: number;
+  /** Sobrescreve a verificação de processo vivo (testes). */
+  isAlive?: (pid: number) => boolean;
+  /** Sobrescreve a leitura de travas ativas em `presence/` (testes). */
+  readLocks?: (dirs: readonly string[]) => Map<string, Map<string, number>> | null;
+  /** Timeout de inatividade (ms) no fallback sem trava nem PID; padrão: HABBLAUD_ANTIGRAVITY_TIMEOUT ou 30 min. */
+  sessionTimeoutMs?: number;
   /** Arquivo das cotas gravado pelo statusline do agy (mod/habblaud-antigravity/statusline.mjs); sem ele, sem uso. */
   usageFile?: string;
   /** De quanto em quanto tempo conferir o arquivo das cotas (padrão 5 s). */
@@ -75,6 +103,7 @@ interface TrackedConversation {
   conversationId: string;
   cwd?: string;
   transcriptPath: string;
+  transcriptMtimeMs?: number;
   tail?: FileTail;
   state: AntigravityState;
   entered: boolean;
@@ -83,6 +112,12 @@ interface TrackedConversation {
   lastStatusAt: number;
   lastPrompt?: string;
   hookSeq: number;
+  /** PID do `agy` (vindo da trava de presença ou do hook), conferido fora do Docker. */
+  pid?: number;
+  /** Já foi vista com trava ativa em `presence/<conversationId>.lock`. */
+  hadLock: boolean;
+  /** Quando a trava ou o processo sumiu (folga CLOSE_AFTER_MISSING_MS antes de fechar). */
+  missingSince?: number;
 }
 
 
@@ -115,9 +150,15 @@ export class AntigravitySource implements AgentSource, HookLive {
   private readonly accounts: AntigravityAccount[] = [];
   private readonly byId = new Map<string, AntigravityAccount>();
   private readonly tracked = new Map<string, TrackedConversation>();
+  /** Último mtime conhecido de conversas encerradas (evita reabrir enquanto não houver escrita nova). */
+  private readonly closedAtMtime = new Map<string, number>();
   private readonly now: () => number;
   private readonly pollMs: number;
   private readonly tailBytes: number;
+  private readonly inDocker: boolean;
+  private readonly isAlive: (pid: number) => boolean;
+  private readonly readLocks: (dirs: readonly string[]) => Map<string, Map<string, number>> | null;
+  private readonly timeoutMs: number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private usageTimer: ReturnType<typeof setInterval> | null = null;
   private usageMtime = 0;
@@ -128,6 +169,10 @@ export class AntigravitySource implements AgentSource, HookLive {
     this.now = opts.now ?? Date.now;
     this.pollMs = opts.pollMs ?? DEFAULT_POLL_MS;
     this.tailBytes = opts.tailBytes ?? DEFAULT_TAIL_BYTES;
+    this.inDocker = opts.inDocker === true;
+    this.isAlive = opts.isAlive ?? pidAlive;
+    this.readLocks = opts.readLocks ?? ((dirs) => readPresenceLocks(dirs));
+    this.timeoutMs = opts.sessionTimeoutMs ?? sessionTimeoutMs(opts.env);
     const existing = opts.accounts.allEntries();
     const detected = detectAntigravityAccounts(opts.dirs, {
       home: opts.home,
@@ -153,7 +198,7 @@ export class AntigravitySource implements AgentSource, HookLive {
   start(): void {
     this.opts.office.beginBoot();
     try {
-      this.poll();
+      this.poll(true);
     } finally {
       this.opts.office.endBoot();
     }
@@ -211,6 +256,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       this.usageTimer = null;
     }
     this.tracked.clear();
+    this.closedAtMtime.clear();
   }
 
   sources(): SourceInfo[] {
@@ -240,7 +286,7 @@ export class AntigravitySource implements AgentSource, HookLive {
 
   // ------------------------------------------------------------------ eventos ao vivo dos hooks
 
-  applyHookEvent(account: string | undefined, input: Record<string, unknown>): boolean {
+  applyHookEvent(account: string | undefined, input: Record<string, unknown>, meta?: HookEventMeta): boolean {
     const eventName = str(input.hookEventName);
     if (!eventName || !HOOK_EVENTS.has(eventName)) return false;
     const conversationId = str(input.conversationId);
@@ -250,9 +296,13 @@ export class AntigravitySource implements AgentSource, HookLive {
     if (!acc) return false;
 
     const now = this.now();
+    this.closedAtMtime.delete(`${acc.id}:${conversationId}`);
     const t = this.ensureTracked(acc, conversationId, now);
     t.lastSeenAt = now;
     t.lastHookAt = now;
+    t.missingSince = undefined;
+    const pid = !this.inDocker && meta?.pid !== undefined && Number.isInteger(meta.pid) && meta.pid > 1 ? meta.pid : undefined;
+    if (pid !== undefined) t.pid = pid;
 
     const cwd = cwdFromHook(input);
     if (cwd && !t.cwd) t.cwd = cwd;
@@ -316,11 +366,13 @@ export class AntigravitySource implements AgentSource, HookLive {
 
   // ------------------------------------------------------------------ varredura e leitura de transcripts
 
-  poll(): void {
+  poll(boot = false): void {
     const now = this.now();
     const activeFiles = new Set<string>();
+    const allLocks = this.inDocker ? null : this.readLocks(this.accounts.map((a) => a.dir));
 
     for (const acc of this.accounts) {
+      const accLocks = allLocks?.get(acc.dir);
       const brainDir = join(acc.dir, BRAIN_DIR);
       let entries;
       try {
@@ -351,31 +403,92 @@ export class AntigravitySource implements AgentSource, HookLive {
         if (!st.isFile()) continue;
         const agentId = `${acc.id}:${ent.name}`;
         const existing = this.tracked.get(agentId);
-        const recent = now - st.mtimeMs <= RECENT_SESSION_MS;
-        if (!recent && !existing) continue;
+        const lockPid = accLocks?.get(ent.name);
+        const locked = lockPid !== undefined;
 
-        // Só escrita recente segura a conversa: um transcript antigo que ainda existe não a mantém no escritório.
+        if (locked) {
+          this.closedAtMtime.delete(agentId);
+        } else if (!existing) {
+          // Conversa com arquivo de trava em presence/ mas sem trava ativa: já foi encerrada.
+          if (accLocks !== undefined && hasPresenceLockFile(acc.dir, ent.name)) continue;
+          const closedMtime = this.closedAtMtime.get(agentId);
+          if (closedMtime !== undefined) {
+            if (st.mtimeMs <= closedMtime) continue;
+            this.closedAtMtime.delete(agentId);
+          }
+        }
+
+        const recent = now - st.mtimeMs <= this.timeoutMs;
+        if (!locked && !recent && !existing) continue;
+
+        // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
         const t = existing ?? this.ensureTracked(acc, ent.name, now);
+        t.transcriptMtimeMs = Math.max(t.transcriptMtimeMs ?? 0, st.mtimeMs);
         if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
+        if (locked) {
+          t.hadLock = true;
+          t.pid = lockPid;
+          t.missingSince = undefined;
+        }
         this.readTail(t);
       }
     }
 
-    // Atualiza ou encerra conversas paradas há muito tempo.
+    // Atualiza ou encerra conversas: primeiro pela trava de presença (Linux), depois pelo PID do hook, por fim timeout.
     for (const [id, t] of [...this.tracked]) {
+      const accLocks = allLocks?.get(t.account.dir);
+      const lockPid = accLocks?.get(t.conversationId);
       const lastActivity = Math.max(t.lastSeenAt, t.lastHookAt);
-      if (now - lastActivity > RECENT_SESSION_MS && !activeFiles.has(id)) {
-        if (t.entered) this.opts.office.closeMain(id);
-        this.tracked.delete(id);
+
+      if (lockPid !== undefined) {
+        t.hadLock = true;
+        t.pid = lockPid;
+        t.missingSince = undefined;
+      } else if (accLocks !== undefined && (t.hadLock || hasPresenceLockFile(t.account.dir, t.conversationId))) {
+        if (t.missingSince === undefined) t.missingSince = now;
+        if (boot || now - t.missingSince >= CLOSE_AFTER_MISSING_MS) {
+          this.closeTracked(t);
+          continue;
+        }
+      } else if (!this.inDocker && t.pid !== undefined) {
+        if (this.isAlive(t.pid)) {
+          t.missingSince = undefined;
+        } else {
+          if (t.missingSince === undefined) t.missingSince = now;
+          if (boot || now - t.missingSince >= CLOSE_AFTER_MISSING_MS) {
+            this.closeTracked(t);
+            continue;
+          }
+        }
+      } else if (now - lastActivity > this.timeoutMs && !activeFiles.has(id)) {
+        this.closeTracked(t);
         continue;
       }
+
       if (t.entered && t.state.status === 'working' && now - lastActivity > WORKING_QUIET_MS) {
         t.state.status = 'idle';
         t.lastStatusAt = now;
         this.opts.office.setStatus(id, 'idle');
       }
     }
+  }
+
+  private closeTracked(t: TrackedConversation): void {
+    let mtime = t.transcriptMtimeMs ?? t.lastSeenAt;
+    try {
+      const st = statSync(t.transcriptPath);
+      if (st.isFile() && st.mtimeMs > mtime) mtime = st.mtimeMs;
+    } catch {
+      // sem transcript no disco
+    }
+    this.closedAtMtime.set(t.agentId, mtime);
+    if (this.closedAtMtime.size > MAX_CLOSED_MEMORY) {
+      const oldest = this.closedAtMtime.keys().next().value;
+      if (oldest !== undefined) this.closedAtMtime.delete(oldest);
+    }
+    if (t.entered) this.opts.office.closeMain(t.agentId);
+    this.tracked.delete(t.agentId);
   }
 
   private resolveAccount(account: string | undefined, transcriptPath: string | undefined): AntigravityAccount | undefined {
@@ -405,6 +518,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       lastHookAt: 0,
       lastStatusAt: 0,
       hookSeq: 0,
+      hadLock: false,
     };
     this.tracked.set(agentId, t);
     return t;
@@ -418,6 +532,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       return;
     }
     if (!st.isFile()) return;
+    t.transcriptMtimeMs = Math.max(t.transcriptMtimeMs ?? 0, st.mtimeMs);
     if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
     if (!t.tail) {
       t.tail = new FileTail(t.transcriptPath);

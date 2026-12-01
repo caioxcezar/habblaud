@@ -13,6 +13,7 @@ import { tr } from '../../shared/i18n';
 export interface ProviderHookEvent {
   account?: string;
   homeDir?: string;
+  pid?: number;
   event: Rec;
 }
 
@@ -41,8 +42,10 @@ export function parseProviderEvent(raw: unknown, spec: Pick<ProviderEventSpec, '
   const out: ProviderHookEvent = { event };
   const account = shortStr(r.account, 200);
   const homeDir = shortStr(r[spec.homeKey], 4_096);
+  const pid = typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 1 && r.pid <= 4_194_304 ? r.pid : undefined;
   if (account) out.account = account;
   if (homeDir) out.homeDir = homeDir;
+  if (pid !== undefined) out.pid = pid;
   return out;
 }
 
@@ -70,7 +73,8 @@ export async function handleProviderEvent(
   let ok = false;
   if (deps.live) {
     try {
-      ok = deps.live.applyHookEvent(accountOfDir(deps.entries(), body.account, body.homeDir), body.event) === true;
+      const meta = body.pid !== undefined ? { pid: body.pid } : undefined;
+      ok = deps.live.applyHookEvent(accountOfDir(deps.entries(), body.account, body.homeDir), body.event, meta) === true;
     } catch (err) {
       log.warnOnce(`${spec.logKey}:${errMsg(err)}`, tr('Eventos do {0}: falha ao aplicar um evento ({1}).', [spec.label, errMsg(err)]));
     }
