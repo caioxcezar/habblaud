@@ -469,45 +469,52 @@ export class ModService {
    * já têm plugins instalados (nunca instala nada novo sozinho).
    */
   async autoUpdateOnBoot(): Promise<void> {
-    if (!this.available || this.busy) return;
-    if (!existsSync(this.stableDir)) return;
-    const stagedVersion = readMarketplaceVersion(this.stableDir);
-    if (stagedVersion === this.opts.version) return;
-
-    const dirs = this.accounts();
-    if (!dirs.length) return;
-
-    const cmd = this.resolveCmd();
-    const runner = this.makeRunner(cmd);
-    const probe = await this.probeClaude(cmd, runner);
-    if (!probe.supported) return;
-
+    if (!this.available) return;
     try {
-      syncStableMod(this.opts.rootDir, this.stableDir);
-    } catch (err) {
-      this.opts.log?.warn(tr('mod: não consegui atualizar a cópia estável em {0}: {1}', [tildify(this.stableDir, this.opts.home), (err as Error).message]));
-      return;
-    }
+      await this.runExclusive(async () => {
+        if (!existsSync(this.stableDir)) return;
+        const stagedVersion = readMarketplaceVersion(this.stableDir);
+        if (stagedVersion === this.opts.version) return;
 
-    for (const dir of dirs) {
-      const label = basename(dir);
-      const cenv = accountEnv(this.opts.env, dir, this.opts.home);
-      const state = await readAccountStateAsync(runner, cenv);
-      if ('error' in state) continue;
-      const plan = planUpdate(state, { root: this.stableDir, version: this.opts.version });
-      if (plan.action !== 'update') continue;
-      let ok = true;
-      for (const step of plan.steps) {
-        const r = await runner(step.args, cenv);
-        if (r.error || r.code !== 0) {
-          this.opts.log?.warn(tr('mod na {0}: não consegui atualizar ({1})', [label, cliMessage(r)]));
-          ok = false;
-          break;
+        const dirs = this.accounts();
+        if (!dirs.length) return;
+
+        const cmd = this.resolveCmd();
+        const runner = this.makeRunner(cmd);
+        const probe = await this.probeClaude(cmd, runner);
+        if (!probe.supported) return;
+
+        try {
+          syncStableMod(this.opts.rootDir, this.stableDir);
+        } catch (err) {
+          this.opts.log?.warn(tr('mod: não consegui atualizar a cópia estável em {0}: {1}', [tildify(this.stableDir, this.opts.home), (err as Error).message]));
+          return;
         }
-      }
-      if (ok) {
-        this.opts.log?.info(tr('Mod atualizado para {0} na {1}; sessões abertas: /reload-plugins', [this.opts.version, label]));
-      }
+
+        for (const dir of dirs) {
+          const label = basename(dir);
+          const cenv = accountEnv(this.opts.env, dir, this.opts.home);
+          const state = await readAccountStateAsync(runner, cenv);
+          if ('error' in state) continue;
+          const plan = planUpdate(state, { root: this.stableDir, version: this.opts.version });
+          if (plan.action !== 'update') continue;
+          let ok = true;
+          for (const step of plan.steps) {
+            const r = await runner(step.args, cenv);
+            if (r.error || r.code !== 0) {
+              this.opts.log?.warn(tr('mod na {0}: não consegui atualizar ({1})', [label, cliMessage(r)]));
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            this.opts.log?.info(tr('Mod atualizado para {0} na {1}; sessões abertas: /reload-plugins', [this.opts.version, label]));
+          }
+        }
+      });
+    } catch (err) {
+      if (err instanceof ModBusyError) return;
+      throw err;
     }
   }
 }

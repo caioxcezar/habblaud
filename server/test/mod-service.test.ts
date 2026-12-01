@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AsyncClaudeRunner } from '../mod/core';
 import { modRequestProblem } from '../mod/http';
-import { ModService } from '../mod/service';
+import { ModBusyError, ModService } from '../mod/service';
 import { hasBundledMod, readMarketplaceVersion, stableModDir, syncStableMod } from '../mod/stage';
 import { tempDir } from './fixtures';
 
@@ -200,6 +200,54 @@ describe('server/mod/service', () => {
 
     expect(readMarketplaceVersion(stableDir)).toBe('1.5.0');
     expect(cli.getPlugins()).toEqual([expect.objectContaining({ id: 'habblaud@habblaud', version: '1.5.0' })]);
+  });
+
+  it('bloqueia install/update/uninstall com ModBusyError (409) enquanto autoUpdateOnBoot está em andamento', async () => {
+    syncStableMod(bundleDir, stableDir);
+    const cli = makeFakeCli({
+      initialMarketplace: stableDir,
+      initialPlugins: [{ id: 'habblaud@habblaud', version: '1.4.0' }],
+    });
+
+    makeFakeBundle(bundleDir, '1.5.0');
+
+    let entered!: () => void;
+    const onEnter = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let pausedOnce = false;
+    const gatedRunner: AsyncClaudeRunner = async (args, env) => {
+      if (!pausedOnce) {
+        pausedOnce = true;
+        entered();
+        await gate;
+      }
+      return cli.runner(args, env);
+    };
+
+    const svc = new ModService({ rootDir: bundleDir, version: '1.5.0', home, env: {}, stableDir, accounts: () => [accountDir], makeRunner: () => gatedRunner });
+    const boot = svc.autoUpdateOnBoot();
+    await onEnter;
+
+    await expect(svc.install()).rejects.toMatchObject({ status: 409 });
+    await expect(svc.install()).rejects.toBeInstanceOf(ModBusyError);
+    await expect(svc.update()).rejects.toBeInstanceOf(ModBusyError);
+    await expect(svc.uninstall()).rejects.toBeInstanceOf(ModBusyError);
+    // Outra chamada concorrente a autoUpdateOnBoot ignora ModBusyError silenciosamente.
+    await expect(svc.autoUpdateOnBoot()).resolves.toBeUndefined();
+
+    release();
+    await boot;
+
+    expect(readMarketplaceVersion(stableDir)).toBe('1.5.0');
+    expect(cli.getPlugins()).toEqual([expect.objectContaining({ id: 'habblaud@habblaud', version: '1.5.0' })]);
+    // Trava liberada após o término do autoUpdateOnBoot.
+    const after = await svc.update();
+    expect(after.ok).toBe(true);
   });
 });
 
