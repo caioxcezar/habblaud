@@ -248,4 +248,41 @@ describe('AntigravitySource & AntigravityHistory', () => {
 
     source.stop();
   });
+
+  it('tira do escritório a conversa sem escrita nem hook há mais de 30 min, mesmo com o transcript no disco', () => {
+    const root = makeTmp();
+    const agyDir = join(root, '.gemini', 'antigravity');
+    const repo = join(root, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
+    writeFileSync(
+      transcriptFileOf(agyDir, CONV_ID),
+      `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: '<USER_REQUEST>\nOi\n</USER_REQUEST>' })}\n`,
+    );
+
+    let now = Date.now();
+    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(join(root, 'names.json')),
+      version: '1.0.0',
+      startedAt: now,
+      accounts: (s) => accounts.list(s),
+      sources: () => [],
+      accountName: (id) => accounts.find(id)?.detected.name,
+    });
+    const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000, now: () => now });
+    source.applyHookEvent('antigravity', { hookEventName: 'PreInvocation', conversationId: CONV_ID, cwd: repo });
+    const agentId = `antigravity:${CONV_ID}`;
+    expect(office.get(agentId)?.status).toBe('working');
+
+    now += 20 * 60_000;
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(1);
+
+    now += 20 * 60_000;
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(0);
+    expect(['offline', 'done', undefined]).toContain(office.get(agentId)?.status);
+    source.stop();
+  });
 });

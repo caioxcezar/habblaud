@@ -293,7 +293,8 @@ export class AntigravitySource implements AgentSource, HookLive {
         const recent = now - st.mtimeMs <= RECENT_SESSION_MS;
         if (!recent && !existing) continue;
 
-        activeFiles.add(agentId);
+        // Só escrita recente segura a conversa: um transcript antigo que ainda existe não a mantém no escritório.
+        if (recent) activeFiles.add(agentId);
         const t = existing ?? this.ensureTracked(acc, ent.name, Math.max(st.mtimeMs, now));
         if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
         this.readTail(t);
