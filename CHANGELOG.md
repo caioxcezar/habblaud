@@ -22,6 +22,13 @@ do meio (0.**3**.0).
   (`--disable-slash-commands`). `HABBLAUD_ANTIGRAVITY_MENSAGENS=0` desliga só isso. É a base para o Novo agente do
   Antigravity (#37). (#18)
 
+### Corrigido
+
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log.
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+
 ## [1.4.0] - 2026-12-01
 
 ### Adicionado
