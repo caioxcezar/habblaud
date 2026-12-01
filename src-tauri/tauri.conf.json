@@ -4,8 +4,8 @@
   "version": "1.3.1",
   "identifier": "com.habblaud.desktop",
   "build": {
-    "beforeDevCommand": "npm run build",
-    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build && npm run desktop:runtime",
+    "beforeBuildCommand": "npm run build && npm run desktop:runtime",
     "frontendDist": "./splash"
   },
   "app": {
@@ -39,7 +39,8 @@
     ],
     "resources": {
       "../dist": "dist",
-      "../package.json": "package.json"
+      "../package.json": "package.json",
+      "runtime": "node_modules"
     },
     "linux": {
       "deb": {

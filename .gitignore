@@ -6,6 +6,9 @@ dist/
 docker-compose.override.yml
 scripts/assets/.cache/
 src-tauri/target/
+# Montada por npm run desktop:runtime (scripts/desktop-runtime.ts); só o .gitkeep fica no Git (o Tauri exige a pasta).
+src-tauri/runtime/*
+!src-tauri/runtime/.gitkeep
 
 # Configurações locais do Claude Code e caches de geração
 .claude/
