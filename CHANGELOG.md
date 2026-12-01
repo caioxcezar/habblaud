@@ -35,6 +35,11 @@ do meio (0.**3**.0).
   a atualização pelo npm) reconhecem os lançadores do npm e do Bun e executam o Claude Code diretamente,
   preservando pedidos de várias linhas. Anexos com nomes reservados ou pontos finais também podem ser gravados.
   Adaptado do [PR original #163](https://github.com/marmottajr/habblaud/pull/163), de Diego Timóteo. (#25)
+- **Terminal somente leitura:** abrir o terminal de uma sessão ativa do Claude Code que ainda não recebeu o primeiro
+  prompt (e portanto ainda não tem arquivo de transcript) agora abre vazio — exibindo o aviso de que ainda não há
+  mensagens — e passa a mostrar a conversa assim que o transcript aparece, em vez de responder 404. Sessões encerradas,
+  subagentes, agentes desconhecidos e sessões sem transcript do Codex ou do Antigravity mantêm o comportamento atual.
+  (#45; adaptado de [marmottajr/habblaud#247](https://github.com/marmottajr/habblaud/pull/247), por Wilson / itwlp)
 
 ## [1.5.0] - 2026-12-01
 
