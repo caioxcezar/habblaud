@@ -218,7 +218,7 @@ describe('MessageRegistry: Codex no modo Node (o servidor roda o codex queue)', 
 
 describe('MessageRegistry: thread sem tela do Habblaud (Novo agente: codex exec resume)', () => {
   /** Turnos do `codex exec resume` controlados pelo teste, com o host de verdade. */
-  function execDelivery(locked = false) {
+  function execDelivery() {
     const host = new HeadlessHost();
     const jobs: CodexExecJob[] = [];
     const ends: Array<(o: HeadlessOutcome) => void> = [];
@@ -227,7 +227,7 @@ describe('MessageRegistry: thread sem tela do Habblaud (Novo agente: codex exec 
       target: (agentId) => {
         if (agentId !== MAIN || !host.holds('codex', THREAD)) return undefined;
         if (host.busy('codex', THREAD)) return 'busy';
-        return locked ? undefined : { thread: THREAD, cwd: '/p/loja', codexHome };
+        return { thread: THREAD, cwd: '/p/loja', codexHome };
       },
       run: (job) => {
         jobs.push(job);
@@ -271,15 +271,14 @@ describe('MessageRegistry: thread sem tela do Habblaud (Novo agente: codex exec 
     expect(registry.get(id2)).toMatchObject({ status: 'failed', error: 'Not inside a trusted directory' });
   });
 
-  it('com o thread aberto por outro processo (lock) ou fora do host: pelo codex queue, como sempre', async () => {
+  it('thread que não foi aberto pelo Novo agente continua recebendo por codex queue', async () => {
     const queue = manualRunner();
-    const d = execDelivery(true);
+    const d = execDelivery();
     await d.tick();
     const { registry } = setup({ run: queue.run, exec: d.exec });
-    sent(registry.send({ agentId: MAIN, text: 'oi' }));
     sent(registry.send({ agentId: OTHER, text: 'outro' }));
     expect(d.jobs).toEqual([]);
-    expect(queue.jobs.map((j) => j.text)).toEqual(['oi', 'outro']);
+    expect(queue.jobs.map((j) => j.text)).toEqual(['outro']);
   });
 });
 

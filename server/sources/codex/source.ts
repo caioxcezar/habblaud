@@ -14,7 +14,7 @@
 //   próxima vez que abre): lock criado há mais de STALE_LOCK_MS, rollout parado há mais de STALE_LOCK_MS (ou sem
 //   rollout) e nenhum evento de hook = fechada. Uma escrita nova no rollout (ou um hook) reabre. Limite conhecido:
 //   uma sessão aberta e esquecida por mais de 12 h sem nada novo também sai (volta ao primeiro sinal de vida);
-// - thread começado pelo Novo agente (`codex exec`; spawn/headless.ts): o lock só existe durante o turno, então ele
+// - thread começado pelo Novo agente (spawn/headless.ts): o lock só existe durante o turno, então ele
 //   continua presente enquanto o Habblaud o segura (opção `held`), mesmo depois do SessionEnd de cada turno;
 // - versão sem `thread-writer-locks/` (ou Docker sem a pasta montada): rollout modificado nos últimos 30 min;
 // - um evento de hook segura o agente presente por HOOK_PRESENCE_MS mesmo sem lock visível; SessionEnd fecha (se o
@@ -106,7 +106,7 @@ export interface CodexSourceOptions {
   watch?: boolean;
   /**
    * Thread começado ou retomado pelo Habblaud (Novo agente; spawn/headless.ts) que continua no escritório mesmo sem
-   * lock: o `codex exec` só segura o lock enquanto o turno roda (às vezes menos que LOCK_SETTLE_MS). Devolve os ids
+   * lock: o lançador só segura o lock enquanto o turno roda (às vezes menos que LOCK_SETTLE_MS). Devolve os ids
    * dos threads seguros da conta (`configDir` = a pasta da conta).
    */
   held?: (configDir: string) => readonly string[];
@@ -281,8 +281,8 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   /**
-   * Thread de um agente principal no escritório: id, pasta da conta, projeto e se algum processo o carrega agora (há
-   * lock). Sem lock, ninguém consome a fila do `codex queue`; com lock, outro dono (o CLI ou o app) o tem aberto.
+   * Thread de um agente principal no escritório: id, pasta da conta, projeto e presença do arquivo de lock.
+   * O app-server precisa confirmar se há um escritor ativo antes de mandar pela fila.
    */
   threadOf(agentId: string): { threadId: string; configDir: string; cwd?: string; locked: boolean } | undefined {
     const t = this.threads.get(agentId);
@@ -439,7 +439,7 @@ export class CodexSource implements AgentSource, CodexLive {
     if (t.endedAt !== undefined) {
       const lock = t.acc.locks?.get(t.threadId);
       const newer = (t.lastHookAt ?? 0) > t.endedAt || (t.lastWriteAt ?? 0) > t.endedAt + 1_000 || (lock?.createdAt ?? 0) > t.endedAt;
-      // O `codex exec` do Habblaud encerra a sessão ao fim de cada turno, mas a conversa continua com o Habblaud.
+      // O lançador encerra a sessão ao fim de cada turno, mas a conversa continua com o Habblaud.
       if (newer || this.isHeld(t)) delete t.endedAt;
       else if (!lock || now - t.endedAt >= SESSION_END_GRACE_MS) return false;
     }

@@ -296,10 +296,11 @@ Install a certificate › CA certificate), checking the fingerprint the setup sh
 - **New agent** (the **+** button): starts a Claude Code session in the background on the computer (`claude --bg`, in
   the chosen folder), which shows up in the office and receives messages and permission requests through Habblaud. In
   a folder Claude Code doesn't trust yet, it opens the Claude app's new-session screen filled in, and you press Enter
-  there. With `codex` installed (Node mode), the panel also offers **Codex**: the request starts a headless agent
-  (`codex exec`) in the folder, which stays in the office for up to 2 h after each turn and takes further instructions
-  through the message box (`codex exec resume`, one turn at a time). Your Codex sandbox and approval settings apply,
-  and the folder must be trusted by Codex. With `agy` installed, it also offers **Antigravity**: a new headless
+  there. When you access Habblaud locally and have `codex` installed, the panel also offers **Codex**. The folder
+  must be in a Git repository. The agent stays in the office for up to 2 h after each turn and takes further
+  instructions in the same thread through the message box, one turn at a time. Your Codex sandbox settings apply.
+  Habblaud blocks actions that need approval and shows a notice on the agent. In Docker, keep the host helper running.
+  In Node mode, with `agy` installed, the panel also offers **Antigravity**: a new headless
   Antigravity CLI conversation (`agy -p`) that behaves the same way; further instructions go through the agy messages,
   and anything that would need approval is denied by `agy` on its own. **It comes turned off:** it needs `HABBLAUD_PTY=1` (the same opt-in as the
   [interactive terminal](#interactive-terminal-take-over-new-session-and-end); in Docker, put it in `.env` and keep
@@ -1073,8 +1074,8 @@ metadata (letter, email, organization) is read on the host by `docker:up` and pa
   Host header; the routes of the hooks, the plugins and the host helper, the interactive terminal, the character editor
   and renaming rooms never work through it. Whoever has the password gets what you allowed: choose a strong one and
   allow only what you need. The CA key stays in `~/.habblaud/remote-tls/ca` and never goes into the container.
-- **New agent, opt-in:** with `HABBLAUD_PTY=1`, the office starts Claude Code sessions (or Codex agents, through
-  `codex exec`) with the request you wrote, in the folder you choose — the same warning as the interactive terminal applies. Attachments are written to
+- **New agent, opt-in:** with `HABBLAUD_PTY=1`, the office starts Claude Code sessions or Codex agents with the
+  request you wrote, in the folder you choose. The same warning as the interactive terminal applies. Attachments are written to
   `~/.habblaud/attachments/` (folder 700, files 600). In Docker, whoever starts the sessions is the host helper
   (`npm run codex:bridge`), which also reads the delivery files only from known project folders (the ones Claude Code
   has in `<conta>/projects`), the temporary folder and the attachments.

@@ -302,11 +302,12 @@ comprobando la huella digital que mostró el setup.
 - **Nuevo agente** (el botón **+**): inicia una sesión de Claude Code en segundo plano en la computadora (`claude --bg`,
   en la carpeta elegida), que aparece en la oficina y recibe mensajes y solicitudes de permiso a través de Habblaud. En
   una carpeta en la que Claude Code todavía no confía, abre ya completada la pantalla de sesión nueva de la app de
-  Claude, y tú presionas Enter allí. Con `codex` instalado (modo Node), el panel también ofrece **Codex**: la solicitud
-  inicia un agente sin pantalla (`codex exec`) en la carpeta, que se queda en la oficina hasta 2 h después de cada
-  turno y recibe las instrucciones siguientes por el cuadro de mensajes (`codex exec resume`, un turno a la vez). Valen
-  el sandbox y las aprobaciones de tu configuración de Codex, y la carpeta debe ser de confianza para él. Con `agy`
-  instalado, también ofrece **Antigravity**: una conversación nueva de Antigravity CLI sin pantalla (`agy -p`), con el
+  Claude, y tú presionas Enter allí. Con acceso local y `codex` instalado, el panel también ofrece **Codex**. La
+  carpeta debe estar dentro de un repositorio Git. El agente se queda en la oficina hasta 2 h después de cada turno
+  y recibe las instrucciones siguientes por el cuadro de mensajes, en el mismo hilo y un turno a la vez. Se aplica
+  el sandbox de tu configuración de Codex. Habblaud bloquea las acciones que requieren aprobación y muestra un aviso
+  en el agente. En Docker, deja el auxiliar en ejecución. En modo Node, con `agy` instalado, el panel ofrece
+  **Antigravity**, una conversación nueva de Antigravity CLI sin pantalla (`agy -p`), con el
   mismo comportamiento; las instrucciones siguientes van por los mensajes a agy, y lo que necesitaría aprobación lo
   niega `agy` por su cuenta. **Viene desactivado:** necesita `HABBLAUD_PTY=1` (la misma activación que la
   [terminal interactiva](#terminal-interactiva-tomar-el-control-nueva-sesión-y-cerrar); en Docker, ponla en el `.env` y
@@ -1114,8 +1115,8 @@ los pasa al contenedor.
   la terminal interactiva, el editor de personajes y cambiar el nombre de las salas nunca funcionan por él. Quien
   tenga la contraseña obtiene lo que permitiste: elige una fuerte y permite solo lo que necesites. La clave de la CA
   queda en `~/.habblaud/remote-tls/ca` y nunca entra en el contenedor.
-- **Nuevo agente, opcional (opt-in):** con `HABBLAUD_PTY=1`, la oficina inicia sesiones de Claude Code (o agentes de
-  Codex, con `codex exec`) con la
+- **Nuevo agente, opcional (opt-in):** con `HABBLAUD_PTY=1`, la oficina inicia sesiones de Claude Code o agentes de
+  Codex con la
   solicitud que escribiste, en la carpeta que elijas; vale la misma advertencia que para la terminal interactiva. Los
   adjuntos se guardan en `~/.habblaud/attachments/` (carpeta 700, archivos 600). En Docker, quien inicia las sesiones
   es el auxiliar del host (`npm run codex:bridge`), que además solo lee los archivos de las entregas de carpetas de

@@ -280,7 +280,7 @@ afterEach(async () => {
 });
 
 /** Uma porta local (sem login) e uma remota (com login), sobre a MESMA API, como no server/index.ts. */
-async function start(allow: RemoteFeature[] = ['permissions']): Promise<Harness> {
+async function start(allow: RemoteFeature[] = ['permissions'], hostCodex = false): Promise<Harness> {
   const tmp = tempDir();
   const dir = join(tmp.dir, '.claude');
   mkdirSync(join(dir, 'sessions'), { recursive: true });
@@ -303,7 +303,9 @@ async function start(allow: RemoteFeature[] = ['permissions']): Promise<Harness>
   const permissionCalls: string[] = [];
   const ptyCalls: string[] = [];
   const worldCalls: string[] = [];
-  const spawn = new SpawnService();
+  const spawn = new SpawnService({
+    hostCodex: hostCodex ? { available: () => true, launch: async () => ({ ok: true, how: 'cli' }) } : undefined,
+  });
   const api = createApiHandler({
     office,
     hub,
@@ -496,7 +498,7 @@ describe('porta remota', () => {
     expect((await request(s.remoteBase, '/api/spawn', { method: 'POST', body, headers: { Cookie: cookie } })).status).toBe(403);
     expect(JSON.parse((await request(s.remoteBase, '/api/access', { headers: { Cookie: cookie } })).body).spawn).toBe(false);
 
-    const t = await start(['permissions', 'spawn']);
+    const t = await start(['permissions', 'spawn'], true);
     const c2 = await login(t.remoteBase);
     expect(JSON.parse((await request(t.remoteBase, '/api/access', { headers: { Cookie: c2 } })).body).spawn).toBe(true);
     // Sem o auxiliar do host rodando: 409 com o motivo.
@@ -506,6 +508,9 @@ describe('porta remota', () => {
     expect((await request(t.remoteBase, '/api/host/spawn/poll', { method: 'POST', body: {}, headers: { Cookie: c2 } })).status).toBe(403);
     // O auxiliar (porta local) passa: o celular pede, o auxiliar busca, abre e confirma.
     expect(JSON.parse((await request(t.localBase, '/api/host/spawn/poll', { method: 'POST', body: {} })).body)).toEqual({ spawns: [] });
+    expect(JSON.parse((await request(t.localBase, '/api/spawn')).body).providers).toEqual(['claude', 'codex']);
+    expect(JSON.parse((await request(t.remoteBase, '/api/spawn', { headers: { Cookie: c2 } })).body).providers).toEqual(['claude']);
+    expect((await request(t.remoteBase, '/api/spawn', { method: 'POST', body: { ...body, provider: 'codex' }, headers: { Cookie: c2 } })).status).toBe(403);
     const made = await request(t.remoteBase, '/api/spawn', { method: 'POST', body, headers: { Cookie: c2 } });
     expect(made.status).toBe(201);
     const { id } = JSON.parse(made.body);

@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Novo agente do Codex no Docker.** Com `HABBLAUD_PTY=1` e `npm run codex:bridge` rodando no host, o escritório
+  oferece o Codex no acesso local. A caixa de mensagens envia a próxima instrução ao mesmo thread. (#36)
+
 ### Alterado
 
 - **Identidade do fork:** o aviso de versão nova, o `package.json` (`repository`, `homepage`, `bugs`), o `CONTRIBUTING.md`,
@@ -19,6 +24,10 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Aprovações no Novo agente do Codex.** O Habblaud bloqueia ações que exigem aprovação e mostra a recusa na atividade
+  do agente, tanto no modo Node quanto no Docker. (#36)
+- **Mensagens ao Novo agente do Codex.** Se sobrar um arquivo de lock depois que o Codex fechar, a próxima instrução
+  retoma o mesmo thread. A fila só é usada quando o Codex confirma que há um escritor ativo. (#36)
 - **Segurança e privacidade:** quem abre o escritório pela rede (`HABBLAUD_HOST`/`HABBLAUD_BIND` abertos ou a porta do
   celular) não recebe mais o e-mail nem a organização das contas, e as pastas das contas e das fontes aparecem só com o
   nome da última pasta, sem o caminho com o nome do usuário. No próprio computador nada muda. (#52; a partir de

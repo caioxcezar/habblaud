@@ -1,5 +1,5 @@
 // Conversas sem tela começadas pelo Habblaud (Novo agente do Codex e do Antigravity; spawn/codex.ts e
-// spawn/antigravity.ts). Um `codex exec` ou `agy -p` só segura a conversa (o lock do Codex, a trava de presença do agy,
+// spawn/antigravity.ts). Um turno pelo app-server ou `agy -p` só segura a conversa (o lock do Codex, a trava de presença do agy,
 // que as fontes usam para a presença) enquanto o turno roda: sem isto, o agente sairia do escritório no fim do primeiro
 // turno e não daria para mandar a instrução seguinte pela caixa de mensagens.
 //

@@ -16,20 +16,21 @@
 // anexos) e transcreve o ditado com o Whisper local (whisper-cli + ffmpeg + modelo; ver server/dictation/whisper.ts).
 // Arquivos e ditado usam rodadas com espera: o Habblaud só responde quando chega trabalho (ou a cada 20 s).
 // Ctrl+C para parar.
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isClaudeDir } from '../server/accounts/detect';
 import { createCodexQueueRunner, findCodexBin, THREAD_ID, type CodexQueueResult, type CodexQueueRunner } from '../server/messages/codex';
 import { tr } from '../shared/i18n';
-import { createCliRunner, createOpener, folderProblem, launch, parseSpawn, type CliRunner, type Opener, type SpawnHow } from '../server/spawn/spawn';
+import { MESSAGE_MAX } from '../shared/messages';
+import { createCliRunner, createOpener, folderProblem, launch, parseProvider, parseSpawn, type CliRunner, type Opener, type SpawnHow } from '../server/spawn/spawn';
+import { createCodexExecRunner, type CodexExecRunner } from '../server/spawn/codex';
 import { runnableClaudeBin } from '../server/claude-bin';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_SPAWN, attachmentsRoot, promptWithAttachments, safeFileName, writeAttachments, type Attachment } from '../server/spawn/attachments';
 import { createWhisperTranscriber, findWhisper, type Transcriber } from '../server/dictation/whisper';
 import { checkFile, insideKnownFolder, tempRoots } from '../server/deliveries/files';
 import { discoverClaudeDirs } from '../server/accounts/detect';
 import { HOST_WAIT_MS } from '../server/host-wait';
-import { readFileSync } from 'node:fs';
 
 export const DEFAULT_PORT = 4747;
 /** Intervalo entre as rodadas. */
@@ -90,6 +91,12 @@ function isDir(p: string): boolean {
   }
 }
 
+function codexHomeProblem(home: string): string | undefined {
+  if (!home || !isAbsolute(home) || !isDir(home) || isClaudeDir(home)) {
+    return tr('a pasta do Codex {0} não existe neste computador', [home || tr('(vazia)')]);
+  }
+}
+
 /**
  * Confere uma mensagem vinda do Habblaud antes de rodar o comando: id, texto, id de thread (UUID) e uma pasta do
  * Codex que existe neste computador (nunca uma do Claude Code). Devolve a mensagem ou o motivo da recusa.
@@ -101,7 +108,8 @@ export function checkMessage(raw: unknown): BridgeMessage | { id?: string; error
   if (typeof r.text !== 'string' || !r.text.trim()) return { id, error: tr('mensagem vazia') };
   if (typeof r.thread !== 'string' || !THREAD_ID.test(r.thread)) return { id, error: tr('id de thread do Codex inválido') };
   const home = typeof r.codexHome === 'string' ? r.codexHome : '';
-  if (!home || !isAbsolute(home) || !isDir(home) || isClaudeDir(home)) return { id, error: tr('a pasta do Codex {0} não existe neste computador', [home || tr('(vazia)')]) };
+  const problem = codexHomeProblem(home);
+  if (problem) return { id, error: problem };
   return { id, account: typeof r.account === 'string' ? r.account : '', codexHome: resolve(home), thread: r.thread, text: r.text };
 }
 
@@ -210,7 +218,7 @@ function spawnedLine(folder: string, how: SpawnHow, files: number, note?: string
 /**
  * Agentes novos pelo escritório: busca os pedidos (POST /api/host/spawn/poll), confere cada um (pasta que existe
  * aqui), roda em segundo plano com o `claude --bg` (com `cli`) ou, se não der, monta o link claude://code/new ele
- * mesmo e abre o app do Claude; confirma em /api/host/spawn/ack. Nunca lança.
+ * mesmo e abre o app do Claude. Os turnos do Codex rodam em paralelo à busca de novos pedidos e mensagens.
  */
 export async function spawnRound(
   post: Post,
@@ -219,18 +227,22 @@ export async function spawnRound(
   problem: (folder: string) => string | undefined = folderProblem,
   write: (id: string, files: readonly Attachment[]) => string[] = (id, files) => writeAttachments(attachmentsRoot(), id, files),
   cli?: CliRunner,
+  codex?: { exec: CodexExecRunner; once?: boolean },
 ): Promise<RoundResult> {
-  const polled = await post('/api/host/spawn/poll', {});
+  const polled = await post('/api/host/spawn/poll', codex ? { codex: true } : {});
   if (!polled) return { state: 'down' };
   const list = rec(polled.json)?.spawns;
   if (polled.status !== 200 || !Array.isArray(list)) return { state: 'refused', status: polled.status };
+  const turns = rec(polled.json)?.codex;
+  const running = codex && Array.isArray(turns) ? turns.map((raw) => codexTurn(post, raw, codex.exec, log, problem, write)) : [];
   const results: BridgeResult[] = [];
   for (const raw of list) {
     const id = typeof rec(raw)?.id === 'string' ? (rec(raw)!.id as string) : '';
     if (!id) continue;
     const req = parseSpawn(raw);
     const files = checkFiles(rec(raw)?.files);
-    const bad = 'error' in req ? req.error : 'error' in files ? files.error : problem(req.folder);
+    const bad = parseProvider(raw) !== 'claude' ? tr('ferramenta desconhecida')
+      : 'error' in req ? req.error : 'error' in files ? files.error : problem(req.folder);
     if (bad || 'error' in req || 'error' in files) {
       results.push({ id, ok: false, error: bad ?? tr('pedido inválido') });
       log(tr('✗ agente novo recusado: {0}', [bad]));
@@ -247,7 +259,65 @@ export async function spawnRound(
     log(!r.ok ? tr('✗ agente novo em {0}: {1}', [req.folder, r.error]) : spawnedLine(req.folder, r.how, files.length, r.note));
   }
   if (results.length) await post('/api/host/spawn/ack', { results });
+  if (codex?.once) results.push(...(await Promise.all(running)).filter((result): result is BridgeResult => !!result));
   return { state: 'ok', results };
+}
+
+async function codexTurn(
+  post: Post,
+  raw: unknown,
+  exec: CodexExecRunner,
+  log: (line: string) => void,
+  problem: (folder: string) => string | undefined,
+  write: (id: string, files: readonly Attachment[]) => string[],
+): Promise<BridgeResult | undefined> {
+  const turn = rec(raw);
+  if (!turn || typeof turn.id !== 'string' || !THREAD_ID.test(turn.id)) return;
+  const id = turn.id;
+  const report = async (result: Rec): Promise<void> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await post('/api/host/spawn/ack', { codex: { id, ...result } });
+      if (response?.status === 200) return;
+      if (response && response.status < 500) break;
+    }
+    log(tr('o auxiliar do Codex não confirmou a entrega'));
+  };
+  const failStart = async (error: string): Promise<BridgeResult> => {
+    await report({ stage: 'started', ok: false, error });
+    log(tr('✗ agente novo recusado: {0}', [error]));
+    return { id, ok: false, error };
+  };
+  if (turn.provider !== 'codex') return failStart(tr('ferramenta desconhecida'));
+  // A retomada leva o texto da caixa de mensagens, validado com o limite dela no servidor.
+  const req = parseSpawn(turn.thread === undefined ? turn : { folder: turn.folder });
+  if ('error' in req) return failStart(req.error);
+  const { folder } = req;
+  const prompt = turn.thread === undefined ? req.prompt : turn.prompt;
+  if (typeof prompt !== 'string' || !prompt.trim()) return failStart(tr('o Codex precisa de um pedido'));
+  if (prompt.length > MESSAGE_MAX) return failStart(tr('a mensagem passa de 20.000 caracteres'));
+  const codexHome = typeof turn.codexHome === 'string' ? turn.codexHome : '';
+  const badHome = codexHomeProblem(codexHome);
+  if (badHome) return failStart(badHome);
+  const thread = typeof turn.thread === 'string' && THREAD_ID.test(turn.thread) ? turn.thread : undefined;
+  if (turn.thread !== undefined && !thread) return failStart(tr('id de thread do Codex inválido'));
+  const files = checkFiles(turn.files);
+  if ('error' in files) return failStart(files.error);
+
+  try {
+    const badFolder = problem(folder);
+    if (badFolder) return failStart(badFolder);
+    const text = promptWithAttachments(prompt, files.length ? write(id, files) : []);
+    const run = exec({ codexHome, cwd: folder, text, ...(thread ? { thread } : {}) });
+    const start = await run.started;
+    if (!start.ok) return failStart(start.error);
+    await report({ stage: 'started', ok: true, thread: start.id });
+    if (!thread) log(spawnedLine(folder, 'cli', files.length));
+    const outcome = await run.finished;
+    await report({ stage: 'finished', ...outcome });
+    return { id, ok: outcome.ok, ...(outcome.error ? { error: outcome.error } : {}) };
+  } catch (err) {
+    return failStart(String((err as Error)?.message ?? err));
+  }
 }
 
 /**
@@ -339,6 +409,7 @@ async function main(): Promise<void> {
   }
   const bin = findCodexBin(process.env);
   const run = bin ? createCodexQueueRunner(bin) : undefined;
+  const codex = bin ? { exec: createCodexExecRunner(bin), once: parsed.once } : undefined;
   const open = createOpener();
   const claudeBin = runnableClaudeBin(process.env);
   const cli = claudeBin ? createCliRunner(claudeBin) : undefined;
@@ -375,7 +446,7 @@ async function main(): Promise<void> {
   let spawned: RoundResult = { state: 'ok', results: [] };
   for (;;) {
     if (Date.now() >= spawnRetryAt) {
-      spawned = await spawnRound(post, open, log, undefined, undefined, cli);
+      spawned = await spawnRound(post, open, log, undefined, undefined, cli, codex);
       if (spawned.state === 'refused') spawnRetryAt = Date.now() + REFUSED_RETRY_MS;
     }
     const r = run ? await round(post, run, log) : spawned;
@@ -390,7 +461,7 @@ async function main(): Promise<void> {
     if (state !== last) log(state);
     last = state;
     if (parsed.once) {
-      process.exitCode = r.state === 'ok' && r.results.every((x) => x.ok) ? 0 : 1;
+      process.exitCode = r.state === 'ok' && r.results.every((x) => x.ok) && (spawned.state !== 'ok' || spawned.results.every((x) => x.ok)) ? 0 : 1;
       return;
     }
     await new Promise((ok) => setTimeout(ok, POLL_MS));
