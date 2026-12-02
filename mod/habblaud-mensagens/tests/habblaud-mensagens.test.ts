@@ -55,6 +55,7 @@ function world(on: On, w: World = {}) {
   on('session.surfaces', () => ({ value: w.surfaces ?? ['terminal'] }))
   on('http.fetch', async ($, e) => {
     const body = e.init?.body
+    if (body !== undefined && typeof body !== 'string') throw new Error('O plugin deve enviar JSON em texto')
     sent.push({ url: e.url, method: e.init?.method, headers: e.init?.headers, body: body === undefined ? undefined : JSON.parse(body) })
     if (e.url.endsWith('/ack')) {
       const a = w.ack ? w.ack() : 'ok'

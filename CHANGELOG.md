@@ -21,6 +21,9 @@ do meio (0.**3**.0).
 
 ### Alterado
 
+- **CI multiplataforma.** Ubuntu e Windows executam a suíte Node, o build, a checagem de traduções e os testes do
+  app Tauri. Um job valida os plugins e hooks. A matriz adapta a contribuição de Diego Timóteo
+  ([PR original](https://github.com/marmottajr/habblaud/pull/163)). (#28)
 - **Identidade do fork:** o aviso de versão nova, o `package.json` (`repository`, `homepage`, `bugs`), o `CONTRIBUTING.md`,
   o cabeçalho do `CHANGELOG.md` e os `README`s nos quatro idiomas agora apontam para o repositório do fork
   (`caioxcezar/habblaud`) e suas releases e issues, com seção de créditos ao projeto original (`marmottajr/habblaud`) e
