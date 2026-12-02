@@ -29,6 +29,7 @@ import { loadHeadlessScreen } from './pty/screen';
 import { openMainAgent, SessionHistory } from './sources/history';
 import { HistorySet, SourceSet } from './sources/source';
 import { createPermissionRoutes } from './permissions/http';
+import { createAgyPermissionBridge } from './permissions/antigravity';
 import { PermissionRegistry } from './permissions/registry';
 import { codexAccountOf } from './codex/http';
 import { createAgyPromptRunner, type AgyPromptJob } from './messages/antigravity';
@@ -168,6 +169,7 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 const spawnNotices = new Map<string, { c: Readonly<HeldConversation>; o: HeadlessOutcome; at: number }>();
 const headless = new HeadlessHost({
   onFinished: (c, o, kind) => {
+    if (c.provider === 'antigravity') antigravity?.finishTurn(c.id);
     if (kind !== 'spawn') return;
     office.markDirty();
     if (!o.ok || o.denied.length) spawnNotices.set(`${c.provider}:${c.id}`, { c, o, at: Date.now() });
@@ -331,11 +333,16 @@ late.permissions = permissions;
 // fora do Docker o próprio servidor roda o comando (HABBLAUD_CODEX_BIN ou `codex` do PATH); no Docker, o auxiliar do
 // host (npm run codex:bridge).
 const codexBin = config.messages && !config.inDocker ? findCodexBin(process.env) : undefined;
-// Ao Antigravity vão por `agy --conversation <id> -p` (messages/antigravity.ts), só no modo Node e só com a conversa
-// fechada; HABBLAUD_ANTIGRAVITY_MENSAGENS=0 desliga só elas.
+// Ao Antigravity vão por `agy acp` (messages/antigravity.ts), só no modo Node e só com a conversa fechada;
+// HABBLAUD_ANTIGRAVITY_MENSAGENS=0 desliga só elas. Com permissões ligadas, `session/request_permission` vai ao escritório.
 const agyMessagesFlag = process.env.HABBLAUD_ANTIGRAVITY_MENSAGENS?.trim();
 const agyMessagesOff = !!agyMessagesFlag && !isTruthy(agyMessagesFlag);
-const agyPrompt = config.messages && !agyMessagesOff && antigravity && agyBin ? createAgyPromptRunner(agyBin) : undefined;
+const agyRequestPermission =
+  permissions && antigravity ? createAgyPermissionBridge({ permissions, refresh: () => antigravity.poll() }) : undefined;
+const agyPrompt =
+  config.messages && !agyMessagesOff && antigravity && agyBin
+    ? createAgyPromptRunner(agyBin, { requestPermission: agyRequestPermission })
+    : undefined;
 // Terminal interativo e Novo agente: os dois rodam o Claude Code neste computador, então pedem a mesma liberação,
 // HABBLAUD_PTY=1 (aceita os mesmos valores do HABBLAUD_TERMINAL).
 const ptyFlag = process.env.HABBLAUD_PTY?.trim();
@@ -355,11 +362,13 @@ const codexHome = () => codex?.accountEntries()[0]?.detected.configDir;
 const codexLauncher = runCodex
   ? createCodexLauncher({ run: runCodex, codexHome, host: headless })
   : undefined;
-// Antigravity no Novo agente (issue #37): `agy -p` neste computador, numa conversa nova do Antigravity CLI. Precisa do
-// agy, da fonte do Antigravity e do entregador de mensagens da #18 (é por ele que vão as instruções seguintes).
+// Antigravity no Novo agente (issue #37 / ACP, issue #111): `agy acp` neste computador, numa conversa nova do
+// Antigravity CLI, com aprovações encaminhadas ao escritório.
 const agyCliDir = antigravity?.cliConfigDir();
 const agyLauncher =
-  spawnOn && agyBin && agyPrompt && agyCliDir ? createAgyLauncher({ run: createAgyStartRunner(agyBin), home: () => antigravity?.cliConfigDir(), host: headless }) : undefined;
+  spawnOn && agyBin && agyPrompt && agyCliDir
+    ? createAgyLauncher({ run: createAgyStartRunner(agyBin, { requestPermission: agyRequestPermission }), home: () => antigravity?.cliConfigDir(), host: headless })
+    : undefined;
 const spawn = spawnOn
   ? new SpawnService(
       config.inDocker
@@ -412,12 +421,13 @@ const messages = config.messages
               run: Object.assign(
                 (job: AgyPromptJob) => {
                   const run = agyPrompt(job);
+                  void run.finished.finally(() => antigravity.finishTurn(job.conversation));
                   const held = headless.get('antigravity', job.conversation);
                   return held ? headless.track('antigravity', job.conversation, { cwd: held.cwd, home: held.home }, run, 'message') : run;
                 },
                 { isOwn: agyPrompt.isOwn },
               ),
-              // Os `agy -p` do Novo agente também são do Habblaud (não contam como conversa aberta).
+              // Os `agy acp` do Novo agente também são do Habblaud (não contam como conversa aberta).
               target: (id) => antigravity.closedConversation(id, (pid) => agyPrompt.isOwn(pid) || headless.isOwnPid(pid)),
               busy: (id) => {
                 const conv = office.get(id)?.sessionId;
@@ -694,7 +704,7 @@ server.listen(config.port, config.host, () => {
     if (config.messages) {
       log.info(
         agyPrompt
-          ? tr('   Mensagens ao Antigravity: pelo agy -p, só para conversas fechadas ({0}).', [agyBin!])
+          ? tr('   Mensagens ao Antigravity: pelo agy acp, só para conversas fechadas ({0}).', [agyBin!])
           : agyMessagesOff
             ? tr('   Mensagens ao Antigravity: desligadas (HABBLAUD_ANTIGRAVITY_MENSAGENS={0}).', [agyMessagesFlag!])
             : tr('   Mensagens ao Antigravity: indisponíveis (agy não encontrado ou Habblaud no Docker).'),
@@ -717,7 +727,7 @@ server.listen(config.port, config.host, () => {
           : tr('   Novo agente: ligado, só pelo app do Claude (claude não encontrado no PATH).'),
   );
   if (codexExec && codexBin) log.info(tr('   Novo agente do Codex: ligado ({0} app-server).', [codexBin]));
-  if (agyLauncher) log.info(tr('   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).', [agyBin!]));
+  if (agyLauncher) log.info(tr('   Novo agente do Antigravity: ligado ({0} acp; aprovações e mensagens pelo escritório).', [agyBin!]));
   log.info(timeline ? tr('   Linha do tempo (timelapse): gravando em {0}.', [timelineDir]) : tr('   Linha do tempo (timelapse): gravação desligada (HABBLAUD_TIMELINE).'));
   log.info(tr('   Responder pelo escritório: {0}.', [config.terminal ? tr('ligado (precisa do mod: npm run mod:install; ou do hook antigo: npm run hooks:install)') : tr('desligado (mesma trava do terminal)')]));
   log.info(

@@ -21,6 +21,7 @@ import { ANSWER_OTHER_MAX, answerSummary, ASK_TOOL, checkAnswers } from '../../s
 import type { Activity, AgentInfo, PermissionAnswer, PermissionDecision, PermissionRequestInfo, PermissionSuggestionInfo } from '../../shared/types';
 import { errMsg, log } from '../log';
 import { toolView } from '../sources/terminal';
+import { antigravityToolView } from './antigravity';
 import { codexToolView } from './codex';
 import { callSignature, scanToolCall } from './transcript';
 import { tr } from '../../shared/i18n';
@@ -105,6 +106,20 @@ export type WaitResult =
   | { status: 'decided'; behavior: 'answer'; answers: PermissionAnswer[] }
   | { status: 'released'; reason: ReleaseReason };
 
+/** Pedido de permissão vindo do `agy acp` (em processo, sem hook HTTP). */
+export interface AntigravityPermissionRequest {
+  sessionId: string;
+  cwd?: string;
+  tool: string;
+  args: Rec;
+  title?: string;
+  timeoutMs?: number;
+  /** Opções `allow_always` oferecidas pelo ACP, quando houver. */
+  alwaysOptions?: ReadonlyArray<{ index: number; label: string }>;
+}
+
+export type AntigravityPermissionResult = { status: 'skipped'; reason: SkipReason } | Exclude<WaitResult, { status: 'pending' }>;
+
 /**
  * invalid = sugestão de regra desconhecida; invalid-answer = decisão que não serve para o tipo de pedido (pergunta
  * se responde com `answer`, e só ela) ou respostas que não batem com as perguntas; unsupported = o Codex não aceita
@@ -132,6 +147,8 @@ interface Pending {
   info: PermissionRequestInfo;
   /** Pedido do Codex (sem a busca da resposta no transcript). */
   codex?: boolean;
+  /** Pedido do Antigravity ACP (sem terminal local nem busca no transcript). */
+  antigravity?: boolean;
   /** Pergunta (AskUserQuestion): o formato de `tool_input.questions`, por posição (undefined = entrada inválida). */
   askFormat?: Array<AskFormat | undefined>;
   agentId: string;
@@ -166,14 +183,16 @@ function isIndex(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0;
 }
 
-/** Pedido que se responde com `answer` (as perguntas do AskUserQuestion; o Codex não as manda pelo hook). */
+/** Pedido que se responde com `answer` (as perguntas do AskUserQuestion; só o Claude Code usa pelo escritório). */
 function isQuestion(info: { tool: string; provider?: string }): boolean {
-  return info.tool === ASK_TOOL && info.provider !== 'codex';
+  return info.tool === ASK_TOOL && info.provider !== 'codex' && info.provider !== 'antigravity';
 }
 
-/** O Codex não aceita interromper nem "sempre permitir" (o hook dele só aprova ou recusa com motivo). */
-function unsupportedByCodex(info: PermissionRequestInfo, d: PermissionDecision): boolean {
-  return info.provider === 'codex' && (d.interrupt === true || d.suggestion !== undefined);
+/** Ações que a ferramenta não aceita: o Codex só aprova ou recusa com motivo; o Antigravity ACP não tem terminal nem interromper. */
+function unsupportedByProvider(info: PermissionRequestInfo, d: PermissionDecision): boolean {
+  if (info.provider === 'codex') return d.interrupt === true || d.suggestion !== undefined;
+  if (info.provider === 'antigravity') return d.behavior === 'terminal' || d.interrupt === true;
+  return false;
 }
 
 /**
@@ -447,6 +466,84 @@ export class PermissionRegistry {
     return { id, expiresAt: info.expiresAt + EXPIRY_GRACE_MS };
   }
 
+  /**
+   * Registra um pedido de permissão do Antigravity (`agy acp`) e aguarda diretamente a decisão em memória até a
+   * resposta do usuário, expiração ou cancelamento do `signal`. Sem terminal local, aceita também quando só há
+   * permissão remota configurada (`answerLater`).
+   */
+  requestAntigravity(req: AntigravityPermissionRequest, signal?: AbortSignal): Promise<AntigravityPermissionResult> {
+    if (signal?.aborted) return Promise.resolve({ status: 'released', reason: 'gone' });
+    if (this.opts.viewers() <= 0 && !this.opts.answerLater?.()) return Promise.resolve({ status: 'skipped', reason: 'no-viewers' });
+    const target = this.resolveAntigravityAgent(req.sessionId);
+    if (!target) return Promise.resolve({ status: 'skipped', reason: 'unknown-session' });
+    if (this.size >= this.maxPending) return Promise.resolve({ status: 'skipped', reason: 'too-many' });
+
+    const now = this.now();
+    const rawTimeout = typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) ? req.timeoutMs : DEFAULT_TIMEOUT_MS;
+    const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, rawTimeout));
+    const id = `p-${now.toString(36)}-${++this.seq}-${randomBytes(9).toString('base64url')}`;
+    const view = antigravityToolView(req.tool, req.args, req.cwd, req.title);
+    const info: PermissionRequestInfo = {
+      id,
+      provider: 'antigravity',
+      tool: view.tool,
+      title: view.title,
+      text: view.text,
+      icon: view.icon,
+      createdAt: now,
+      expiresAt: now + timeoutMs,
+    };
+    if (view.input) info.input = view.input;
+    if (view.inputKind) info.inputKind = view.inputKind;
+    if (req.alwaysOptions?.length) {
+      info.suggestions = req.alwaysOptions.slice(0, MAX_SUGGESTIONS).map((o) => ({
+        index: o.index,
+        rules: [truncate(maskSecrets(o.label), RULE_MAX)],
+        destination: 'session',
+      }));
+    }
+
+    const p: Pending = {
+      info,
+      antigravity: true,
+      agentId: target.id,
+      sessionId: req.sessionId,
+      signature: '',
+      lastScanAt: 0,
+      waiters: new Set(),
+      idleSince: now,
+    };
+    this.pending.set(id, p);
+
+    this.opts.office.addActivity(
+      target.id,
+      { id: `${target.id}#perm:${id}`, at: now, kind: 'wait', icon: '🔐', text: truncate(tr('Pede permissão: {0}', [view.text]), 46), detail: view.title, tool: 'PermissionRequest' },
+      false,
+    );
+    this.opts.office.noticePermission(target.id, view.text);
+    this.opts.office.markDirty();
+
+    return new Promise<AntigravityPermissionResult>((resolve) => {
+      let settled = false;
+      const finish = (r: WaitResult): void => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        resolve(r.status === 'pending' ? { status: 'released', reason: 'expired' } : r);
+      };
+      const timer = setTimeout(() => {
+        if (!p.outcome) this.release(p, 'expired');
+      }, timeoutMs + EXPIRY_GRACE_MS);
+      timer.unref?.();
+      const waiter: Waiter = { done: finish, timer };
+      const onAbort = (): void => {
+        if (!p.outcome) this.release(p, 'gone');
+      };
+      p.waiters.add(waiter);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   /** Detalhe completo de um pedido em aberto (com os argumentos), ou undefined. */
   detail(id: string): PermissionRequestInfo | undefined {
     const p = this.pending.get(id);
@@ -503,12 +600,12 @@ export class PermissionRegistry {
     const p = this.pending.get(id);
     if (!p) {
       const demo = this.opts.demoDetail?.(id);
-      if (demo && unsupportedByCodex(demo, d)) return 'unsupported';
+      if (demo && unsupportedByProvider(demo, d)) return 'unsupported';
       if (demo && (wrongKind(demo, d) || (d.behavior === 'answer' && !checkAnswers(demo.questions ?? [], d.answers)))) return 'invalid-answer';
       return this.opts.demoDecide?.(id, d) ? 'ok' : 'not-found';
     }
     if (p.outcome) return 'conflict';
-    if (unsupportedByCodex(p.info, d)) return 'unsupported';
+    if (unsupportedByProvider(p.info, d)) return 'unsupported';
     if (d.suggestion !== undefined && !p.info.suggestions?.some((s) => s.index === d.suggestion)) return 'invalid';
     if (d.behavior === 'terminal') {
       this.release(p, 'terminal');
@@ -558,8 +655,8 @@ export class PermissionRegistry {
       else if (!p.waiters.size && now - p.idleSince >= this.orphanMs) this.release(p, 'orphan');
       else if (!present(this.opts.office.get(p.agentId))) this.release(p, 'gone');
       else if (unwatched && p.info.expiresAt - p.info.createdAt > DEFAULT_TIMEOUT_MS) this.release(p, 'unwatched');
-      // No Codex o terminal só pede a aprovação depois que o hook termina: não há resposta dada lá para procurar.
-      else if (p.codex) continue;
+      // No Codex e no Antigravity ACP não há resposta dada no terminal para procurar no transcript do Claude.
+      else if (p.codex || p.antigravity) continue;
       else if (now - p.lastScanAt >= SCAN_EVERY_MS && this.answeredInTerminal(p, now)) this.release(p, 'answered');
       else if (this.leftWaiting(p, now)) this.release(p, 'answered');
     }
@@ -572,11 +669,17 @@ export class PermissionRegistry {
     if (agentId) {
       const subId = `${sessionId}:${agentId}`;
       const sub = office.get(subId);
-      if (present(sub) && sub.provider !== 'codex') return { id: subId };
+      if (present(sub) && sub.provider !== 'codex' && sub.provider !== 'antigravity') return { id: subId };
     }
-    const main = office.list().find((a) => a.kind === 'main' && a.provider !== 'codex' && a.sessionId === sessionId && a.status !== 'offline');
+    const main = office.list().find((a) => a.kind === 'main' && a.provider !== 'codex' && a.provider !== 'antigravity' && a.sessionId === sessionId && a.status !== 'offline');
     if (!main) return undefined;
     return agentId ? { id: main.id, subagent: agentType ?? tr('subagente') } : { id: main.id };
+  }
+
+  /** Agente principal do Antigravity (ACP) de um pedido, casado pelo `conversationId`. */
+  private resolveAntigravityAgent(sessionId: string): { id: string } | undefined {
+    const main = this.opts.office.list().find((a) => a.provider === 'antigravity' && a.kind === 'main' && a.sessionId === sessionId && present(a));
+    return main ? { id: main.id } : undefined;
   }
 
   /**

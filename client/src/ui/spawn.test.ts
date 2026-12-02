@@ -6,7 +6,7 @@ describe('ferramenta do Novo agente', () => {
   it('lista do servidor: só as conhecidas, sem repetir; vazia ou estranha = só o Claude Code', () => {
     expect(spawnProviders(['claude', 'codex', 'codex', 'gemini', 'antigravity'])).toEqual(['claude', 'codex', 'antigravity']);
     expect(providerLabel('antigravity')).toBe('Antigravity');
-    expect(spawnHint('antigravity')).toMatch(/agy -p/);
+    expect(spawnHint('antigravity')).toMatch(/agy acp/);
     expect(spawnProviders([])).toEqual(['claude']);
     expect(spawnProviders(undefined)).toEqual(['claude']);
     expect(providerLabel('codex')).toBe('Codex');
