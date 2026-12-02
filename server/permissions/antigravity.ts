@@ -7,6 +7,7 @@ import { mapAntigravityTool } from '../sources/antigravity/transcript';
 import { TITLE_ARG_MAX, toolView } from '../sources/terminal';
 import type { AgyAcpPermissionDecision, AgyAcpPermissionHandler, AgyAcpPermissionPrompt } from '../spawn/antigravity-acp';
 import type { AntigravityPermissionRequest, AntigravityPermissionResult } from './registry';
+import { requestWhenKnown } from './retry';
 
 export interface AntigravityToolView {
   tool: string;
@@ -43,20 +44,6 @@ export function antigravityToolView(rawTool: string, rawArgs: Rec, cwd?: string,
   };
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted || ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(t);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const t = setTimeout(done, ms);
-    t.unref?.();
-    signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 /**
  * Ponte entre `session/request_permission` do `agy acp` e o `PermissionRegistry`.
  * Se o agente recém-criado ainda não entrou no `Office` (`unknown-session`), chama `refresh` (poll da fonte) e
@@ -68,9 +55,6 @@ export function createAgyPermissionBridge(opts: {
   retryDelayMs?: number;
   maxRetries?: number;
 }): AgyAcpPermissionHandler {
-  const retryDelayMs = opts.retryDelayMs ?? 250;
-  const maxRetries = opts.maxRetries ?? 8;
-
   return async (prompt: AgyAcpPermissionPrompt, signal: AbortSignal): Promise<AgyAcpPermissionDecision> => {
     const alwaysByIndex = new Map<number, string>();
     const alwaysOptions: Array<{ index: number; label: string }> = [];
@@ -89,13 +73,7 @@ export function createAgyPermissionBridge(opts: {
       ...(alwaysOptions.length ? { alwaysOptions } : {}),
     };
 
-    let res = await opts.permissions.requestAntigravity(req, signal);
-    for (let attempt = 0; attempt < maxRetries && res.status === 'skipped' && res.reason === 'unknown-session' && !signal.aborted; attempt++) {
-      opts.refresh?.();
-      res = await opts.permissions.requestAntigravity(req, signal);
-      if (res.status !== 'skipped' || res.reason !== 'unknown-session' || signal.aborted) break;
-      await sleep(retryDelayMs, signal);
-    }
+    const res = await requestWhenKnown(() => opts.permissions.requestAntigravity(req, signal), signal, opts);
 
     if (res.status === 'decided' && res.behavior === 'allow') {
       const optionId = res.suggestion !== undefined ? alwaysByIndex.get(res.suggestion) : undefined;

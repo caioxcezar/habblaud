@@ -52,6 +52,9 @@ export function expiryText(expiresAt: number, now: number, seconds = false, noTe
 /** Aviso do cartão de um pedido do Codex. */
 export const CODEX_PERMISSION_NOTE = tr('No Codex, a aprovação só aparece no terminal depois que você responder aqui ou o prazo acabar.');
 
+/** Aviso do cartão de um pedido do Codex começado pelo Habblaud (app-server, sem terminal). */
+export const CODEX_HEADLESS_PERMISSION_NOTE = tr('Agente do Codex sem terminal: sem resposta até o prazo, a ação é recusada.');
+
 /** Aviso do cartão de um pedido do Antigravity (via ACP, sem terminal local). */
 export const ANTIGRAVITY_PERMISSION_NOTE = tr('Agente do Antigravity sem terminal: sem resposta até o prazo, a ação é recusada.');
 
@@ -73,7 +76,11 @@ export interface PermissionOptions {
   note: string;
 }
 
-export function permissionOptions(p: Pick<PermissionRequestInfo, 'provider' | 'suggestions'>, agent: Pick<AgentInfo, 'kind' | 'background'>): PermissionOptions {
+export function permissionOptions(p: Pick<PermissionRequestInfo, 'provider' | 'suggestions' | 'headless'>, agent: Pick<AgentInfo, 'kind' | 'background'>): PermissionOptions {
+  // Codex começado pelo Habblaud (app-server): sem terminal nem motivo; "para a sessão" quando o pedido oferece.
+  if (p.provider === 'codex' && p.headless) {
+    return { always: !!p.suggestions?.length, interrupt: false, reason: false, reasonRequired: false, terminal: false, seconds: false, note: CODEX_HEADLESS_PERMISSION_NOTE };
+  }
   if (p.provider === 'codex') {
     return { always: false, interrupt: false, reason: true, reasonRequired: true, terminal: true, seconds: true, note: CODEX_PERMISSION_NOTE };
   }
@@ -355,7 +362,7 @@ export class PermissionCard {
     const now = this.ctx.now();
     const opts = (this.opts = permissionOptions(p, agent));
     const codex = p.provider === 'codex';
-    const antigravity = p.provider === 'antigravity';
+    const noTerminal = !opts.terminal;
     this.el.classList.toggle('is-codex', codex);
     const ask = isQuestionRequest(p);
     const kind = ask ? 'ask' : 'perm';
@@ -367,10 +374,10 @@ export class PermissionCard {
     setText(this.title, ask ? (p.questions!.length > 1 ? tr('Perguntas para você') : tr('Pergunta para você')) : tr('Pede permissão'));
     const by = p.subagent ? tr(' · subagente {0}', [p.subagent]) : '';
     setText(this.what, ask ? tr('Aqui ou no terminal: vale a primeira resposta{0}', [by]) :`${p.icon} ${p.text}${by}`);
-    setText(this.timer, expiryText(p.expiresAt, now, opts.seconds, !opts.terminal));
+    setText(this.timer, expiryText(p.expiresAt, now, opts.seconds, noTerminal));
     setTitle(
       this.timer,
-      antigravity
+      noTerminal
         ? tr('Pedido feito às {0}. Sem resposta aqui até {1}, a ação é recusada.', [formatClock(p.createdAt), formatClock(p.expiresAt)])
         : codex
           ? tr('Pedido feito às {0}. Sem resposta aqui até {1}, o Codex segue sem a decisão do escritório e pede a aprovação no terminal.', [formatClock(p.createdAt), formatClock(p.expiresAt)])
@@ -418,7 +425,7 @@ export class PermissionCard {
     for (const b of [this.approveBtn, this.denyBtn, this.terminalBtn]) b.disabled = busy;
     for (const el of this.askForm.querySelectorAll('input')) el.disabled = busy;
     if (ask) this.syncAnswer();
-    setTitle(this.denyBtn, ask ? tr('Não responder: o agente segue sem a resposta (com o motivo, se você escrever um)') : codex ? tr('Recusar com um motivo (o Codex pede um)') : '');
+    setTitle(this.denyBtn, ask ? tr('Não responder: o agente segue sem a resposta (com o motivo, se você escrever um)') : codex && opts.reasonRequired ? tr('Recusar com um motivo (o Codex pede um)') : '');
     setTitle(
       this.terminalBtn,
       codex ? tr('O Habblaud solta o pedido agora: o Codex mostra a aprovação no terminal') : tr('O Habblaud deixa este pedido de lado: vale o que você responder no terminal'),
