@@ -1,6 +1,10 @@
 // Novo agente e retomada de threads do Habblaud pelo app-server local do Codex, via stdio.
-// O pedido é texto de um turn/start. O Codex carrega a conta e o sandbox normalmente, e o Habblaud
-// recusa as solicitações de aprovação encaminhadas ao cliente. Nenhum socket é aberto para o cliente.
+// O pedido é texto de um turn/start. O Codex carrega a conta e o sandbox normalmente. Nenhum socket é aberto para o
+// cliente.
+//
+// Aprovações (issue #116): com `requestApproval` (o PermissionRegistry, que só existe com o terminal interativo
+// ligado), os pedidos de comando, de alteração de arquivos e de permissões vão ao escritório e esperam a decisão do
+// usuário. Sem ele, ou para o resto (ex.: formulário MCP), o Habblaud recusa sozinho. Nunca aprova sozinho.
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { tr } from '../../shared/i18n';
@@ -22,8 +26,90 @@ export interface CodexExecJob {
 
 export type CodexExecRunner = (job: CodexExecJob) => HeadlessRun;
 
+/**
+ * Pedido de aprovação de um turno, com os nomes de ferramenta do hook do Codex (Bash, apply_patch,
+ * request_permissions), para o escritório mostrar como mostra os pedidos do hook.
+ */
+export interface CodexApprovalPrompt {
+  thread: string;
+  codexHome: string;
+  cwd: string;
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+/** `forSession` = `acceptForSession` (ou permissões com `scope: "session"`). */
+export type CodexApprovalDecision = { decision: 'allow'; forSession?: boolean } | { decision: 'deny' };
+
+export type CodexApprovalHandler = (req: CodexApprovalPrompt, signal: AbortSignal) => Promise<CodexApprovalDecision>;
+
+export interface CodexExecOptions {
+  env?: NodeJS.ProcessEnv;
+  startTimeoutMs?: number;
+  timeoutMs?: number;
+  /** Ponte com o escritório; ausente = recusa todo pedido de aprovação na hora (o comportamento sem registro). */
+  requestApproval?: CodexApprovalHandler;
+}
+
+/** Itens de alteração de arquivos lembrados por turno (o pedido de aprovação só traz o itemId). */
+const MAX_TRACKED_ITEMS = 64;
+
 const record = (v: unknown): Record<string, unknown> | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+
+const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
+
+const PATCH_OP: Record<string, string> = { add: 'Add', delete: 'Delete', update: 'Update' };
+
+/**
+ * As alterações de um item `fileChange` (`changes: [{path, kind: {type}, diff}]`) no formato do apply_patch, que o
+ * codexToolView já sabe resumir ("*** Update File: <caminho>" seguido do diff).
+ */
+export function patchOf(changes: unknown): string {
+  if (!Array.isArray(changes)) return '';
+  const parts: string[] = [];
+  for (const raw of changes) {
+    const c = record(raw);
+    const path = nonEmpty(c?.path);
+    if (!path) continue;
+    const op = PATCH_OP[String(record(c?.kind)?.type)] ?? 'Update';
+    const diff = typeof c?.diff === 'string' ? c.diff : '';
+    parts.push(`*** ${op} File: ${path}${diff ? `\n${diff.replace(/\n$/, '')}` : ''}`);
+  }
+  return parts.length ? `*** Begin Patch\n${parts.join('\n')}\n*** End Patch` : '';
+}
+
+/**
+ * Pedido de aprovação do app-server -> ferramenta e argumentos no formato do hook. undefined = um pedido que o
+ * escritório não mostra (fica com a recusa automática).
+ */
+export function approvalPrompt(
+  method: string,
+  params: Record<string, unknown>,
+  fileChanges: ReadonlyMap<string, unknown>,
+): { tool: string; input: Record<string, unknown> } | undefined {
+  const reason = nonEmpty(params.reason);
+  switch (method) {
+    case 'item/commandExecution/requestApproval': {
+      const host = nonEmpty(record(params.networkApprovalContext)?.host);
+      const command = nonEmpty(params.command) ?? '';
+      // Acesso à rede: o hook manda o mesmo pedido como Bash com description "network-access <alvo>".
+      if (host) return { tool: 'Bash', input: { command, description: `network-access ${host}` } };
+      return { tool: 'Bash', input: { command, ...(reason ? { description: reason } : {}) } };
+    }
+    case 'item/fileChange/requestApproval': {
+      const root = nonEmpty(params.grantRoot);
+      // Escrever em toda uma pasta pelo resto da sessão: mostra como pedido de permissão, não como um patch.
+      if (root) return { tool: 'request_permissions', input: { ...(reason ? { reason } : {}), permissions: { fileSystem: { write: [root] } } } };
+      const itemId = nonEmpty(params.itemId);
+      return { tool: 'apply_patch', input: { command: itemId ? patchOf(fileChanges.get(itemId)) : '' } };
+    }
+    case 'item/permissions/requestApproval':
+      return { tool: 'request_permissions', input: { ...(reason ? { reason } : {}), permissions: record(params.permissions) ?? {} } };
+    default:
+      return undefined;
+  }
+}
 
 /** Exige um repositório como o codex exec, inclusive quando .git é um arquivo de worktree. */
 function insideRepo(folder: string): boolean {
@@ -54,11 +140,38 @@ function denyRequest(ev: Record<string, unknown>, state: HeadlessState, io: Head
   }
 }
 
-function createProtocol(job: CodexExecJob) {
+/** Aprovação dada no escritório -> resposta ao app-server. */
+function allowReply(method: string, params: Record<string, unknown>, forSession: boolean): Record<string, unknown> {
+  if (method === 'item/permissions/requestApproval') return { permissions: record(params.permissions) ?? {}, scope: forSession ? 'session' : 'turn' };
+  return { decision: forSession ? 'acceptForSession' : 'accept' };
+}
+
+function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalHandler; signal: AbortSignal }) {
   let thread: string | undefined;
   let turn: string | undefined;
   let activeWriter = false;
   const reviewer = { approvalsReviewer: 'user' };
+  const fileChanges = new Map<string, unknown>();
+
+  /** Leva o pedido ao escritório; recusa (com ⛔) se o usuário recusar, se ninguém responder ou se a ponte falhar. */
+  const askOffice = (ev: Record<string, unknown>, state: HeadlessState, io: HeadlessInput): boolean => {
+    const method = ev.method as string;
+    const params = record(ev.params);
+    if (!approvals.request || !thread || !params || params.threadId !== thread) return false;
+    const prompt = approvalPrompt(method, params, fileChanges);
+    if (!prompt) return false;
+    void approvals
+      .request({ thread, codexHome: job.codexHome, cwd: job.cwd, ...prompt }, approvals.signal)
+      .catch((): CodexApprovalDecision => ({ decision: 'deny' }))
+      .then((d) => {
+        // Turno encerrado (processo já fechado): não há a quem responder.
+        if (approvals.signal.aborted) return;
+        if (d.decision === 'allow') io.send({ id: ev.id, result: allowReply(method, params, d.forSession === true) });
+        else denyRequest(ev, state, io);
+      });
+    return true;
+  };
+
   return {
     hasActiveWriter: () => activeWriter,
     initialize: (io: HeadlessInput) => io.send({
@@ -68,7 +181,7 @@ function createProtocol(job: CodexExecJob) {
     parse: (ev: Record<string, unknown>, state: HeadlessState, io: HeadlessInput) => {
       const method = typeof ev.method === 'string' ? ev.method : undefined;
       if (method && (typeof ev.id === 'string' || typeof ev.id === 'number')) {
-        denyRequest(ev, state, io);
+        if (!askOffice(ev, state, io)) denyRequest(ev, state, io);
         return;
       }
       const fail = (error: string) => {
@@ -108,8 +221,13 @@ function createProtocol(job: CodexExecJob) {
       }
       const params = record(ev.params);
       if (!thread || params?.threadId !== thread) return;
-      if (method === 'item/completed') {
+      if (method === 'item/started') {
+        // O pedido de aprovação de uma alteração de arquivos só traz o itemId: os arquivos vêm daqui.
         const item = record(params.item);
+        if (item?.type === 'fileChange' && typeof item.id === 'string' && fileChanges.size < MAX_TRACKED_ITEMS) fileChanges.set(item.id, item.changes);
+      } else if (method === 'item/completed') {
+        const item = record(params.item);
+        if (typeof item?.id === 'string') fileChanges.delete(item.id);
         if (item?.status === 'declined' && item.type === 'commandExecution') addDenied(state, tr('Comando'));
         if (item?.status === 'declined' && item.type === 'fileChange') addDenied(state, tr('Alteração de arquivos'));
       } else if (method === 'turn/completed') {
@@ -128,7 +246,7 @@ function createProtocol(job: CodexExecJob) {
 }
 
 /** Roda um turno no app-server do Codex, sem opções que modifiquem o sandbox ou a confiança. */
-export function createCodexExecRunner(bin: string, opts: { env?: NodeJS.ProcessEnv; startTimeoutMs?: number; timeoutMs?: number } = {}): CodexExecRunner {
+export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}): CodexExecRunner {
   const queue = createCodexQueueRunner(bin, { env: opts.env });
   return (job) => {
     const fail = (error: string): HeadlessRun => ({ started: Promise.resolve({ ok: false, error }), finished: Promise.resolve({ ok: false, error, denied: [] }) });
@@ -136,7 +254,9 @@ export function createCodexExecRunner(bin: string, opts: { env?: NodeJS.ProcessE
     if (!isAbsolute(job.codexHome)) return fail(tr('pasta da conta do Codex inválida'));
     if (!job.text.trim()) return fail(tr('o Codex precisa de um pedido'));
     if (!isAbsolute(job.cwd) || !insideRepo(job.cwd)) return fail(tr('escolha uma pasta dentro de um repositório Git para o Codex'));
-    const { hasActiveWriter, ...protocol } = createProtocol(job);
+    // Fim do turno (ou do processo): descarta os pedidos ainda abertos no escritório.
+    const ac = new AbortController();
+    const { hasActiveWriter, ...protocol } = createProtocol(job, { request: opts.requestApproval, signal: ac.signal });
     const run = runHeadless(bin, ['app-server', '--listen', 'stdio://'], {
       cwd: job.cwd,
       env: { ...(opts.env ?? process.env), CODEX_HOME: job.codexHome },
@@ -146,6 +266,7 @@ export function createCodexExecRunner(bin: string, opts: { env?: NodeJS.ProcessE
       label: 'codex',
       stderrLine: (stderr) => firstLine(stderr.trim().split(/\r?\n/).at(-1)),
     });
+    void run.finished.finally(() => ac.abort());
     const { thread, codexHome, text } = job;
     if (!thread) return run;
     // Só enfileira se a retomada foi recusada antes de enviar o pedido ao Codex.

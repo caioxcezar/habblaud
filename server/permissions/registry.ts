@@ -118,7 +118,26 @@ export interface AntigravityPermissionRequest {
   alwaysOptions?: ReadonlyArray<{ index: number; label: string }>;
 }
 
-export type AntigravityPermissionResult = { status: 'skipped'; reason: SkipReason } | Exclude<WaitResult, { status: 'pending' }>;
+/** Resultado de um pedido feito em processo (Antigravity ACP, app-server do Codex): pulado ou decidido/liberado. */
+export type InProcessPermissionResult = { status: 'skipped'; reason: SkipReason } | Exclude<WaitResult, { status: 'pending' }>;
+export type AntigravityPermissionResult = InProcessPermissionResult;
+
+/**
+ * Pedido de aprovação de um turno do Codex rodado pelo Habblaud (app-server, Novo agente e mensagens; issue #116).
+ * `tool`/`input` usam os nomes do hook (Bash, apply_patch, request_permissions), para reaproveitar o codexToolView.
+ */
+export interface CodexTurnPermissionRequest {
+  /** Thread do Codex (AgentInfo.sessionId do agente). */
+  thread: string;
+  /** Pasta da conta (CODEX_HOME), para desempatar a conta. */
+  codexHome?: string;
+  cwd?: string;
+  tool: string;
+  input: Rec;
+  /** Oferece "aprovar para a sessão" (`acceptForSession`, sugestão 0 com o título do pedido); falso = só uma vez. */
+  session?: boolean;
+  timeoutMs?: number;
+}
 
 /**
  * invalid = sugestão de regra desconhecida; invalid-answer = decisão que não serve para o tipo de pedido (pergunta
@@ -188,10 +207,13 @@ function isQuestion(info: { tool: string; provider?: string }): boolean {
   return info.tool === ASK_TOOL && info.provider !== 'codex' && info.provider !== 'antigravity';
 }
 
-/** Ações que a ferramenta não aceita: o Codex só aprova ou recusa com motivo; o Antigravity ACP não tem terminal nem interromper. */
+/**
+ * Ações que a ferramenta não aceita: o hook do Codex só aprova ou recusa com motivo; o Antigravity ACP e o Codex pelo
+ * app-server (pedidos `headless`) não têm terminal nem interromper, mas aceitam "aprovar para a sessão".
+ */
 function unsupportedByProvider(info: PermissionRequestInfo, d: PermissionDecision): boolean {
+  if (info.provider === 'antigravity' || info.headless) return d.behavior === 'terminal' || d.interrupt === true;
   if (info.provider === 'codex') return d.interrupt === true || d.suggestion !== undefined;
-  if (info.provider === 'antigravity') return d.behavior === 'terminal' || d.interrupt === true;
   return false;
 }
 
@@ -273,7 +295,7 @@ export function applyPermission(a: AgentInfo, p: PermissionRequestInfo | undefin
     a.status = 'waiting';
     a.statusSince = p.createdAt;
   }
-  a.waitingFor ??= isQuestion(p) ? tr('responder uma pergunta') : p.provider === 'codex' ? tr('aprovar um comando') : tr('aprovar uma permissão');
+  a.waitingFor ??= isQuestion(p) ? tr('responder uma pergunta') : p.provider === 'codex' && !p.headless ? tr('aprovar um comando') : tr('aprovar uma permissão');
   return a;
 }
 
@@ -503,27 +525,70 @@ export class PermissionRegistry {
       }));
     }
 
-    const p: Pending = {
-      info,
-      antigravity: true,
-      agentId: target.id,
-      sessionId: req.sessionId,
-      signature: '',
-      lastScanAt: 0,
-      waiters: new Set(),
-      idleSince: now,
+    return this.publishAndWait(
+      { info, antigravity: true, agentId: target.id, sessionId: req.sessionId, signature: '', lastScanAt: 0, waiters: new Set(), idleSince: now },
+      timeoutMs,
+      signal,
+    );
+  }
+
+  /**
+   * Registra um pedido de aprovação de um turno do Codex rodado pelo Habblaud (app-server; issue #116) e aguarda a
+   * decisão em memória, como o Antigravity: sem terminal (`headless`), recusa no prazo, sem motivo nem interromper.
+   * O agente casa pelo thread entre os agentes do Codex (a conta pela pasta CODEX_HOME só desempata).
+   */
+  requestCodexTurn(req: CodexTurnPermissionRequest, signal?: AbortSignal): Promise<InProcessPermissionResult> {
+    if (signal?.aborted) return Promise.resolve({ status: 'released', reason: 'gone' });
+    if (this.opts.viewers() <= 0 && !this.opts.answerLater?.()) return Promise.resolve({ status: 'skipped', reason: 'no-viewers' });
+    const target = this.resolveCodexAgent(req.thread, undefined, undefined, this.opts.codexAccount?.(undefined, req.codexHome));
+    if (!target) return Promise.resolve({ status: 'skipped', reason: 'unknown-session' });
+    if (this.size >= this.maxPending) return Promise.resolve({ status: 'skipped', reason: 'too-many' });
+
+    const now = this.now();
+    const rawTimeout = typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) ? req.timeoutMs : DEFAULT_TIMEOUT_MS;
+    const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, rawTimeout));
+    const id = `p-${now.toString(36)}-${++this.seq}-${randomBytes(9).toString('base64url')}`;
+    const view = codexToolView(req.tool, req.input, req.cwd);
+    const info: PermissionRequestInfo = {
+      id,
+      provider: 'codex',
+      tool: req.tool,
+      title: view.title,
+      text: view.text,
+      icon: view.icon,
+      headless: true,
+      createdAt: now,
+      expiresAt: now + timeoutMs,
     };
+    if (view.input) info.input = view.input;
+    if (view.inputKind) info.inputKind = view.inputKind;
+    if (req.session) info.suggestions = [{ index: 0, rules: [truncate(view.title, RULE_MAX)], destination: 'session' }];
+
+    return this.publishAndWait(
+      { info, codex: true, agentId: target.id, sessionId: req.thread, signature: '', lastScanAt: 0, waiters: new Set(), idleSince: now },
+      timeoutMs,
+      signal,
+    );
+  }
+
+  /**
+   * Publica um pedido feito em processo (atividade, aviso e cartão) e espera a decisão, a expiração (prazo + folga)
+   * ou o `signal` (turno encerrado). Nunca rejeita.
+   */
+  private publishAndWait(p: Pending, timeoutMs: number, signal?: AbortSignal): Promise<InProcessPermissionResult> {
+    const { id, text, title, createdAt: now } = p.info;
+    const target = p.agentId;
     this.pending.set(id, p);
 
     this.opts.office.addActivity(
-      target.id,
-      { id: `${target.id}#perm:${id}`, at: now, kind: 'wait', icon: '🔐', text: truncate(tr('Pede permissão: {0}', [view.text]), 46), detail: view.title, tool: 'PermissionRequest' },
+      target,
+      { id: `${target}#perm:${id}`, at: now, kind: 'wait', icon: '🔐', text: truncate(tr('Pede permissão: {0}', [text]), 46), detail: title, tool: 'PermissionRequest' },
       false,
     );
-    this.opts.office.noticePermission(target.id, view.text);
+    this.opts.office.noticePermission(target, text);
     this.opts.office.markDirty();
 
-    return new Promise<AntigravityPermissionResult>((resolve) => {
+    return new Promise<InProcessPermissionResult>((resolve) => {
       let settled = false;
       const finish = (r: WaitResult): void => {
         if (settled) return;

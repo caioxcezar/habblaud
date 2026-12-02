@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentInfo, AskQuestion, PermissionRequestInfo } from '../../../shared/types';
 import {
   ANTIGRAVITY_PERMISSION_NOTE,
+  CODEX_HEADLESS_PERMISSION_NOTE,
   answerFor,
   buildAnswers,
   CODEX_PERMISSION_NOTE,
@@ -81,6 +82,16 @@ describe('responder pelo escritório (peças puras)', () => {
       note: ANTIGRAVITY_PERMISSION_NOTE,
     });
     expect(permissionOptions({ provider: 'antigravity', suggestions }, { kind: 'main' }).always).toBe(true);
+    // Codex começado pelo Habblaud (app-server): sem terminal nem motivo, com "para a sessão".
+    expect(permissionOptions({ provider: 'codex', headless: true, suggestions }, { kind: 'main' })).toEqual({
+      always: true,
+      interrupt: false,
+      reason: false,
+      reasonRequired: false,
+      terminal: false,
+      seconds: false,
+      note: CODEX_HEADLESS_PERMISSION_NOTE,
+    });
     // Claude Code: como antes.
     expect(permissionOptions({ suggestions }, { kind: 'main' })).toEqual({
       always: true,

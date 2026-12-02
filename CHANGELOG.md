@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Aprovações no escritório para o Novo agente do Codex.** Quando um agente do Codex começado pelo Habblaud (ou uma
+  mensagem mandada a ele pela caixa) precisa rodar um comando, alterar arquivos ou ganhar mais permissões, o pedido
+  aparece no agente para aprovar (uma vez ou para a sessão) ou recusar, em vez de ser recusado sozinho. Sem resposta
+  em 5 min, a ação é recusada e o turno segue. Com o terminal interativo desligado, no Docker e para formulários de
+  ferramentas MCP, o Habblaud continua recusando sozinho. (#116)
+
 ### Corrigido
 
 - **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar
