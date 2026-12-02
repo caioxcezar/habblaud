@@ -392,8 +392,6 @@ const messages = config.messages
                 if (headless.busy('codex', t.threadId)) return 'busy';
                 const held = headless.get('codex', t.threadId);
                 if (!held) return undefined;
-                // No Docker o auxiliar confere o lock no host antes de decidir se precisa retomar o thread.
-                if (!codexExecBridge && t.locked) return undefined;
                 if (codexExecBridge && !codexExecBridge.available()) return 'unavailable';
                 return { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
               },

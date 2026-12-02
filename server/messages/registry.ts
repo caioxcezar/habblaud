@@ -17,10 +17,9 @@
 // auxiliar do host (npm run codex:bridge) busca em POST /api/codex/bridge/poll e confirma em
 // POST /api/codex/bridge/ack. Mesmos estados, prazos e limites; canMessage = há entregador (o binário no modo Node ou
 // o auxiliar visto há até PRESENCE_MS). `delivered` = entrou na fila da sessão (entra quando ela ficar ociosa).
-// Exceção: thread começado pelo Novo agente (spawn/codex.ts) que nenhum processo carrega agora (sem lock).
-// Ninguém consumiria a fila, então a mensagem abre outro turno no mesmo thread (opção `codex.exec`), um
-// turno por vez: enquanto o turno anterior rodado daqui não termina, o agente não recebe outra. `delivered` = o turno
-// começou; erro do fim do turno vira atividade no agente, como no Antigravity.
+// Para threads do Novo agente (spawn/codex.ts), o lançador tenta abrir um turno no mesmo thread (opção `codex.exec`).
+// Se o Codex confirmar que outro processo carrega o thread, a mensagem entra na fila. Enquanto o turno anterior
+// rodado daqui não termina, o agente não recebe outra. Erro do fim do turno vira atividade no agente.
 //
 // Agentes do Antigravity também não têm plugin: as mensagens vão pelo entregador do agy (`agy --conversation <id> -p`,
 // messages/antigravity.ts), só no modo Node e só com a conversa fechada (AntigravitySource.closedConversation): com

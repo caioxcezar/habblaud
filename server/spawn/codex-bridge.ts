@@ -2,7 +2,7 @@
 // o thread fica conhecido no começo e ocupado até o fim do turno.
 import { randomUUID } from 'node:crypto';
 import { tr } from '../../shared/i18n';
-import { THREAD_ID } from '../messages/codex';
+import { QUEUE_TIMEOUT_MS, THREAD_ID } from '../messages/codex';
 import type { Attachment } from './attachments';
 import { CODEX_START_TIMEOUT_MS, CODEX_TURN_TIMEOUT_MS, type CodexExecJob } from './codex';
 import { cutError, type HeadlessOutcome, type HeadlessRun, type HeadlessStart } from './headless-run';
@@ -68,9 +68,10 @@ export class CodexExecBridge {
       turns.push(entry.request);
       entry.request = undefined;
       clearTimeout(entry.timeout);
+      const startTimeout = CODEX_START_TIMEOUT_MS + HOST_PRESENCE_MS + (entry.thread ? QUEUE_TIMEOUT_MS : 0);
       entry.timeout = setTimeout(() => this.end(id, {
         ok: false, error: tr('o auxiliar do Codex não confirmou a entrega'), denied: [],
-      }), CODEX_START_TIMEOUT_MS + HOST_PRESENCE_MS).unref();
+      }), startTimeout).unref();
     }
     return turns;
   }

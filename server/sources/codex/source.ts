@@ -281,8 +281,8 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   /**
-   * Thread de um agente principal no escritório: id, pasta da conta, projeto e se algum processo o carrega agora (há
-   * lock). Sem lock, ninguém consome a fila do `codex queue`; com lock, outro dono (o CLI ou o app) o tem aberto.
+   * Thread de um agente principal no escritório: id, pasta da conta, projeto e presença do arquivo de lock.
+   * O app-server precisa confirmar se há um escritor ativo antes de mandar pela fila.
    */
   threadOf(agentId: string): { threadId: string; configDir: string; cwd?: string; locked: boolean } | undefined {
     const t = this.threads.get(agentId);

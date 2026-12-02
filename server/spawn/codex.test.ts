@@ -16,13 +16,14 @@ const OLD = '019f0000-0000-7000-8000-000000000001';
 
 const SCRIPT = `#!${process.execPath}
 const fs = require('node:fs');
-const read = require('node:readline').createInterface({ input: process.stdin });
 const args = process.argv.slice(2);
 const log = (data) => fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(data) + '\\n');
+log({ args, cwd: process.cwd(), home: process.env.CODEX_HOME });
+if (args[0] === 'queue') process.exit(0);
+const read = require('node:readline').createInterface({ input: process.stdin });
 const out = (data) => process.stdout.write(JSON.stringify(data) + '\\n');
 let thread;
 let approvals = new Set([11, 12, 13, 14, 15]);
-log({ args, cwd: process.cwd(), home: process.env.CODEX_HOME });
 read.on('line', (line) => {
   const r = JSON.parse(line);
   log(r);
@@ -30,6 +31,10 @@ read.on('line', (line) => {
     if (!process.env.MUTE) out({ id: r.id, result: {} });
   } else if (r.method === 'thread/start' || r.method === 'thread/resume') {
     thread = r.params.threadId ?? '${NEW}';
+    if (process.env.RESUME_ERROR && r.method === 'thread/resume') {
+      out({ id: r.id, error: { code: -32600, message: process.env.RESUME_ERROR } });
+      return;
+    }
     out({ id: r.id, result: { thread: { id: thread }, approvalsReviewer: process.env.REVIEWER || 'user' } });
   } else if (r.method === 'turn/start') {
     const text = r.params.input[0].text;
@@ -97,6 +102,25 @@ describe('app-server do Codex (binário de teste)', () => {
     expect(calls()).toContainEqual({
       id: 2, method: 'thread/resume', params: { threadId: OLD, cwd: tmp.dir, excludeTurns: true, approvalsReviewer: 'user' },
     });
+    expect(calls()).not.toContainEqual(expect.objectContaining({ args: expect.arrayContaining(['queue']) }));
+  });
+
+  it.runIf(FAKE_RUNS)('só enfileira quando a retomada do mesmo thread é recusada por um escritor ativo', async () => {
+    const r = runner({ env: { RESUME_ERROR: `thread ${OLD} already has an active writer` } })(job({ thread: OLD, text: '-segunda instrução' }));
+    expect(await r.started).toEqual({ ok: true, id: OLD });
+    expect(await r.finished).toEqual({ ok: true, denied: [] });
+    expect(calls().filter((c) => c.args?.[0] === 'queue')).toEqual([
+      { args: ['queue', `--thread=${OLD}`, '--message=-segunda instrução'], cwd: process.cwd(), home: join(tmp.dir, 'home') },
+    ]);
+    expect(calls()).not.toContainEqual(expect.objectContaining({ method: 'turn/start' }));
+  });
+
+  it.runIf(FAKE_RUNS)('mantém a falha quando o app-server recusa a retomada por outro motivo', async () => {
+    const error = 'thread not found';
+    const r = runner({ env: { RESUME_ERROR: error } })(job({ thread: OLD }));
+    expect(await r.started).toEqual({ ok: false, error });
+    expect(await r.finished).toEqual({ ok: false, error, denied: [] });
+    expect(calls()).not.toContainEqual(expect.objectContaining({ args: expect.arrayContaining(['queue']) }));
   });
 
   it.runIf(FAKE_RUNS)('erro transitório seguido de turno concluído conta como sucesso', async () => {

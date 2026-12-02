@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { tr } from '../../shared/i18n';
-import { firstLine, THREAD_ID } from '../messages/codex';
+import { createCodexQueueRunner, firstLine, THREAD_ID } from '../messages/codex';
 import type { Attachment } from './attachments';
 import type { HeadlessHost } from './headless';
 import { addDenied, cutError, runHeadless, type HeadlessInput, type HeadlessRun, type HeadlessState } from './headless-run';
@@ -57,8 +57,10 @@ function denyRequest(ev: Record<string, unknown>, state: HeadlessState, io: Head
 function createProtocol(job: CodexExecJob) {
   let thread: string | undefined;
   let turn: string | undefined;
+  let activeWriter = false;
   const reviewer = { approvalsReviewer: 'user' };
   return {
+    hasActiveWriter: () => activeWriter,
     initialize: (io: HeadlessInput) => io.send({
       id: 1, method: 'initialize',
       params: { clientInfo: { name: 'habblaud', title: 'Habblaud', version: '1' }, capabilities: { experimentalApi: true, requiredHumanApproval: true } },
@@ -75,8 +77,13 @@ function createProtocol(job: CodexExecJob) {
       };
       if (ev.id === 1 || ev.id === 2 || ev.id === 3) {
         const result = record(ev.result);
-        const rpcError = record(ev.error)?.message;
-        if (typeof rpcError === 'string') return fail(rpcError);
+        const rpcError = record(ev.error);
+        if (typeof rpcError?.message === 'string') {
+          // O app-server já tentou adquirir o lock. Um arquivo órfão não produz este erro.
+          activeWriter = ev.id === 2 && !!job.thread && rpcError.code === -32600
+            && rpcError.message === `thread ${job.thread.toLowerCase()} already has an active writer`;
+          return fail(rpcError.message);
+        }
         if (ev.id === 1) {
           io.send({ method: 'initialized' });
           io.send(job.thread
@@ -122,21 +129,37 @@ function createProtocol(job: CodexExecJob) {
 
 /** Roda um turno no app-server do Codex, sem opções que modifiquem o sandbox ou a confiança. */
 export function createCodexExecRunner(bin: string, opts: { env?: NodeJS.ProcessEnv; startTimeoutMs?: number; timeoutMs?: number } = {}): CodexExecRunner {
+  const queue = createCodexQueueRunner(bin, { env: opts.env });
   return (job) => {
     const fail = (error: string): HeadlessRun => ({ started: Promise.resolve({ ok: false, error }), finished: Promise.resolve({ ok: false, error, denied: [] }) });
     if (job.thread !== undefined && !THREAD_ID.test(job.thread)) return fail(tr('id de thread do Codex inválido'));
     if (!isAbsolute(job.codexHome)) return fail(tr('pasta da conta do Codex inválida'));
     if (!job.text.trim()) return fail(tr('o Codex precisa de um pedido'));
     if (!isAbsolute(job.cwd) || !insideRepo(job.cwd)) return fail(tr('escolha uma pasta dentro de um repositório Git para o Codex'));
-    return runHeadless(bin, ['app-server', '--listen', 'stdio://'], {
+    const { hasActiveWriter, ...protocol } = createProtocol(job);
+    const run = runHeadless(bin, ['app-server', '--listen', 'stdio://'], {
       cwd: job.cwd,
       env: { ...(opts.env ?? process.env), CODEX_HOME: job.codexHome },
       startTimeoutMs: opts.startTimeoutMs ?? CODEX_START_TIMEOUT_MS,
       timeoutMs: opts.timeoutMs ?? CODEX_TURN_TIMEOUT_MS,
-      ...createProtocol(job),
+      ...protocol,
       label: 'codex',
       stderrLine: (stderr) => firstLine(stderr.trim().split(/\r?\n/).at(-1)),
     });
+    const { thread, codexHome, text } = job;
+    if (!thread) return run;
+    // Só enfileira se a retomada foi recusada antes de enviar o pedido ao Codex.
+    const queued = run.started.then((start) => {
+      if (!start.ok && hasActiveWriter()) return queue({ thread, codexHome, text });
+    });
+    return {
+      pid: run.pid,
+      started: queued.then((result) => {
+        if (result?.ok) return { ok: true, id: thread };
+        return result ?? run.started;
+      }),
+      finished: queued.then((result) => result ? { ...result, denied: [] } : run.finished),
+    };
   };
 }
 

@@ -19,6 +19,8 @@ do meio (0.**3**.0).
 
 - **Aprovações no Novo agente do Codex.** O Habblaud bloqueia ações que exigem aprovação e mostra a recusa na atividade
   do agente, tanto no modo Node quanto no Docker. (#36)
+- **Mensagens ao Novo agente do Codex.** Se sobrar um arquivo de lock depois que o Codex fechar, a próxima instrução
+  retoma o mesmo thread. A fila só é usada quando o Codex confirma que há um escritor ativo. (#36)
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)

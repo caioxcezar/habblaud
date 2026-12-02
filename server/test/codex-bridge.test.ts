@@ -2,7 +2,7 @@
 // /api/codex/bridge/*): a trava das mensagens (recurso ligado + Host local), a rodada completa página → auxiliar →
 // codex queue (binário falso) → confirmação, e a conferência de cada mensagem antes de rodar o comando.
 import http from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +23,8 @@ import { MessageRegistry } from '../messages/registry';
 import { NameStore } from '../model/names';
 import { Office } from '../model/office';
 import { FAKE_CODEX_RUNS, fakeCodexCalls, writeFakeCodex } from './fake-codex';
-import { tempDir } from './fixtures';
+import { appendLines, tempDir, writeLines } from './fixtures';
+import { R } from './codex-fixtures';
 import { request } from './permission-server';
 
 setQuiet(true);
@@ -257,18 +258,23 @@ describe('filesRound (arquivos das entregas pelo auxiliar)', () => {
 });
 
 describe('spawnRound (agentes novos pelo auxiliar)', () => {
-  it('Codex no Docker: anuncia suporte, confirma o início, retoma o mesmo thread e respeita o lock do host', async () => {
+  it('Codex no Docker: anuncia suporte, confirma o início e retoma o rollout salvo com lock órfão', async () => {
     const s = await serve(true, new CodexExecBridge());
     const post = httpPost(s.port);
     const opened = vi.fn(async () => ({ ok: true as const }));
     const queue = vi.fn(async () => ({ ok: true as const }));
     let complete!: (outcome: HeadlessOutcome) => void;
     const first = new Promise<HeadlessOutcome>((resolve) => { complete = resolve; });
-    const exec = vi.fn((job: CodexExecJob) => ({
-      started: Promise.resolve({ ok: true as const, id: job.thread ?? THREAD }),
-      finished: job.thread ? Promise.resolve({ ok: true, denied: [] }) : first,
-    }));
-    const poll = () => spawnRound(post, opened, undefined, undefined, undefined, undefined, { exec, queue, once: true });
+    const day = join(codexHome, 'sessions', '2026', '12', '02');
+    const rollout = join(day, `rollout-2026-12-02T12-00-00-${THREAD}.jsonl`);
+    const exec = vi.fn((job: CodexExecJob) => {
+      if (job.thread) appendLines(rollout, [R.user(job.thread, 'turn-2', 'msg-2', job.text)]);
+      return {
+        started: Promise.resolve({ ok: true as const, id: job.thread ?? THREAD }),
+        finished: job.thread ? Promise.resolve({ ok: true, denied: [] }) : first,
+      };
+    });
+    const poll = () => spawnRound(post, opened, undefined, undefined, undefined, undefined, { exec, once: true });
     const send = (text: string) => request(s.base, '/api/messages', { method: 'POST', body: { agentId: MAIN, text } });
 
     await post('/api/host/spawn/poll', {});
@@ -289,6 +295,11 @@ describe('spawnRound (agentes novos pelo auxiliar)', () => {
     expect(s.headless.holds('codex', THREAD)).toBe(true);
     expect(opened).not.toHaveBeenCalled();
 
+    mkdirSync(day, { recursive: true });
+    writeLines(rollout, [R.meta(THREAD, { cwd: tmp.dir }), R.user(THREAD, 'turn-1', 'msg-1', 'primeiro')]);
+    mkdirSync(join(codexHome, 'thread-writer-locks'));
+    writeFileSync(join(codexHome, 'thread-writer-locks', `${THREAD}.lock`), '');
+
     const text = `${'a'.repeat(9000)}\n`;
     const second = await send(text);
     expect(second.status).toBe(201);
@@ -299,14 +310,8 @@ describe('spawnRound (agentes novos pelo auxiliar)', () => {
       [{ codexHome, cwd: tmp.dir, text, thread: THREAD }],
     ]);
     expect((await request(s.base, `/api/messages/${(second.json as { id: string }).id}`)).json).toMatchObject({ status: 'delivered' });
+    expect(readFileSync(rollout, 'utf8')).toContain(JSON.stringify(text));
     expect(queue).not.toHaveBeenCalled();
-
-    mkdirSync(join(codexHome, 'thread-writer-locks'));
-    writeFileSync(join(codexHome, 'thread-writer-locks', `${THREAD}.lock`), '');
-    expect((await send('no cliente aberto')).status).toBe(201);
-    await poll();
-    expect(queue).toHaveBeenCalledExactlyOnceWith({ codexHome, thread: THREAD, text: 'no cliente aberto' });
-    expect(exec).toHaveBeenCalledTimes(2);
   });
 
   it('com o claude: roda em segundo plano; pasta não confiável cai no app e diz por quê', async () => {

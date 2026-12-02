@@ -16,8 +16,8 @@
 // anexos) e transcreve o ditado com o Whisper local (whisper-cli + ffmpeg + modelo; ver server/dictation/whisper.ts).
 // Arquivos e ditado usam rodadas com espera: o Habblaud só responde quando chega trabalho (ou a cada 20 s).
 // Ctrl+C para parar.
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isClaudeDir } from '../server/accounts/detect';
 import { createCodexQueueRunner, findCodexBin, THREAD_ID, type CodexQueueResult, type CodexQueueRunner } from '../server/messages/codex';
@@ -25,7 +25,6 @@ import { tr } from '../shared/i18n';
 import { MESSAGE_MAX } from '../shared/messages';
 import { createCliRunner, createOpener, folderProblem, launch, parseProvider, parseSpawn, type CliRunner, type Opener, type SpawnHow } from '../server/spawn/spawn';
 import { createCodexExecRunner, type CodexExecRunner } from '../server/spawn/codex';
-import { LOCKS_DIR } from '../server/sources/codex/files';
 import { runnableClaudeBin } from '../server/claude-bin';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_SPAWN, attachmentsRoot, promptWithAttachments, safeFileName, writeAttachments, type Attachment } from '../server/spawn/attachments';
 import { createWhisperTranscriber, findWhisper, type Transcriber } from '../server/dictation/whisper';
@@ -228,14 +227,14 @@ export async function spawnRound(
   problem: (folder: string) => string | undefined = folderProblem,
   write: (id: string, files: readonly Attachment[]) => string[] = (id, files) => writeAttachments(attachmentsRoot(), id, files),
   cli?: CliRunner,
-  codex?: { exec: CodexExecRunner; queue: CodexQueueRunner; once?: boolean },
+  codex?: { exec: CodexExecRunner; once?: boolean },
 ): Promise<RoundResult> {
   const polled = await post('/api/host/spawn/poll', codex ? { codex: true } : {});
   if (!polled) return { state: 'down' };
   const list = rec(polled.json)?.spawns;
   if (polled.status !== 200 || !Array.isArray(list)) return { state: 'refused', status: polled.status };
   const turns = rec(polled.json)?.codex;
-  const running = codex && Array.isArray(turns) ? turns.map((raw) => codexTurn(post, raw, codex, log, problem, write)) : [];
+  const running = codex && Array.isArray(turns) ? turns.map((raw) => codexTurn(post, raw, codex.exec, log, problem, write)) : [];
   const results: BridgeResult[] = [];
   for (const raw of list) {
     const id = typeof rec(raw)?.id === 'string' ? (rec(raw)!.id as string) : '';
@@ -267,7 +266,7 @@ export async function spawnRound(
 async function codexTurn(
   post: Post,
   raw: unknown,
-  codex: { exec: CodexExecRunner; queue: CodexQueueRunner },
+  exec: CodexExecRunner,
   log: (line: string) => void,
   problem: (folder: string) => string | undefined,
   write: (id: string, files: readonly Attachment[]) => string[],
@@ -305,18 +304,10 @@ async function codexTurn(
   if ('error' in files) return failStart(files.error);
 
   try {
-    // O lock é do host, inclusive quando o container subiu sem montar thread-writer-locks/.
-    if (thread && existsSync(join(codexHome, LOCKS_DIR, `${thread.toLowerCase()}.lock`))) {
-      const queued = await codex.queue({ codexHome, thread, text: prompt });
-      if (!queued.ok) return failStart(queued.error);
-      await report({ stage: 'started', ok: true, thread });
-      await report({ stage: 'finished', ok: true, denied: [] });
-      return { id, ok: true };
-    }
     const badFolder = problem(folder);
     if (badFolder) return failStart(badFolder);
     const text = promptWithAttachments(prompt, files.length ? write(id, files) : []);
-    const run = codex.exec({ codexHome, cwd: folder, text, ...(thread ? { thread } : {}) });
+    const run = exec({ codexHome, cwd: folder, text, ...(thread ? { thread } : {}) });
     const start = await run.started;
     if (!start.ok) return failStart(start.error);
     await report({ stage: 'started', ok: true, thread: start.id });
@@ -418,7 +409,7 @@ async function main(): Promise<void> {
   }
   const bin = findCodexBin(process.env);
   const run = bin ? createCodexQueueRunner(bin) : undefined;
-  const codex = bin && run ? { exec: createCodexExecRunner(bin), queue: run, once: parsed.once } : undefined;
+  const codex = bin ? { exec: createCodexExecRunner(bin), once: parsed.once } : undefined;
   const open = createOpener();
   const claudeBin = runnableClaudeBin(process.env);
   const cli = claudeBin ? createCliRunner(claudeBin) : undefined;
