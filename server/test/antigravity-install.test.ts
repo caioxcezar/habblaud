@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildHookSpec, inspectInstalled, planInstall, planUninstall } from '../../scripts/antigravity-install';
+import { hookCommand, hookPathProblem } from '../../scripts/codex-install';
 import { antigravityDisabled, planAntigravityMounts, renderOverride } from '../../scripts/docker-up';
 
 const hookMod = (await import(pathToFileURL(resolve('mod/habblaud-antigravity/hook.mjs')).href)) as {
@@ -125,5 +126,33 @@ describe('docker-up antigravity mounts', () => {
     expect(yaml).toContain('\\"provider\\":\\"antigravity\\"');
     expect(yaml).toContain('target: "/antigravity/antigravity/brain"');
     expect(yaml).toContain('read_only: true');
+  });
+});
+
+// Mesma regra do Codex (scripts/codex-install.ts, hookCommand): no Windows, aspas duplas só com espaço no caminho.
+describe('antigravity-install no Windows (caminho com espaço)', () => {
+  const win = (...parts: string[]) => parts.join(String.fromCharCode(92));
+  const PLAIN = win('C:', 'Users', 'dev', 'habblaud', 'mod', 'habblaud-antigravity', 'hook.mjs');
+  const SPACED = win('C:', 'Users', 'Ana Maria', 'habblaud', 'mod', 'habblaud-antigravity', 'hook.mjs');
+
+  it('sem espaço, o comando da 1.2.0 (instalação existente fica como está); com espaço, aspas duplas e atualiza no lugar', () => {
+    const v120 = 'node C:/Users/dev/habblaud/mod/habblaud-antigravity/hook.mjs';
+    expect(hookCommand(PLAIN, win('C:', 'Program Files', 'nodejs', 'node.exe'), 'win32')).toBe(v120);
+    const installed = planInstall({}, v120);
+    if (installed.action !== 'install') throw new Error('expected install');
+    expect(planInstall(installed.file, hookCommand(PLAIN, undefined, 'win32')).action).toBe('none');
+
+    const spaced = hookCommand(SPACED, undefined, 'win32');
+    expect(spaced).toBe('node "C:/Users/Ana Maria/habblaud/mod/habblaud-antigravity/hook.mjs"');
+    const oldSpaced = planInstall({ outro: { Stop: [] } }, `node '${SPACED}'`);
+    if (oldSpaced.action !== 'install') throw new Error('expected install');
+    const upd = planInstall(oldSpaced.file, spaced);
+    if (upd.action !== 'install') throw new Error('expected update');
+    expect(upd.file.outro).toEqual({ Stop: [] });
+    expect(inspectInstalled(upd.file)).toEqual({ installed: true, command: spaced });
+    expect(hookPathProblem(SPACED, 'win32')).toBeUndefined();
+    expect(hookPathProblem(win('C:', 'Users', 'Ana Maria', '%APPDATA%', 'hook.mjs'), 'win32')).toBeDefined();
+    // Fora do Windows nada muda.
+    expect(hookCommand('/opt/habblaud/mod/habblaud-antigravity/hook.mjs', undefined, 'linux')).toBe('node "/opt/habblaud/mod/habblaud-antigravity/hook.mjs"');
   });
 });

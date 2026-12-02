@@ -14,6 +14,8 @@
 //   próxima vez que abre): lock criado há mais de STALE_LOCK_MS, rollout parado há mais de STALE_LOCK_MS (ou sem
 //   rollout) e nenhum evento de hook = fechada. Uma escrita nova no rollout (ou um hook) reabre. Limite conhecido:
 //   uma sessão aberta e esquecida por mais de 12 h sem nada novo também sai (volta ao primeiro sinal de vida);
+// - thread começado pelo Novo agente (`codex exec`; spawn/headless.ts): o lock só existe durante o turno, então ele
+//   continua presente enquanto o Habblaud o segura (opção `held`), mesmo depois do SessionEnd de cada turno;
 // - versão sem `thread-writer-locks/` (ou Docker sem a pasta montada): rollout modificado nos últimos 30 min;
 // - um evento de hook segura o agente presente por HOOK_PRESENCE_MS mesmo sem lock visível; SessionEnd fecha (se o
 //   lock também sumiu, ou depois de SESSION_END_GRACE_MS).
@@ -102,7 +104,19 @@ export interface CodexSourceOptions {
   tailBytes?: number;
   /** Desliga o fs.watch (testes). */
   watch?: boolean;
+  /**
+   * Thread começado ou retomado pelo Habblaud (Novo agente; spawn/headless.ts) que continua no escritório mesmo sem
+   * lock: o `codex exec` só segura o lock enquanto o turno roda (às vezes menos que LOCK_SETTLE_MS). Devolve os ids
+   * dos threads seguros da conta (`configDir` = a pasta da conta).
+   */
+  held?: (configDir: string) => readonly string[];
 }
+
+/**
+ * Por que o thread está presente: 'lock' (lock com idade suficiente), 'recent' (sem pasta de locks: rollout modificado
+ * há pouco), 'hook' (evento de hook recente) ou 'held' (conversa sem tela do Habblaud).
+ */
+type Presence = 'lock' | 'recent' | 'hook' | 'held';
 
 interface CodexAccount {
   id: string;
@@ -266,6 +280,21 @@ export class CodexSource implements AgentSource, CodexLive {
     return t?.inOffice ? t.rolloutPath : undefined;
   }
 
+  /**
+   * Thread de um agente principal no escritório: id, pasta da conta, projeto e se algum processo o carrega agora (há
+   * lock). Sem lock, ninguém consome a fila do `codex queue`; com lock, outro dono (o CLI ou o app) o tem aberto.
+   */
+  threadOf(agentId: string): { threadId: string; configDir: string; cwd?: string; locked: boolean } | undefined {
+    const t = this.threads.get(agentId);
+    if (!t?.inOffice || t.kind !== 'main') return undefined;
+    const cwd = this.cwdOf(t);
+    return { threadId: t.threadId, configDir: t.acc.configDir, ...(cwd ? { cwd } : {}), locked: !!t.acc.locks?.has(t.threadId) };
+  }
+
+  private isHeld(t: ThreadTracker): boolean {
+    return t.kind === 'main' && !!this.opts.held?.(t.acc.configDir).includes(t.threadId);
+  }
+
   terminalParser(agentId: string): TerminalParser | undefined {
     return this.threads.has(agentId) ? createCodexTerminalParser() : undefined;
   }
@@ -329,10 +358,10 @@ export class CodexSource implements AgentSource, CodexLive {
 
   /**
    * Threads presentes de uma conta e por quê: 'lock' (lock com idade suficiente), 'recent' (sem pasta de locks:
-   * rollout modificado há pouco) ou 'hook' (evento de hook recente).
+   * rollout modificado há pouco), 'hook' (evento de hook recente) ou 'held' (conversa sem tela do Habblaud).
    */
-  private presentThreads(acc: CodexAccount, now: number): Map<string, 'lock' | 'recent' | 'hook'> {
-    const out = new Map<string, 'lock' | 'recent' | 'hook'>();
+  private presentThreads(acc: CodexAccount, now: number): Map<string, Presence> {
+    const out = new Map<string, Presence>();
     acc.locks = readLocks(acc.dir);
     if (acc.locks) {
       this.watchDir(`${acc.dir}${sep}${LOCKS_DIR}`);
@@ -358,6 +387,10 @@ export class CodexSource implements AgentSource, CodexLive {
       if (t.acc !== acc || out.has(t.threadId)) continue;
       if (t.lastHookAt !== undefined && now - t.lastHookAt < HOOK_PRESENCE_MS) out.set(t.threadId, 'hook');
     }
+    // Conversas sem tela do Habblaud: presentes mesmo que o lock tenha durado pouco demais para ser visto.
+    for (const threadId of this.opts.held?.(acc.configDir) ?? []) {
+      if (!out.has(threadId) && isThreadId(threadId) && this.threads.get(`${acc.id}:${threadId}`)?.kind !== 'sub') out.set(threadId, 'held');
+    }
     return out;
   }
 
@@ -378,7 +411,7 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   /** Um ciclo de um thread presente: acha/lê o rollout e decide se ele está (ou continua) no escritório. */
-  private syncThread(t: ThreadTracker, via: 'lock' | 'recent' | 'hook', now: number, boot: boolean): void {
+  private syncThread(t: ThreadTracker, via: Presence, now: number, boot: boolean): void {
     delete t.missingSince;
     if (t.inOffice && !this.opts.office.has(t.key)) t.inOffice = false; // saiu do escritório (graça encerrada)
     this.pump(t, boot);
@@ -390,7 +423,7 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   /** O thread deve estar no escritório agora? Entra, sai ou muda de sala conforme o caso. */
-  private reconcile(t: ThreadTracker, now: number, via?: 'lock' | 'recent' | 'hook'): void {
+  private reconcile(t: ThreadTracker, now: number, via?: Presence): void {
     const want = this.wanted(t, now, via);
     if (!want) {
       if (t.inOffice) this.leave(t);
@@ -399,14 +432,15 @@ export class CodexSource implements AgentSource, CodexLive {
     if (!t.inOffice) this.enter(t, now);
   }
 
-  private wanted(t: ThreadTracker, now: number, via?: 'lock' | 'recent' | 'hook'): boolean {
+  private wanted(t: ThreadTracker, now: number, via?: Presence): boolean {
     if (t.kind === 'internal') return false;
     const hookRecent = t.lastHookAt !== undefined && now - t.lastHookAt < HOOK_PRESENCE_MS;
     // SessionEnd: fecha, a não ser que algo novo tenha acontecido depois.
     if (t.endedAt !== undefined) {
       const lock = t.acc.locks?.get(t.threadId);
       const newer = (t.lastHookAt ?? 0) > t.endedAt || (t.lastWriteAt ?? 0) > t.endedAt + 1_000 || (lock?.createdAt ?? 0) > t.endedAt;
-      if (newer) delete t.endedAt;
+      // O `codex exec` do Habblaud encerra a sessão ao fim de cada turno, mas a conversa continua com o Habblaud.
+      if (newer || this.isHeld(t)) delete t.endedAt;
       else if (!lock || now - t.endedAt >= SESSION_END_GRACE_MS) return false;
     }
     if (!hookRecent && via === 'lock') {

@@ -7745,6 +7745,10 @@ html.is-replay #world {
   color: var(--ui-muted);
 }
 
+.ui-spawn__providers {
+  margin: 4px 0 2px;
+}
+
 .ui-spawn__prompt {
   resize: vertical;
   min-height: 84px;
