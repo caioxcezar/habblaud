@@ -10,8 +10,15 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Novo agente do Codex no Docker.** Com `HABBLAUD_PTY=1` e `npm run codex:bridge` rodando no host, o escritório
+  oferece o Codex no acesso local. A caixa de mensagens envia a próxima instrução ao mesmo thread. (#36)
+
 ### Corrigido
 
+- **Aprovações no Novo agente do Codex.** O Habblaud bloqueia ações que exigem aprovação e mostra a recusa na atividade
+  do agente, tanto no modo Node quanto no Docker. (#36)
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)

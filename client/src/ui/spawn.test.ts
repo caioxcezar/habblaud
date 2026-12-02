@@ -10,7 +10,7 @@ describe('ferramenta do Novo agente', () => {
     expect(spawnProviders([])).toEqual(['claude']);
     expect(spawnProviders(undefined)).toEqual(['claude']);
     expect(providerLabel('codex')).toBe('Codex');
-    expect(spawnHint('codex')).toMatch(/codex exec/);
+    expect(spawnHint('codex')).toMatch(/repositório Git/);
     expect(spawnHint('claude')).toMatch(/Claude Code em segundo plano/);
   });
 });

@@ -1,9 +1,8 @@
-// Um turno de um agente sem tela (`codex exec --json`, `codex exec resume --json`; spawn/codex.ts): roda o binário sem
+// Um turno de um agente sem tela: roda o binário sem
 // shell, lê os eventos JSONL do stdout à medida que chegam e conta duas coisas:
 // - `started`: o processo disse o id da conversa (o thread do Codex), ou desistiu antes disso;
 // - `finished`: o turno terminou (ok, erro e ferramentas negadas).
-// Quem interpreta os eventos é o `parse` de cada ferramenta. Sem shell, com prazo (o processo é morto ao vencer), stdin
-// fechado (o `codex exec` leria o pedido do stdin se ele ficasse aberto) e um teto por linha.
+// Quem interpreta os eventos é o `parse` de cada ferramenta. Sem shell, com prazo e um teto por linha.
 import { spawn } from 'node:child_process';
 import { tr } from '../../shared/i18n';
 import { firstLine } from '../messages/codex';
@@ -41,6 +40,11 @@ export interface HeadlessState {
   denied: string[];
 }
 
+export interface HeadlessInput {
+  send: (message: Record<string, unknown>) => void;
+  close: () => void;
+}
+
 export interface HeadlessRunOptions {
   cwd: string;
   env?: NodeJS.ProcessEnv;
@@ -49,7 +53,9 @@ export interface HeadlessRunOptions {
   /** Prazo para dizer o id da conversa (depois disso, o processo é morto e conta como falha). */
   startTimeoutMs: number;
   /** Lê um evento JSON do stdout. */
-  parse: (ev: Record<string, unknown>, state: HeadlessState) => void;
+  parse: (ev: Record<string, unknown>, state: HeadlessState, input: HeadlessInput) => void;
+  /** Abre stdin para um protocolo de ida e volta. */
+  initialize?: (input: HeadlessInput) => void;
   /** Nome da ferramenta nas mensagens de erro ("codex", "agy"). */
   label: string;
   /** A linha do stderr que explica a falha (padrão: a primeira não vazia). */
@@ -81,7 +87,7 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
 
   let child: ReturnType<typeof spawn>;
   try {
-    child = spawn(bin, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false });
+    child = spawn(bin, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: [opts.initialize ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, shell: false });
   } catch {
     // Argumento que não dá para passar a um processo (ex.: caractere NUL no texto).
     const error = tr('o texto tem caracteres que não dá para mandar ao {0}', [opts.label]);
@@ -90,6 +96,15 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
     return run;
   }
   run.pid = child.pid;
+  const input: HeadlessInput = {
+    send: (message) => {
+      if (child.stdin?.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
+    },
+    close: () => child.stdin?.end(),
+  };
+  child.stdin?.on('error', () => {
+    // O processo pode fechar stdin antes de stdout/stderr. O evento close dá o resultado.
+  });
 
   let timedOut: 'start' | 'turn' | undefined;
   let spawnError: NodeJS.ErrnoException | undefined;
@@ -128,7 +143,7 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
     if (!isObj(ev)) return;
     const had = state.id;
     try {
-      opts.parse(ev, state);
+      opts.parse(ev, state, input);
     } catch {
       // evento estranho: ignora
     }
@@ -177,8 +192,8 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
       outcome = { ok: false, error: tr('o {0} não começou a conversa em {1} s', [opts.label, Math.round(opts.startTimeoutMs / 1_000)]), denied: state.denied };
     } else if (timedOut === 'turn') {
       outcome = { ok: false, error: tr('o {0} não terminou o turno em {1} min', [opts.label, Math.round(opts.timeoutMs / 60_000)]), denied: state.denied };
-    } else if (code === 0 && (state.done || !state.error)) {
-      // O fim do turno vale mais que um erro avisado no meio (ex.: "Reconnecting... 1/5" do Codex, que se recupera).
+    } else if (code === 0 && (state.done || (!opts.initialize && !state.error))) {
+      // O fim do turno vale mais que um erro avisado no meio.
       outcome = { ok: true, denied: state.denied };
     } else {
       const error = state.error ?? (opts.stderrLine ?? firstLine)(stderr) ?? tr('o {0} falhou (código {1})', [opts.label, String(code ?? '?')]);
@@ -187,5 +202,6 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
     resolveStarted(state.id ? { ok: true, id: state.id } : { ok: false, error: outcome.error ?? tr('o {0} não começou a conversa', [opts.label]) });
     resolveFinished(outcome);
   });
+  opts.initialize?.(input);
   return run;
 }

@@ -17,8 +17,8 @@
 // auxiliar do host (npm run codex:bridge) busca em POST /api/codex/bridge/poll e confirma em
 // POST /api/codex/bridge/ack. Mesmos estados, prazos e limites; canMessage = há entregador (o binário no modo Node ou
 // o auxiliar visto há até PRESENCE_MS). `delivered` = entrou na fila da sessão (entra quando ela ficar ociosa).
-// Exceção: thread começado pelo Novo agente (`codex exec`, spawn/codex.ts) que nenhum processo carrega agora (sem
-// lock). Ninguém consumiria a fila, então a mensagem vai por `codex exec resume <thread>` (opção `codex.exec`), um
+// Exceção: thread começado pelo Novo agente (spawn/codex.ts) que nenhum processo carrega agora (sem lock).
+// Ninguém consumiria a fila, então a mensagem abre outro turno no mesmo thread (opção `codex.exec`), um
 // turno por vez: enquanto o turno anterior rodado daqui não termina, o agente não recebe outra. `delivered` = o turno
 // começou; erro do fim do turno vira atividade no agente, como no Antigravity.
 //
@@ -90,17 +90,17 @@ export interface CodexDeliveryOptions {
   run?: CodexQueueRunner;
   /** Pasta CODEX_HOME (caminho do host: AccountInfo.configDir) de uma conta do Codex. */
   homeOf: (account: string) => string | undefined;
-  /** Threads sem tela do Habblaud (Novo agente): retomados por `codex exec resume` em vez do `codex queue`. */
+  /** Threads sem tela do Habblaud (Novo agente): retomados pelo app-server do Codex em vez do `codex queue`. */
   exec?: CodexExecDelivery;
 }
 
-/** Entrega por `codex exec resume` aos threads sem tela do Habblaud (spawn/headless.ts). */
+/** Entrega pelo app-server do Codex aos threads sem tela do Habblaud (spawn/headless.ts). */
 export interface CodexExecDelivery {
   /**
-   * Thread do agente que o Habblaud segura e ninguém carrega agora: o alvo do `codex exec resume`. 'busy' = um turno
-   * rodado daqui ainda não terminou; undefined = não é desses (vai pelo `codex queue`).
+   * Thread do agente que o Habblaud segura e ninguém carrega agora: o alvo da retomada. 'busy' = um turno
+   * rodado daqui ainda não terminou; 'unavailable' = o auxiliar sumiu; undefined = vai pelo `codex queue`.
    */
-  target: (agentId: string) => { thread: string; cwd: string; codexHome: string } | 'busy' | undefined;
+  target: (agentId: string) => { thread: string; cwd: string; codexHome: string } | 'busy' | 'unavailable' | undefined;
   /** Roda o turno (e o registra no host). */
   run: (job: CodexExecJob) => HeadlessRun;
 }
@@ -165,7 +165,7 @@ interface Entry {
   demo?: boolean;
   /** Mensagem a um agente do Codex: sai pelo entregador do Codex ('node' = o servidor rodou; 'bridge' = o auxiliar). */
   codex?: true;
-  via?: 'node' | 'bridge';
+  via?: 'node' | 'bridge' | 'exec';
   /** Mensagem a um agente do Antigravity: sai pelo entregador do agy. */
   agy?: true;
   /** Falhou por falta de confirmação: uma confirmação atrasada ainda corrige a situação. */
@@ -290,7 +290,10 @@ export class MessageRegistry {
 
   canMessage(agentId: string): boolean {
     const a = this.opts.office.get(agentId);
-    if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main' && this.opts.codex?.exec?.target(agentId) !== 'busy';
+    if (a?.provider === 'codex') {
+      const target = this.opts.codex?.exec?.target(agentId);
+      return this.codexAvailable() && present(a) && a.kind === 'main' && target !== 'busy' && target !== 'unavailable';
+    }
     if (a?.provider === 'antigravity') {
       const g = this.opts.antigravity;
       return !!g && present(a) && a.kind === 'main' && !this.agyBusy(agentId) && !!g.target(agentId);
@@ -422,6 +425,7 @@ export class MessageRegistry {
     for (const e of this.messages.values()) {
       if (out.length >= INBOX_BATCH) break;
       if (!e.codex || e.msg.status !== 'queued' || busy.has(e.msg.agentId)) continue;
+      if (c.exec?.target(e.msg.agentId)) continue;
       busy.add(e.msg.agentId);
       const target = this.codexTarget(e, now);
       if (!target) continue;
@@ -472,7 +476,7 @@ export class MessageRegistry {
       else if (e.msg.status === 'queued' && a.sessionId !== e.target) this.fail(e, now, ERR_SESSION_CHANGED);
       else if (e.msg.status === 'queued' && now - e.msg.createdAt >= this.queuedTimeoutMs) {
         this.fail(e, now, e.agy ? ERR_AGY_BUSY : !e.codex ? ERR_NOT_FETCHED : this.opts.codex?.run ? ERR_CODEX_SLOW : ERR_CODEX_NOT_FETCHED);
-      } else if (e.msg.status === 'sent' && now - (e.sentAt ?? now) >= this.sentTimeoutMs) {
+      } else if (e.msg.status === 'sent' && e.via !== 'exec' && now - (e.sentAt ?? now) >= this.sentTimeoutMs) {
         this.fail(e, now, e.codex ? ERR_CODEX_NOT_CONFIRMED : e.agy ? ERR_AGY_REFUSED : ERR_NOT_CONFIRMED);
         e.late = true;
       }
@@ -514,27 +518,26 @@ export class MessageRegistry {
   }
 
   /**
-   * Modo Node: roda `codex queue` para a próxima mensagem de cada agente do Codex (uma por vez por agente, na ordem;
-   * a seguinte sai quando a anterior termina).
+   * Retoma os threads sem tela (no Node ou pelo auxiliar). No modo Node também roda `codex queue`
+   * para as outras sessões. Uma mensagem por vez por agente, na ordem.
    */
   private pumpCodex(): void {
-    const run = this.opts.codex?.run;
-    if (!run) return;
+    const { run, exec } = this.opts.codex ?? {};
+    if (!run && !exec) return;
     const busy = new Set<string>();
     for (const e of this.messages.values()) if (e.codex && e.msg.status === 'sent') busy.add(e.msg.agentId);
     const now = this.now();
     for (const e of this.messages.values()) {
       if (!e.codex || e.msg.status !== 'queued' || busy.has(e.msg.agentId)) continue;
       busy.add(e.msg.agentId);
-      const target = this.codexTarget(e, now);
-      if (!target) continue;
-      const exec = this.opts.codex?.exec;
       const headless = exec?.target(e.msg.agentId);
       // Turno anterior rodado daqui ainda em andamento: espera (o prazo da fila vale do mesmo jeito).
-      if (headless === 'busy') continue;
+      if (headless === 'busy' || headless === 'unavailable' || (!run && !headless)) continue;
+      const target = this.codexTarget(e, now);
+      if (!target) continue;
       this.setStatus(e, 'sent', now);
       e.sentAt = now;
-      e.via = 'node';
+      e.via = headless ? 'exec' : 'node';
       if (exec && headless) {
         const agentId = e.msg.agentId;
         this.opts.office.markDirty();
@@ -549,7 +552,7 @@ export class MessageRegistry {
         );
         continue;
       }
-      run({ codexHome: target.codexHome, thread: target.thread, text: e.text }).then(
+      run?.({ codexHome: target.codexHome, thread: target.thread, text: e.text }).then(
         (r) => this.codexDone(e, r),
         (err: unknown) => this.codexDone(e, { ok: false, error: errMsg(err) }),
       );
@@ -607,7 +610,7 @@ export class MessageRegistry {
     }
   }
 
-  /** O `codex exec resume` começou o turno (entregue) ou foi recusado logo de cara. */
+  /** A retomada começou o turno (entregue) ou foi recusada logo de cara. */
   private codexExecStarted(e: Entry, r: HeadlessStart): void {
     if (this.messages.get(e.msg.id) !== e || e.msg.status !== 'sent') return;
     const now = this.now();
@@ -615,7 +618,7 @@ export class MessageRegistry {
     else this.fail(e, now, truncate(r.error, ERROR_MAX) || ERR_CODEX_REFUSED);
   }
 
-  /** Fim do turno do `codex exec resume`: libera o agente e conta no agente o erro que a página não vê. */
+  /** Fim do turno retomado: libera o agente e conta no agente o erro que a página não vê. */
   private codexExecFinished(agentId: string, msgId: string, o: HeadlessOutcome): void {
     this.opts.office.markDirty();
     const delivered = this.messages.get(msgId)?.msg.status === 'delivered';

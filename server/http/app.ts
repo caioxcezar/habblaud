@@ -17,7 +17,8 @@ import type { Hub } from './sse';
 import { handleStatsRoute } from './stats';
 import type { TerminalStreams } from './terminal';
 import { tr } from '../../shared/i18n';
-import type { SpawnService } from '../spawn/spawn';
+import { parseProvider, type SpawnService } from '../spawn/spawn';
+import type { CodexExecBridge } from '../spawn/codex-bridge';
 import { ATTACHMENT_BODY_MAX, parseAttachment, type AttachmentStore } from '../spawn/attachments';
 import type { SpawnFolder } from '../spawn/folders';
 import { AUDIO_BODY_MAX, type DictationService } from '../dictation/dictation';
@@ -74,6 +75,7 @@ export interface ApiDeps {
   antigravityLive?: HookLive;
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
+  codexExecBridge?: CodexExecBridge;
   /** Pastas sugeridas no "Novo agente" (GET /api/spawn/folders; spawn/folders.ts): projetos recentes. */
   spawnFolders?: () => Promise<SpawnFolder[]>;
   /** Anexos do "Novo agente" (POST /api/spawn/attachments; spawn/attachments.ts). */
@@ -526,7 +528,9 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       const spawn = deps.spawn;
       if (!spawn) sendJson(res, 403, { error: tr('novo agente pelo escritório desligado') });
       else if (!trusted(req, 'spawn')) sendJson(res, 403, { error: denied(req, tr('agentes novos só são abertos pelo próprio computador (http://localhost)')) });
-      else if (path === '/api/spawn' && isRead) sendJson(res, 200, { available: spawn.available(), mode: spawn.mode(), providers: spawn.providers() });
+      else if (path === '/api/spawn' && isRead) sendJson(res, 200, {
+        available: spawn.available(), mode: spawn.mode(), providers: spawn.providers().filter((p) => p !== 'codex' || !isRemote(req)),
+      });
       else if (path === '/api/spawn/folders') {
         if (!isRead) methodNotAllowed(res, 'GET');
         else (deps.spawnFolders ?? (async () => []))().then((folders) => sendJson(res, 200, { folders }), (err) => fail(res, err));
@@ -548,6 +552,9 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (path === '/api/spawn' && method === 'POST') {
         readJson(req)
           .then((body) => {
+            if (isRemote(req) && parseProvider(body) === 'codex') {
+              return sendJson(res, 403, { error: tr('agentes novos só são abertos pelo próprio computador (http://localhost)') });
+            }
             const r = spawn.submit(body);
             if ('spawn' in r) return sendJson(res, 201, r.spawn);
             sendJson(res, r.error === 'invalid' ? 400 : r.error === 'too-many' ? 429 : 409, { error: r.reason });
@@ -652,12 +659,17 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (!trusted(req) || (!deps.inDocker && !isLoopbackAddress(req.socket.remoteAddress))) {
         sendJson(res, 403, { error: denied(req, tr('só o auxiliar do próprio computador')) });
       } else if (path === '/api/host/spawn/poll') {
-        req.resume();
-        sendJson(res, 200, { spawns: spawn.poll() });
+        readJson(req)
+          .then((body) => {
+            const codex = (body as { codex?: unknown } | null)?.codex === true ? deps.codexExecBridge?.poll() : undefined;
+            sendJson(res, 200, { spawns: spawn.poll(), ...(codex ? { codex } : {}) });
+          })
+          .catch((err) => fail(res, err));
       } else {
         readJson(req)
           .then((body) => {
             spawn.ack(body);
+            deps.codexExecBridge?.ack((body as { codex?: unknown } | null)?.codex);
             sendJson(res, 200, { ok: true });
           })
           .catch((err) => fail(res, err));

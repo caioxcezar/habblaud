@@ -4,7 +4,7 @@
 // digitado. O pedido pode levar anexos (POST /api/spawn/attachments, um por arquivo, antes do pedido) e ser ditado
 // (ui/dictation.ts, Whisper local no Mac). Pasta que o Claude Code não conhece cai no app (Enter lá).
 // Ferramenta (issue #36): GET /api/spawn diz quais dá para começar aqui; com mais de uma, o painel mostra a escolha
-// (Claude Code ou Codex). O Codex roda sozinho a partir do pedido (`codex exec`) e recebe as instruções seguintes pela
+// (Claude Code ou Codex). O Codex roda sozinho a partir do pedido e recebe as instruções seguintes pela
 // caixa de mensagens do agente.
 import { tr } from '../../../shared/i18n';
 import { isDemoId } from '../../../shared/timeline';
@@ -47,7 +47,7 @@ export function spawnHint(p: SpawnProvider): string {
     return tr('Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.');
   }
   return p === 'codex'
-    ? tr('Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.')
+    ? tr('Começa um agente do Codex num repositório Git. As instruções seguintes vão pela caixa de mensagens do agente. Ações que precisam de aprovação ficam bloqueadas. O sandbox é o da sua configuração do Codex.')
     : tr('Começa na hora uma sessão do Claude Code em segundo plano no computador, na pasta escolhida; as permissões chegam aqui. Pasta que o Claude Code ainda não conhece abre no app do Claude e espera o Enter lá. Anexos vão para ~/.habblaud/attachments e o pedido leva os caminhos.');
 }
 

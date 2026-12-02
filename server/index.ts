@@ -52,7 +52,9 @@ import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
 import { createCodexExecRunner, createCodexLauncher, type CodexExecRunner } from './spawn/codex';
-import { HeadlessHost } from './spawn/headless';
+import { CodexExecBridge } from './spawn/codex-bridge';
+import { HeadlessHost, type HeldConversation } from './spawn/headless';
+import type { HeadlessOutcome } from './spawn/headless-run';
 import { runnableClaudeBin } from './claude-bin';
 import { AttachmentStore } from './spawn/attachments';
 import { recentFolders } from './spawn/folders';
@@ -160,13 +162,26 @@ const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 // Conversas sem tela começadas pelo Novo agente (spawn/headless.ts): ficam no escritório entre um turno e outro, para
 // receber as instruções seguintes. Erro do turno do pedido inicial vira atividade no agente (o das mensagens, o
-// registro de mensagens conta).
+// registro de mensagens conta). Um turno curto pode terminar antes de a fonte ler o rollout pela primeira vez.
+const spawnNotices = new Map<string, { c: Readonly<HeldConversation>; o: HeadlessOutcome; at: number }>();
 const headless = new HeadlessHost({
   onFinished: (c, o, kind) => {
-    if (kind !== 'spawn' || (o.ok && !o.denied.length)) return;
-    const agentId = office.list().find((a) => a.kind === 'main' && a.provider === c.provider && a.sessionId === c.id)?.id;
-    if (!agentId) return;
-    const at = Date.now();
+    if (kind !== 'spawn') return;
+    office.markDirty();
+    if (!o.ok || o.denied.length) spawnNotices.set(`${c.provider}:${c.id}`, { c, o, at: Date.now() });
+  },
+});
+function publishSpawnNotices(): void {
+  if (!spawnNotices.size) return;
+  const agentList = office.list();
+  for (const [key, { c, o, at }] of spawnNotices) {
+    if (!headless.holds(c.provider, c.id, c.home)) {
+      spawnNotices.delete(key);
+      continue;
+    }
+    const agentId = agentList.find((a) => a.kind === 'main' && a.provider === c.provider && a.sessionId === c.id)?.id;
+    if (!agentId) continue;
+    spawnNotices.delete(key);
     if (o.denied.length) {
       const text = c.provider === 'codex' ? tr('Precisou de permissão: continue no Codex') : tr('Precisou de permissão: continue no Antigravity');
       office.addActivity(agentId, { id: `${agentId}#spawn:denied`, kind: 'error', icon: '⛔', text, detail: o.denied.join(', '), at, error: true }, false);
@@ -174,8 +189,8 @@ const headless = new HeadlessHost({
     if (!o.ok) {
       office.addActivity(agentId, { id: `${agentId}#spawn:error`, kind: 'error', icon: '⚠️', text: tr('O turno pelo Habblaud falhou'), ...(o.error ? { detail: o.error } : {}), at, error: true }, false);
     }
-  },
-});
+  }
+}
 const codex = codexDirs.length
   ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home, held: (configDir) => headless.heldIds('codex', configDir) })
   : undefined;
@@ -324,11 +339,15 @@ const ptyOptIn = isTruthy(ptyFlag);
 const spawnOn = config.messages && ptyOptIn;
 const attachments = spawnOn ? new AttachmentStore() : undefined;
 const spawnBin = config.inDocker ? undefined : runnableClaudeBin(process.env);
-// Codex no Novo agente (issue #36): `codex exec` neste computador, na conta principal do Codex (a primeira pasta
-// achada: CODEX_HOME ou ~/.codex). Precisa do binário, da fonte do Codex (para o agente aparecer) e do modo Node.
+// Codex no Novo agente (issue #36): app-server neste computador, na conta principal do Codex (a primeira pasta
+// achada: CODEX_HOME ou ~/.codex). Precisa da fonte do Codex e de um binário local ou no auxiliar do host.
 const codexExec: CodexExecRunner | undefined = spawnOn && codexBin && codex ? createCodexExecRunner(codexBin) : undefined;
-const codexLauncher = codexExec
-  ? createCodexLauncher({ run: codexExec, codexHome: () => codex?.accountEntries()[0]?.detected.configDir, host: headless })
+const codexExecBridge = spawnOn && config.inDocker && codex ? new CodexExecBridge() : undefined;
+const runHostCodex = codexExecBridge?.run.bind(codexExecBridge);
+const runCodex = codexExec ?? runHostCodex;
+const codexHome = () => codex?.accountEntries()[0]?.detected.configDir;
+const codexLauncher = runCodex
+  ? createCodexLauncher({ run: runCodex, codexHome, host: headless })
   : undefined;
 // Antigravity no Novo agente (issue #37): `agy -p` neste computador, numa conversa nova do Antigravity CLI. Precisa do
 // agy, da fonte do Antigravity e do entregador de mensagens da #18 (é por ele que vão as instruções seguintes).
@@ -338,7 +357,12 @@ const agyLauncher =
 const spawn = spawnOn
   ? new SpawnService(
       config.inDocker
-        ? { attachments }
+        ? {
+            attachments,
+            hostCodex: codexExecBridge && codexLauncher
+              ? { available: () => !!codexHome() && codexExecBridge.available(), launch: codexLauncher }
+              : undefined,
+          }
         : {
             opener: createOpener(),
             cli: spawnBin ? createCliRunner(spawnBin) : undefined,
@@ -360,17 +384,20 @@ const messages = config.messages
       codex: {
         run: codexBin ? createCodexQueueRunner(codexBin) : undefined,
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
-        exec: codexExec
+        exec: runCodex
           ? {
               target: (agentId) => {
                 const t = codex?.threadOf(agentId);
                 if (!t || !headless.holds('codex', t.threadId, t.configDir)) return undefined;
                 if (headless.busy('codex', t.threadId)) return 'busy';
-                // Com lock, outro processo (o CLI ou o app) abriu o thread: ele consome o `codex queue`.
                 const held = headless.get('codex', t.threadId);
-                return t.locked || !held ? undefined : { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
+                if (!held) return undefined;
+                // No Docker o auxiliar confere o lock no host antes de decidir se precisa retomar o thread.
+                if (!codexExecBridge && t.locked) return undefined;
+                if (codexExecBridge && !codexExecBridge.available()) return 'unavailable';
+                return { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
               },
-              run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, codexExec(job), 'message'),
+              run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, runCodex(job), 'message'),
             }
           : undefined,
       },
@@ -471,6 +498,7 @@ if (modService) {
 const ticker = setInterval(() => {
   try {
     office.tick();
+    publishSpawnNotices();
   } catch (err) {
     log.warnOnce(`tick:${errMsg(err)}`, tr('Falha no relógio do escritório: {0}', [errMsg(err)]));
   }
@@ -499,6 +527,7 @@ const api = createApiHandler({
   pty: ptys ? createPtyRoutes(ptys) : undefined,
   ptyAvailability,
   spawn,
+  codexExecBridge,
   attachments,
   dictation,
   deliveries,
@@ -671,7 +700,7 @@ server.listen(config.port, config.host, () => {
           ? tr('   Novo agente: ligado ({0} --bg; pasta ainda não confiável abre no app do Claude).', [spawnBin])
           : tr('   Novo agente: ligado, só pelo app do Claude (claude não encontrado no PATH).'),
   );
-  if (codexLauncher) log.info(tr('   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).', [codexBin!]));
+  if (codexExec && codexBin) log.info(tr('   Novo agente do Codex: ligado ({0} app-server).', [codexBin]));
   if (agyLauncher) log.info(tr('   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).', [agyBin!]));
   log.info(timeline ? tr('   Linha do tempo (timelapse): gravando em {0}.', [timelineDir]) : tr('   Linha do tempo (timelapse): gravação desligada (HABBLAUD_TIMELINE).'));
   log.info(tr('   Responder pelo escritório: {0}.', [config.terminal ? tr('ligado (precisa do mod: npm run mod:install; ou do hook antigo: npm run hooks:install)') : tr('desligado (mesma trava do terminal)')]));

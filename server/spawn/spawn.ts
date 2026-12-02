@@ -8,12 +8,12 @@
 // - modo Node: o próprio servidor;
 // - Docker: o auxiliar do host (scripts/codex-bridge.ts, npm run codex:bridge) busca os pedidos em
 //   POST /api/host/spawn/poll, confere a pasta, roda e confirma em POST /api/host/spawn/ack.
-// Provedores (issues #36 e #37): o corpo pode trazer `provider` ('claude', o padrão, 'codex' ou 'antigravity'). Os
-// outros rodam só no modo Node e precisam de pedido: `codex exec --json` (spawn/codex.ts) ou `agy -p` (spawn/
-// antigravity.ts) na pasta, e a conversa fica com o Habblaud (spawn/headless.ts) para receber as instruções seguintes
+// Provedores (issues #36 e #37): o corpo pode trazer `provider` ('claude', o padrão, 'codex' ou 'antigravity').
+// Codex e Antigravity precisam de pedido: `codex app-server` (spawn/codex.ts, também pelo auxiliar) ou `agy -p`
+// (spawn/antigravity.ts, modo Node) na pasta. A conversa fica com o Habblaud para receber as instruções seguintes
 // pela caixa de mensagens. GET /api/spawn diz quais estão disponíveis aqui.
 // Anexos (spawn/attachments.ts): quem roda grava os arquivos em ~/.habblaud/attachments/ e põe os caminhos no fim
-// do pedido. Sem shell (execFile), com prazo, e o pedido vai depois de `--` (nunca vira opção nem subcomando).
+// do pedido. Os comandos rodam sem shell e com prazo.
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -217,6 +217,11 @@ export interface SpawnServiceOptions {
   cli?: CliRunner;
   /** Modo Node: os outros provedores disponíveis aqui (ex.: o Codex, se o binário existe). */
   launchers?: Partial<Record<Exclude<SpawnProvider, 'claude'>, ProviderLauncher>>;
+  /** Docker: executa o Codex no host, onde também são gravados os anexos. */
+  hostCodex?: {
+    available: () => boolean;
+    launch: (req: SpawnRequest, files: readonly Attachment[]) => Promise<LaunchResult>;
+  };
   /** Confere a pasta antes de abrir no modo direto (padrão: statSync). */
   folderProblem?: (folder: string) => string | undefined;
   /** Anexos enviados antes do pedido (POST /api/spawn/attachments); ausente = pedidos sem anexos. */
@@ -247,11 +252,12 @@ export class SpawnService {
     return this.opts.opener ? 'direct' : 'host';
   }
 
-  /** Provedores que dá para começar agora (o Claude primeiro). No Docker, só o Claude, pelo auxiliar do host. */
+  /** Provedores que dá para começar agora (o Claude primeiro). */
   providers(): SpawnProvider[] {
     if (!this.available()) return [];
     const out: SpawnProvider[] = ['claude'];
     if (this.opts.opener) for (const p of SPAWN_PROVIDERS) if (p !== 'claude' && this.opts.launchers?.[p]) out.push(p);
+    if (!this.opts.opener && this.opts.hostCodex?.available()) out.push('codex');
     return out;
   }
 
@@ -282,6 +288,13 @@ export class SpawnService {
     const entry: Entry = { info, req, provider, files, at: this.now() };
     this.entries.set(info.id, entry);
     if (this.opts.opener) void this.openDirect(entry, this.opts.opener);
+    else if (provider === 'codex' && this.opts.hostCodex) {
+      entry.info.status = 'sent';
+      void this.opts.hostCodex.launch(req, files).then(
+        (result) => this.resolve(entry, result),
+        (err: unknown) => this.resolve(entry, { ok: false, error: String(err).slice(0, ERROR_MAX) }),
+      );
+    }
     return { spawn: { ...info } };
   }
 

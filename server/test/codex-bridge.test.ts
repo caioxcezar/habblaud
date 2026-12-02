@@ -2,12 +2,16 @@
 // /api/codex/bridge/*): a trava das mensagens (recurso ligado + Host local), a rodada completa página → auxiliar →
 // codex queue (binário falso) → confirmação, e a conferência de cada mensagem antes de rodar o comando.
 import http from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkMessage, dictationRound, filesRound, httpPost, parseArgs, round, spawnRound, type Post } from '../../scripts/codex-bridge';
-import { spawnUrl } from '../spawn/spawn';
+import { SpawnService, spawnUrl } from '../spawn/spawn';
+import { createCodexLauncher, type CodexExecJob } from '../spawn/codex';
+import { CodexExecBridge } from '../spawn/codex-bridge';
+import { HeadlessHost } from '../spawn/headless';
+import type { HeadlessOutcome } from '../spawn/headless-run';
 import { AccountsService } from '../accounts/service';
 import { createApiHandler } from '../http/app';
 import { createRequestGuard } from '../http/guard';
@@ -42,7 +46,7 @@ afterEach(async () => {
 });
 
 /** Office + Hub + rotas de verdade, com um agente do Codex e o registro das mensagens SEM o modo Node (como no Docker). */
-async function serve(enabled = true): Promise<{ base: string; port: number; office: Office; registry?: MessageRegistry }> {
+async function serve(enabled = true, codexExecBridge?: CodexExecBridge) {
   const late: { registry?: MessageRegistry } = {};
   const office = new Office({
     names: new NameStore(null),
@@ -55,11 +59,31 @@ async function serve(enabled = true): Promise<{ base: string; port: number; offi
     messages: enabled ? () => late.registry?.reachable() ?? new Set() : undefined,
   });
   const hub = new Hub(office, { throttleMs: 10 });
-  const registry = enabled ? new MessageRegistry({ office, codex: { homeOf: () => codexHome }, tickMs: 20 }) : undefined;
+  const headless = new HeadlessHost();
+  const spawn = codexExecBridge ? new SpawnService({
+    hostCodex: {
+      available: () => codexExecBridge.available(),
+      launch: createCodexLauncher({ run: codexExecBridge.run.bind(codexExecBridge), codexHome: () => codexHome, host: headless }),
+    },
+  }) : undefined;
+  const registry = enabled ? new MessageRegistry({
+    office, tickMs: 20,
+    codex: {
+      homeOf: () => codexHome,
+      exec: codexExecBridge ? {
+        target: (id) => {
+          if (id !== MAIN || !headless.holds('codex', THREAD)) return undefined;
+          if (headless.busy('codex', THREAD)) return 'busy';
+          return { thread: THREAD, cwd: tmp.dir, codexHome };
+        },
+        run: (job) => headless.track('codex', THREAD, { cwd: job.cwd, home: job.codexHome }, codexExecBridge.run(job), 'message'),
+      } : undefined,
+    },
+  }) : undefined;
   late.registry = registry;
   registry?.start();
   const accounts = new AccountsService({ dirs: [], home: tmp.dir, env: {}, onChange: () => {} });
-  const api = createApiHandler({ office, hub, accounts, sources: () => [], version: 't', inDocker: true, terminal: true, messages: registry ? createMessageRoutes(registry) : undefined });
+  const api = createApiHandler({ office, hub, accounts, spawn, codexExecBridge, sources: () => [], version: 't', inDocker: true, terminal: true, messages: registry ? createMessageRoutes(registry) : undefined });
   const guard = createRequestGuard({ allowedHosts: new Set(['habblaud.lan']) });
   const server = http.createServer((req, res) => {
     if (guard(req, res)) return;
@@ -75,7 +99,7 @@ async function serve(enabled = true): Promise<{ base: string; port: number; offi
       server.closeAllConnections();
       server.close(() => ok());
     });
-  return { base: `http://127.0.0.1:${port}`, port, office, registry };
+  return { base: `http://127.0.0.1:${port}`, port, office, registry, headless };
 }
 
 describe('rotas do auxiliar do Codex', () => {
@@ -233,6 +257,58 @@ describe('filesRound (arquivos das entregas pelo auxiliar)', () => {
 });
 
 describe('spawnRound (agentes novos pelo auxiliar)', () => {
+  it('Codex no Docker: anuncia suporte, confirma o início, retoma o mesmo thread e respeita o lock do host', async () => {
+    const s = await serve(true, new CodexExecBridge());
+    const post = httpPost(s.port);
+    const opened = vi.fn(async () => ({ ok: true as const }));
+    const queue = vi.fn(async () => ({ ok: true as const }));
+    let complete!: (outcome: HeadlessOutcome) => void;
+    const first = new Promise<HeadlessOutcome>((resolve) => { complete = resolve; });
+    const exec = vi.fn((job: CodexExecJob) => ({
+      started: Promise.resolve({ ok: true as const, id: job.thread ?? THREAD }),
+      finished: job.thread ? Promise.resolve({ ok: true, denied: [] }) : first,
+    }));
+    const poll = () => spawnRound(post, opened, undefined, undefined, undefined, undefined, { exec, queue, once: true });
+    const send = (text: string) => request(s.base, '/api/messages', { method: 'POST', body: { agentId: MAIN, text } });
+
+    await post('/api/host/spawn/poll', {});
+    expect((await request(s.base, '/api/spawn')).json).toMatchObject({ providers: ['claude'] });
+    await poll();
+    expect((await request(s.base, '/api/spawn')).json).toMatchObject({ providers: ['claude', 'codex'] });
+    await round(post, queue);
+    const start = await request(s.base, '/api/spawn', { method: 'POST', body: { provider: 'codex', folder: tmp.dir, prompt: 'primeiro' } });
+    expect(start.status).toBe(201);
+    const id = (start.json as { id: string }).id;
+    expect((await post('/api/host/spawn/poll', {}))?.json).toEqual({ spawns: [] });
+    const launched = poll();
+    await vi.waitFor(() => expect(s.headless.busy('codex', THREAD)).toBe(true));
+    expect((await request(s.base, `/api/spawn/${id}`)).json).toMatchObject({ status: 'opened', how: 'cli' });
+    expect((await send('muito cedo')).status).toBe(409);
+    complete({ ok: true, denied: [] });
+    await launched;
+    expect(s.headless.holds('codex', THREAD)).toBe(true);
+    expect(opened).not.toHaveBeenCalled();
+
+    const text = `${'a'.repeat(9000)}\n`;
+    const second = await send(text);
+    expect(second.status).toBe(201);
+    expect((await post('/api/codex/bridge/poll', {}))?.json).toEqual({ messages: [] });
+    await poll();
+    expect(exec.mock.calls).toEqual([
+      [{ codexHome, cwd: tmp.dir, text: 'primeiro' }],
+      [{ codexHome, cwd: tmp.dir, text, thread: THREAD }],
+    ]);
+    expect((await request(s.base, `/api/messages/${(second.json as { id: string }).id}`)).json).toMatchObject({ status: 'delivered' });
+    expect(queue).not.toHaveBeenCalled();
+
+    mkdirSync(join(codexHome, 'thread-writer-locks'));
+    writeFileSync(join(codexHome, 'thread-writer-locks', `${THREAD}.lock`), '');
+    expect((await send('no cliente aberto')).status).toBe(201);
+    await poll();
+    expect(queue).toHaveBeenCalledExactlyOnceWith({ codexHome, thread: THREAD, text: 'no cliente aberto' });
+    expect(exec).toHaveBeenCalledTimes(2);
+  });
+
   it('com o claude: roda em segundo plano; pasta não confiável cai no app e diz por quê', async () => {
     const calls: Array<[string, unknown]> = [];
     const post: Post = async (path, body) => {
