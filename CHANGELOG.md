@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar
+  a conta do App ou da CLI. A leitura de travas de presença do Linux usa caminhos POSIX. (#24)
+
 ## [1.7.0] - 2026-12-02
 
 ### Adicionado

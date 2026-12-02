@@ -6,7 +6,7 @@
 // o `.lock` nem tenta adquirir `flock` (não interfere no `agy`) e compara o inode resolvido pelo fd (funciona em
 // btrfs, onde `stat.dev` do subvolume difere do superbloco em `/proc/locks`). Em outros sistemas devolve `null`.
 import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix } from 'node:path';
 import { isConversationId } from './transcript';
 
 export const PRESENCE_DIR = 'presence';
@@ -65,7 +65,7 @@ function defaultCanonical(p: string): string {
   try {
     return realpathSync(p).replace(/\/+$/, '');
   } catch {
-    return resolve(p).replace(/\/+$/, '');
+    return posix.resolve(p).replace(/\/+$/, '');
   }
 }
 
@@ -102,7 +102,7 @@ export function readPresenceLocks(
   const watched: Array<{ prefix: string; locks: Map<string, number> }> = [];
 
   for (const accDir of accountDirs) {
-    const pDir = join(accDir, PRESENCE_DIR);
+    const pDir = posix.join(accDir, PRESENCE_DIR);
     if (!isDir(pDir)) continue;
     const locks = new Map<string, number>();
     result.set(accDir, locks);
