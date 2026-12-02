@@ -23,6 +23,9 @@ do meio (0.**3**.0).
   evitando que o supervisor relance o worker depois do encerramento ou da tomada. **Encerrar** também espera o processo
   sair e escala para encerramento forçado quando o sinal inicial é ignorado (em vez de responder sucesso na hora), e
   pedidos simultâneos de encerramento compartilham a mesma execução.
+- **Caixa de mensagem em sessões do Antigravity abertas fora do Habblaud:** não exibe mais o aviso nem o botão de
+  instalar o plugin `habblaud-mensagens` (do Claude Code) — agora mostra a dica correta do Antigravity, além de usar
+  as dicas, estados de entrega e mensagens de prazo do Antigravity na caixa.
 
 ## [1.6.0] - 2026-12-01
 
