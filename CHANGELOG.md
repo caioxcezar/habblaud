@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log. (#49)
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+
 ## [1.6.0] - 2026-12-01
 
 ### Adicionado
