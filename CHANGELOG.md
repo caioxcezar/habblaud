@@ -24,6 +24,8 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar
+  a conta do App ou da CLI. A leitura de travas de presença do Linux usa caminhos POSIX. (#24)
 - **Aprovações no Novo agente do Codex.** O Habblaud bloqueia ações que exigem aprovação e mostra a recusa na atividade
   do agente, tanto no modo Node quanto no Docker. (#36)
 - **Mensagens ao Novo agente do Codex.** Se sobrar um arquivo de lock depois que o Codex fechar, a próxima instrução
