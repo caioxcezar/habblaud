@@ -21,7 +21,8 @@ export function collectKeys(root = ROOT): Map<string, string[]> {
       if (statSync(p).isDirectory()) {
         if (name !== 'node_modules' && name !== 'dist' && name !== 'locales') walk(p);
       } else if (p.endsWith('.ts') && !p.endsWith('.test.ts') && name !== 'i18n-check.ts') {
-        const src = readFileSync(p, 'utf8');
+        // O JavaScript converte CRLF e CR em LF dentro de templates literais.
+        const src = readFileSync(p, 'utf8').replace(/\r\n?/g, '\n');
         for (const m of src.matchAll(re)) {
           const key = unescapeJs(m[2]);
           const line = src.slice(0, m.index).split('\n').length;

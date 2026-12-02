@@ -7,7 +7,7 @@ import { getLocale, LOCALES } from '../../shared/i18n';
 describe('textos do aplicativo desktop', () => {
   it('src-tauri/locales.json está em dia (senão: npm run desktop:strings)', () => {
     const onDisk = readFileSync(join(import.meta.dirname, '..', '..', DESKTOP_LOCALES_FILE), 'utf8');
-    expect(onDisk).toBe(desktopLocalesJson());
+    expect(onDisk.replace(/\r\n/g, '\n')).toBe(desktopLocalesJson());
   });
 
   it('todo idioma tem os mesmos ids, com as mesmas lacunas, e o idioma ativo volta ao que era', () => {
