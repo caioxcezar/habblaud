@@ -34,11 +34,16 @@ export function destinationLabel(destination: string): string {
 }
 
 /**
- * "volta ao terminal em 4 min" (quando o hook desiste de esperar). `seconds` conta os segundos no último minuto
- * (o prazo do Codex é de segundos).
+ * "volta ao terminal em 4 min" (quando o hook desiste de esperar) ou "recusa em 4 min" (sem terminal, como o
+ * Antigravity ACP). `seconds` conta os segundos no último minuto (o prazo do Codex é de segundos).
  */
-export function expiryText(expiresAt: number, now: number, seconds = false): string {
+export function expiryText(expiresAt: number, now: number, seconds = false, noTerminal = false): string {
   const left = expiresAt - now;
+  if (noTerminal) {
+    if (left <= 0) return tr('recusando…');
+    if (left < 60_000) return seconds ? tr('recusa em {0} s', [Math.ceil(left / 1_000)]) : tr('recusa em menos de 1 min');
+    return tr('recusa em {0}', [formatDuration(left)]);
+  }
   if (left <= 0) return tr('voltando ao terminal…');
   if (left < 60_000) return seconds ? tr('volta ao terminal em {0} s', [Math.ceil(left / 1_000)]) : tr('volta ao terminal em menos de 1 min');
   return tr('volta ao terminal em {0}', [formatDuration(left)]);
@@ -47,14 +52,21 @@ export function expiryText(expiresAt: number, now: number, seconds = false): str
 /** Aviso do cartão de um pedido do Codex. */
 export const CODEX_PERMISSION_NOTE = tr('No Codex, a aprovação só aparece no terminal depois que você responder aqui ou o prazo acabar.');
 
+/** Aviso do cartão de um pedido do Antigravity (via ACP, sem terminal local). */
+export const ANTIGRAVITY_PERMISSION_NOTE = tr('Agente do Antigravity sem terminal: sem resposta até o prazo, a ação é recusada.');
+
 /** O que o cartão oferece para um pedido (muda com a ferramenta). */
 export interface PermissionOptions {
-  /** "Aprovar e não perguntar de novo" (as sugestões do Claude Code). */
+  /** "Aprovar e não perguntar de novo" (as sugestões do Claude Code ou `allow_always` do ACP). */
   always: boolean;
   /** "Interromper o agente" junto com a recusa. */
   interrupt: boolean;
+  /** Mostra formulário de motivo ao recusar (falso = recusa direta no clique). */
+  reason: boolean;
   /** Recusar só com motivo. */
   reasonRequired: boolean;
+  /** Oferece "Responder no terminal" (falso = agente sem terminal, como o Antigravity ACP). */
+  terminal: boolean;
   /** Prazo contado em segundos no último minuto. */
   seconds: boolean;
   /** Aviso curto embaixo da prévia ('' = nenhum). */
@@ -62,13 +74,20 @@ export interface PermissionOptions {
 }
 
 export function permissionOptions(p: Pick<PermissionRequestInfo, 'provider' | 'suggestions'>, agent: Pick<AgentInfo, 'kind' | 'background'>): PermissionOptions {
-  if (p.provider === 'codex') return { always: false, interrupt: false, reasonRequired: true, seconds: true, note: CODEX_PERMISSION_NOTE };
+  if (p.provider === 'codex') {
+    return { always: false, interrupt: false, reason: true, reasonRequired: true, terminal: true, seconds: true, note: CODEX_PERMISSION_NOTE };
+  }
+  if (p.provider === 'antigravity') {
+    return { always: !!p.suggestions?.length, interrupt: false, reason: false, reasonRequired: false, terminal: false, seconds: false, note: ANTIGRAVITY_PERMISSION_NOTE };
+  }
   // Subagente em segundo plano: o Claude Code só mostra o diálogo depois que o hook responde.
   const blocking = agent.kind === 'sub' && !!agent.background;
   return {
     always: !!p.suggestions?.length,
     interrupt: true,
+    reason: true,
     reasonRequired: false,
+    terminal: true,
     seconds: false,
     note: blocking ? tr('Este subagente roda em segundo plano: o terminal só mostra o pedido depois que você responder aqui ou escolher “Responder no terminal”.') : '',
   };
@@ -96,9 +115,9 @@ export function focusPermission(ctx: UiContext, agentId: string): void {
 /** A página foi aberta pelo próprio computador? (a regra antiga; quem decide agora é o servidor, ver net/access.ts) */
 export const isLocalHostname = isLoopbackHostname;
 
-/** Pedido que se responde escolhendo (as perguntas do AskUserQuestion), não aprovando. O Codex nunca pergunta. */
+/** Pedido que se responde escolhendo (as perguntas do AskUserQuestion), não aprovando. Só o Claude Code usa. */
 export function isQuestionRequest(p: Pick<PermissionRequestInfo, 'tool' | 'questions' | 'provider'> | undefined): boolean {
-  return !!p && p.provider !== 'codex' && p.tool === ASK_TOOL && !!p.questions?.length;
+  return !!p && p.provider !== 'codex' && p.provider !== 'antigravity' && p.tool === ASK_TOOL && !!p.questions?.length;
 }
 
 /** O que está marcado numa pergunta do cartão: as opções (posições do original) e o "Outro" (marcado, e o texto). */
@@ -213,8 +232,8 @@ export class PermissionCard {
   private interrupt: HTMLInputElement;
   private interruptRow: HTMLElement;
   private denySubmit: HTMLButtonElement;
-  /** O que o cartão oferece para o pedido atual (Claude Code ou Codex). */
-  private opts: PermissionOptions = { always: false, interrupt: true, reasonRequired: false, seconds: false, note: '' };
+  /** O que o cartão oferece para o pedido atual (Claude Code, Codex ou Antigravity). */
+  private opts: PermissionOptions = { always: false, interrupt: true, reason: true, reasonRequired: false, terminal: true, seconds: false, note: '' };
   private status: HTMLElement;
   private remote: HTMLElement;
   /** Perguntas do AskUserQuestion, montadas uma vez por pedido (a seleção sobrevive aos snapshots). */
@@ -242,7 +261,16 @@ export class PermissionCard {
       this.sendAnswer();
     });
     this.askForm.addEventListener('change', () => this.syncAnswer());
-    this.denyBtn = h('button', { class: 'ui-btn ui-perm__btn ui-perm__btn--deny', type: 'button', attrs: { 'aria-expanded': 'false' }, on: { click: () => this.toggleDeny() } }, tr('✕ Recusar…'));
+    this.denyBtn = h(
+      'button',
+      {
+        class: 'ui-btn ui-perm__btn ui-perm__btn--deny',
+        type: 'button',
+        attrs: { 'aria-expanded': 'false' },
+        on: { click: () => (this.opts.reason ? this.toggleDeny() : void this.send({ behavior: 'deny' })) },
+      },
+      tr('✕ Recusar…'),
+    );
     this.terminalBtn = h(
       'button',
       { class: 'ui-btn ui-perm__btn', type: 'button', title: tr('O Habblaud deixa este pedido de lado: vale o que você responder no terminal'), on: { click: () => this.send({ behavior: 'terminal' }) } },
@@ -327,6 +355,7 @@ export class PermissionCard {
     const now = this.ctx.now();
     const opts = (this.opts = permissionOptions(p, agent));
     const codex = p.provider === 'codex';
+    const antigravity = p.provider === 'antigravity';
     this.el.classList.toggle('is-codex', codex);
     const ask = isQuestionRequest(p);
     const kind = ask ? 'ask' : 'perm';
@@ -338,12 +367,14 @@ export class PermissionCard {
     setText(this.title, ask ? (p.questions!.length > 1 ? tr('Perguntas para você') : tr('Pergunta para você')) : tr('Pede permissão'));
     const by = p.subagent ? tr(' · subagente {0}', [p.subagent]) : '';
     setText(this.what, ask ? tr('Aqui ou no terminal: vale a primeira resposta{0}', [by]) :`${p.icon} ${p.text}${by}`);
-    setText(this.timer, expiryText(p.expiresAt, now, opts.seconds));
+    setText(this.timer, expiryText(p.expiresAt, now, opts.seconds, !opts.terminal));
     setTitle(
       this.timer,
-      codex
-        ? tr('Pedido feito às {0}. Sem resposta aqui até {1}, o Codex segue sem a decisão do escritório e pede a aprovação no terminal.', [formatClock(p.createdAt), formatClock(p.expiresAt)])
-        : tr('Pedido feito às {0}. Sem resposta aqui até {1}, o Habblaud devolve o pedido ao terminal.', [formatClock(p.createdAt), formatClock(p.expiresAt)]),
+      antigravity
+        ? tr('Pedido feito às {0}. Sem resposta aqui até {1}, a ação é recusada.', [formatClock(p.createdAt), formatClock(p.expiresAt)])
+        : codex
+          ? tr('Pedido feito às {0}. Sem resposta aqui até {1}, o Codex segue sem a decisão do escritório e pede a aprovação no terminal.', [formatClock(p.createdAt), formatClock(p.expiresAt)])
+          : tr('Pedido feito às {0}. Sem resposta aqui até {1}, o Habblaud devolve o pedido ao terminal.', [formatClock(p.createdAt), formatClock(p.expiresAt)]),
     );
 
     // Pergunta: o formulário com as opções no lugar do título da ferramenta e da prévia dos argumentos.
@@ -373,9 +404,17 @@ export class PermissionCard {
     setText(this.queue, p.queued ? tr('+{0} {1} deste agente na fila', [p.queued, p.queued === 1 ? tr('pedido') : tr('pedidos')]) : '');
 
     setHidden(this.remote, this.isLocal());
+    setText(
+      this.remote,
+      opts.terminal
+        ? tr('Para responder por aqui, abra o Habblaud por http://localhost (ou 127.0.0.1). Por enquanto, responda no terminal.')
+        : tr('Para responder por aqui, abra o Habblaud por http://localhost (ou 127.0.0.1) ou libere permissões no acesso remoto.'),
+    );
     const busy = this.isBusy();
     setHidden(this.approveBtn, ask);
     setHidden(this.answerBtn, !ask);
+    setHidden(this.terminalBtn, !opts.terminal);
+    setText(this.denyBtn, opts.reason ? tr('✕ Recusar…') : tr('✕ Recusar'));
     for (const b of [this.approveBtn, this.denyBtn, this.terminalBtn]) b.disabled = busy;
     for (const el of this.askForm.querySelectorAll('input')) el.disabled = busy;
     if (ask) this.syncAnswer();
@@ -387,7 +426,7 @@ export class PermissionCard {
     this.suggestions.sync(opts.always ? (p.suggestions ?? []) : []);
     for (const b of this.suggestions.container.querySelectorAll('button')) b.disabled = busy;
     setHidden(this.always, ask || !opts.always || this.phase === 'deny');
-    setHidden(this.denyForm, this.phase !== 'deny');
+    setHidden(this.denyForm, !opts.reason || this.phase !== 'deny');
     setHidden(this.interruptRow, !opts.interrupt);
     setAttr(
       this.reason,
@@ -465,7 +504,9 @@ export class PermissionCard {
     try {
       error = await this.ctx.store.decidePermission(id, d);
     } catch {
-      error = tr('Não foi possível falar com o Habblaud. Responda no terminal.');
+      error = this.opts.terminal
+        ? tr('Não foi possível falar com o Habblaud. Responda no terminal.')
+        : tr('Não foi possível falar com o Habblaud. Tente novamente.');
     }
     if (this.id !== id) return;
     if (error) {

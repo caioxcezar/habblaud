@@ -421,6 +421,60 @@ describe('AntigravitySource & AntigravityHistory', () => {
       toolCalls: 4,
       subagents: 1,
     });
+    expect(office.get(agentId)?.status).toBe('working');
+
+    // finishTurn lê o fim do transcript e tira de 'working' imediatamente (sem esperar WORKING_QUIET_MS).
+    source.finishTurn(CONV_ID);
+    expect(office.get(agentId)?.status).toBe('idle');
+
+    source.stop();
+  });
+
+  it('closedConversation aceita conversa segurada pelo Habblaud mesmo sem travas legíveis (/proc/locks ausente)', () => {
+    const root = makeTmp();
+    const agyDir = join(root, '.gemini', 'antigravity-cli');
+    const repo = join(root, 'repo');
+    mkdirSync(repo, { recursive: true });
+    const now = 1_776_850_000_000;
+    const transcript = transcriptFileOf(agyDir, CONV_ID);
+    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: new Date(now).toISOString(),
+        content: 'Oi',
+      })}\n`,
+    );
+
+    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(join(root, 'names.json')),
+      version: '1.0.0',
+      startedAt: now,
+      accounts: (s) => accounts.list(s),
+      sources: () => [],
+      accountName: (id) => accounts.find(id)?.detected.name,
+    });
+
+    const source = new AntigravitySource({
+      accounts,
+      office,
+      dirs: [agyDir],
+      env: {},
+      home: root,
+      pollMs: 60_000,
+      now: () => now,
+      readLocks: () => null,
+      held: () => [{ id: CONV_ID, cwd: repo }],
+    });
+    source.start();
+
+    const agentId = `antigravity-cli:${CONV_ID}`;
+    expect(source.closedConversation(agentId, () => false)).toEqual({ conversationId: CONV_ID, cwd: repo });
 
     source.stop();
   });

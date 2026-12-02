@@ -542,6 +542,23 @@ export class AntigravitySource implements AgentSource, HookLive {
     return this.accounts.find((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli')?.configDir;
   }
 
+  /**
+   * Chamado quando um turno rodado pelo Habblaud (`agy acp`) termina: lê as últimas linhas do transcript e tira o
+   * agente de `working` na hora (sem esperar WORKING_QUIET_MS se o turno acabou sem resposta final de texto).
+   */
+  finishTurn(conversationId: string): void {
+    const now = this.now();
+    for (const [id, t] of this.tracked) {
+      if (t.conversationId !== conversationId) continue;
+      this.readTail(t);
+      if (t.entered && t.state.status === 'working') {
+        t.state.status = 'idle';
+        t.lastStatusAt = now;
+        this.opts.office.setStatus(id, 'idle');
+      }
+    }
+  }
+
   /** Conversas que o Habblaud segura nesta conta (id → pasta). */
   private heldOf(acc: AntigravityAccount): Map<string, string> {
     const out = new Map<string, string>();
@@ -564,8 +581,8 @@ export class AntigravitySource implements AgentSource, HookLive {
     if (foreign(t.lockPid)) return undefined;
     if (foreign(t.pid) && this.isAlive(t.pid!)) return undefined;
     if (t.lastHookAt && this.now() - t.lastHookAt < HOOK_QUIET_MS && (t.lastHookPid === undefined || !isOwn(t.lastHookPid))) return undefined;
-    // Sem trava legível, só um PID conhecido (já morto ou do Habblaud) prova que a conversa fechou.
-    if (!t.locksKnown && t.pid === undefined) return undefined;
+    // Sem trava legível, só um PID conhecido (já morto ou do Habblaud) ou uma conversa segurada pelo Habblaud prova que fechou.
+    if (!t.locksKnown && t.pid === undefined && !this.heldOf(t.account).has(t.conversationId)) return undefined;
     return { conversationId: t.conversationId, cwd: t.cwd };
   }
 
