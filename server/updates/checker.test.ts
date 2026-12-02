@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { log, setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
@@ -7,10 +8,11 @@ import { compareVersions, MANUAL_GAP_MS, parseGithubRepo, parseVersion, UpdateCh
 
 setQuiet(true);
 
-const REPO = 'marmottajr/habblaud';
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO = 'caioxcezar/habblaud';
 const RELEASE = {
   tag_name: 'v0.3.0',
-  html_url: 'https://github.com/marmottajr/habblaud/releases/tag/v0.3.0',
+  html_url: 'https://github.com/caioxcezar/habblaud/releases/tag/v0.3.0',
   published_at: '2026-10-08T12:00:00Z',
 };
 
@@ -66,12 +68,23 @@ describe('versões', () => {
 
 describe('parseGithubRepo', () => {
   it('aceita as formas do campo repository', () => {
-    expect(parseGithubRepo('marmottajr/habblaud')).toBe(REPO);
-    expect(parseGithubRepo('github:marmottajr/habblaud')).toBe(REPO);
-    expect(parseGithubRepo('https://github.com/marmottajr/habblaud')).toBe(REPO);
-    expect(parseGithubRepo({ type: 'git', url: 'git+https://github.com/marmottajr/habblaud.git' })).toBe(REPO);
-    expect(parseGithubRepo('git@github.com:marmottajr/habblaud.git')).toBe(REPO);
-    expect(parseGithubRepo('git+ssh://git@github.com/marmottajr/habblaud.git')).toBe(REPO);
+    expect(parseGithubRepo('caioxcezar/habblaud')).toBe(REPO);
+    expect(parseGithubRepo('github:caioxcezar/habblaud')).toBe(REPO);
+    expect(parseGithubRepo('https://github.com/caioxcezar/habblaud')).toBe(REPO);
+    expect(parseGithubRepo({ type: 'git', url: 'git+https://github.com/caioxcezar/habblaud.git' })).toBe(REPO);
+    expect(parseGithubRepo('git@github.com:caioxcezar/habblaud.git')).toBe(REPO);
+    expect(parseGithubRepo('git+ssh://git@github.com/caioxcezar/habblaud.git')).toBe(REPO);
+  });
+
+  it('o package.json aponta para o repositório do fork', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      repository?: unknown;
+      homepage?: unknown;
+      bugs?: { url?: unknown };
+    };
+    expect(parseGithubRepo(pkg.repository)).toBe(REPO);
+    expect(pkg.homepage).toBe(`https://github.com/${REPO}#readme`);
+    expect(pkg.bugs?.url).toBe(`https://github.com/${REPO}/issues`);
   });
 
   it('recusa o que não é um repositório do GitHub', () => {

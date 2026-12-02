@@ -6,9 +6,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/marmottajr/habblaud.git"
+    "url": "git+https://github.com/caioxcezar/habblaud.git"
   },
-  "homepage": "https://github.com/marmottajr/habblaud#readme",
+  "homepage": "https://github.com/caioxcezar/habblaud#readme",
+  "bugs": {
+    "url": "https://github.com/caioxcezar/habblaud/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.12"

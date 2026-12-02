@@ -1,7 +1,7 @@
 # Novidades
 
 O que entrou em cada versão do Habblaud. Cada versão tem a sua seção aqui, e o texto dela vira as notas da
-[release no GitHub](https://github.com/marmottajr/habblaud/releases) (`npm run release`), que o Habblaud abre em
+[release no GitHub](https://github.com/caioxcezar/habblaud/releases) (`npm run release`), que o Habblaud abre em
 **Configurações › Sobre › Ver o que mudou**.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e os números seguem o
@@ -9,6 +9,13 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e
 do meio (0.**3**.0).
 
 ## [Não lançado]
+
+### Alterado
+
+- **Identidade do fork:** o aviso de versão nova, o `package.json` (`repository`, `homepage`, `bugs`), o `CONTRIBUTING.md`,
+  o cabeçalho do `CHANGELOG.md` e os `README`s nos quatro idiomas agora apontam para o repositório do fork
+  (`caioxcezar/habblaud`) e suas releases e issues, com seção de créditos ao projeto original (`marmottajr/habblaud`) e
+  preservação da licença MIT e das referências históricas. (#44)
 
 ### Corrigido
 

@@ -137,7 +137,7 @@ solo.
 ### 1. Descarga el proyecto
 
 ```bash
-git clone https://github.com/marmottajr/habblaud.git
+git clone https://github.com/caioxcezar/habblaud.git
 cd habblaud
 npm install
 ```
@@ -333,7 +333,7 @@ la vista en la red). En modo Node: `HABBLAUD_REMOTE_PORT` y `HABBLAUD_REMOTE_HOS
 ### Actualizar
 
 La versión en uso aparece en la barra superior, junto a "Conectado", y en **Configuración › Acerca de**. Cada 6 horas,
-Habblaud revisa en GitHub si salió una versión nueva (las [releases](https://github.com/marmottajr/habblaud/releases)
+Habblaud revisa en GitHub si salió una versión nueva (las [releases](https://github.com/caioxcezar/habblaud/releases)
 de este repositorio). Cuando sale, aparece el sello verde **Nueva versión** en lugar del número, con un aviso y un
 punto en el botón de configuración. En **Acerca de** están el enlace a lo que cambió y el botón **Comprobar ahora**
 (las notas de cada versión también están en el [`CHANGELOG.md`](CHANGELOG.md)). Para actualizar:
@@ -381,8 +381,8 @@ npm run docker:up        # tira o container codetown e copia os dados do volume 
 - **Navegador:** las preferencias y las monedas pasan a las claves nuevas la primera vez que se abre la página.
 - **Variables:** las `CODETOWN_*` ya no funcionan; renómbralas a `HABBLAUD_*` en el `.env` (p. ej., `HABBLAUD_BIND`). El
   servidor y `docker:up` avisan cuando encuentran una antigua.
-- **Repositorio:** ahora es `github.com/marmottajr/habblaud` (GitHub redirige la dirección antigua). Para ajustar el
-  clon: `git remote set-url origin https://github.com/marmottajr/habblaud.git`. La carpeta local puede seguir con el
+- **Repositorio:** para seguir este fork, usa `github.com/caioxcezar/habblaud`. Para ajustar el
+  clon: `git remote set-url origin https://github.com/caioxcezar/habblaud.git`. La carpeta local puede seguir con el
   nombre antiguo.
 - Las copias de seguridad del `settings.json` hechas antes del cambio conservan el nombre
   `settings.json.codetown-backup-<data>`.
@@ -1051,7 +1051,7 @@ los pasa al contenedor.
   (`habblaud-mensagens`) está separado justamente porque actúa: escribe en la sesión lo que enviaste desde la oficina.
 - **Solo local, por defecto:** el servidor solo acepta conexiones de la propia computadora; abrirlo a la red local es
   opcional. No hay telemetría. La única llamada externa es la comprobación de versión nueva: cada 6 horas, una
-  consulta anónima, sin token, a la API pública de GitHub (`api.github.com/repos/marmottajr/habblaud/releases/latest`).
+  consulta anónima, sin token, a la API pública de GitHub (`api.github.com/repos/caioxcezar/habblaud/releases/latest`).
   No envía nada sobre tus sesiones; GitHub ve solo tu IP y la versión en uso, que va en el `User-Agent`.
   `HABBLAUD_UPDATE_CHECK=0` desactiva la consulta.
   [Habblaud World](#habblaud-world) (activado por defecto) solo envía algo al servidor del mundo después de que crees la
@@ -1402,6 +1402,17 @@ el marcador y los movimientos quedan guardados en el navegador (cada navegador t
 se sortean ahí) y se olvidan tres días después de que el agente se va.
 
 > Todo esto es teatro de Habblaud: nada cambia en los agentes de Claude Code, que siguen trabajando con normalidad.
+
+## Créditos y proyecto original
+
+Este repositorio (`caioxcezar/habblaud`) es un fork mantenido con su propio ciclo de releases y desarrollo, basado en el
+proyecto original [**Habblaud**](https://github.com/marmottajr/habblaud), creado por
+[Márcio Junior](https://github.com/marmottajr) con la colaboración de sus
+[contribuidores](https://github.com/marmottajr/habblaud/graphs/contributors).
+
+El proyecto sigue distribuido bajo la [licencia MIT](LICENSE). Para reportar errores, sugerir mejoras o contribuir a
+este fork, consulta la [guía de contribución](CONTRIBUTING.md) y las
+[issues](https://github.com/caioxcezar/habblaud/issues).
 
 ---
 
