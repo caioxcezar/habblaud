@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +14,10 @@ import { createApiHandler, type ApiDeps } from './app';
 import { createRequestGuard, hostAllowed, hostnameOf, isLoopbackHost, originAllowed, parseAllowedHosts } from './guard';
 import { Hub } from './sse';
 import { createStaticHandler, IMMUTABLE, REVALIDATE } from './static';
+import { createWorldRoutes } from '../world/http';
+import { WorldService } from '../world/service';
+import { WorldSettingsStore } from '../world/settings';
+import type { BuildingUplink } from '../world/uplink';
 
 setQuiet(true);
 
@@ -498,5 +503,180 @@ describe('guarda de Host/Origin', () => {
     expect(run(prod, viteHeaders)).toEqual({ rejected: true, status: 403 });
     expect(run(dev, viteHeaders)).toEqual({ rejected: false, status: 200 });
     expect(run(dev, { host: '127.0.0.1:4747', origin: 'http://attacker.example', 'content-type': 'application/json' })).toEqual({ rejected: true, status: 403 });
+  });
+});
+
+describe('segurança de /api/world e /api/access no modo Node (peer loopback, #100)', () => {
+  const makeHarness = (opts: { inDocker: boolean; terminal: boolean }) => {
+    const tmp = tempDir();
+    const store = new WorldSettingsStore(null);
+    const player = {
+      name: 'Tester',
+      look: 'm' as const,
+      parts: { skin: '#e8b48c', hairStyle: 'bob' as const },
+      traits: ['games', 'cafeina'] as ['games', 'cafeina'],
+      intro: 'coffee' as const,
+      visibility: { mode: 'live' as const, closed: false, hideCountry: false, tokensVisible: true, leaderboard: false, compactions: false },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    };
+    store.save({
+      deviceId: 'dev_1',
+      email: 'teste@example.com',
+      token: 'tok_teste_1234567890abcdef',
+      access: 'approved',
+      player,
+    });
+    const service = new WorldService({
+      config: { enabled: true, url: 'https://example.invalid', dev: false },
+      client: {
+        me: async () => ({
+          ok: true,
+          status: 200,
+          data: { account: { emailMasked: 't***@example.com', access: 'approved' }, player, devices: [] },
+        }),
+      } as never,
+      store,
+      terminal: opts.terminal,
+    });
+    service.attachUplink({
+      meta: () => ({ connected: false, stopped: !opts.terminal, floors: 1, agents: 1 }),
+      status: () => ({ connected: false, floors: 1, agents: 1 }),
+      lastUplink: () => ({ at: 1_700_000_000_000, bytes: 42, uplink: { v: 1, floors: [] } }) as never,
+      accountId: () => undefined,
+      sync: () => {},
+      themeChanged: () => {},
+    } as unknown as BuildingUplink);
+    const accounts = new AccountsService({ dirs: [], home: tmp.dir, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(null),
+      version: '9.9.9',
+      startedAt: Date.now(),
+      accounts: () => [],
+      sources: () => [],
+      accountName: () => undefined,
+    });
+    const hub = new Hub(office, { throttleMs: 10 });
+    const api = createApiHandler({
+      office,
+      hub,
+      accounts,
+      sources: () => [],
+      version: '9.9.9',
+      inDocker: opts.inDocker,
+      terminal: opts.terminal,
+      world: createWorldRoutes(service),
+    });
+    const call = (method: string, path: string, headers: Record<string, string>, remoteAddress: string | undefined) =>
+      new Promise<{ status: number; body: Record<string, unknown> }>((resolve) => {
+        const req = new EventEmitter() as EventEmitter & http.IncomingMessage;
+        req.method = method;
+        req.url = path;
+        req.headers = headers;
+        req.socket = { remoteAddress, setTimeout() {}, setNoDelay() {} } as unknown as http.IncomingMessage['socket'];
+        req.resume = () => req;
+        let status = 200;
+        let headersSent = false;
+        let rawBody = '';
+        const res = {
+          get headersSent() {
+            return headersSent;
+          },
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+            headersSent = true;
+            return this;
+          },
+          write(c: string | Buffer) {
+            rawBody += c.toString();
+            return true;
+          },
+          end(c?: string | Buffer) {
+            if (c) rawBody += c.toString();
+            resolve({ status, body: rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {} });
+            return this;
+          },
+          destroy() {
+            resolve({ status, body: {} });
+            return this;
+          },
+          on() {
+            return this;
+          },
+          once() {
+            return this;
+          },
+          off() {
+            return this;
+          },
+        } as unknown as http.ServerResponse;
+        api(req, res, new URL(`http://127.0.0.1${path}`));
+        process.nextTick(() => req.emit('end'));
+      });
+    return {
+      call,
+      cleanup: () => {
+        service.stop();
+        hub.stop();
+        tmp.cleanup();
+      },
+    };
+  };
+
+  it('modo Node recusa peer não-loopback com Host: 127.0.0.1 em /api/world/* e /api/access', async () => {
+    const h = makeHarness({ inDocker: false, terminal: false });
+    try {
+      for (const addr of ['192.168.1.20', '10.0.0.5', undefined]) {
+        const st = await h.call('GET', '/api/world/status', { host: '127.0.0.1:4747' }, addr);
+        expect(st.status).toBe(403);
+        expect(st.body).toMatchObject({ error: { code: 'local_only' } });
+
+        const lu = await h.call('GET', '/api/world/last-uplink', { host: '127.0.0.1:4747' }, addr);
+        expect(lu.status).toBe(403);
+        expect(lu.body).toMatchObject({ error: { code: 'local_only' } });
+
+        const acc = await h.call('GET', '/api/access', { host: '127.0.0.1:4747' }, addr);
+        expect(acc.status).toBe(200);
+        expect(acc.body).toMatchObject({ local: false, world: false });
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('modo Node continua atendendo peers loopback (127.0.0.1, ::1, ::ffff:127.0.0.1)', async () => {
+    const h = makeHarness({ inDocker: false, terminal: true });
+    try {
+      for (const addr of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+        const st = await h.call('GET', '/api/world/status', { host: 'localhost:4747' }, addr);
+        expect(st.status).toBe(200);
+        expect(st.body).toMatchObject({ available: true, configured: true, state: 'approved' });
+
+        const lu = await h.call('GET', '/api/world/last-uplink', { host: 'localhost:4747' }, addr);
+        expect(lu.status).toBe(200);
+        expect(lu.body).toMatchObject({ bytes: 42 });
+
+        const acc = await h.call('GET', '/api/access', { host: 'localhost:4747' }, addr);
+        expect(acc.status).toBe(200);
+        expect(acc.body).toMatchObject({ local: true, world: true });
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it('modo Docker preserva o comportamento atual quando o peer é o gateway da rede (#51 no backlog)', async () => {
+    const h = makeHarness({ inDocker: true, terminal: false });
+    try {
+      const st = await h.call('GET', '/api/world/status', { host: '127.0.0.1:4747' }, '172.18.0.1');
+      expect(st.status).toBe(200);
+      expect(st.body).toMatchObject({ available: false, configured: true, state: 'approved', lastError: 'terminal_off' });
+
+      const acc = await h.call('GET', '/api/access', { host: '127.0.0.1:4747' }, '172.18.0.1');
+      expect(acc.status).toBe(200);
+      expect(acc.body).toMatchObject({ local: true, world: false });
+    } finally {
+      h.cleanup();
+    }
   });
 });

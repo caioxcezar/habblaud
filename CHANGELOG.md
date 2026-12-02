@@ -18,6 +18,10 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Segurança no modo Node (`/api/world/*` e `/api/access`):** requisições pela porta local não aceitam mais o cabeçalho
+  `Host: 127.0.0.1` sozinho quando o servidor escuta na rede (`HABBLAUD_HOST=0.0.0.0`); agora o endereço do peer TCP
+  também precisa ser loopback, evitando a leitura de `/api/world/status` e `/api/world/last-uplink` por outros aparelhos
+  da rede. O uso local normal em `http://localhost` e o modo Docker não mudam. (#100)
 - **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar
   a conta do App ou da CLI. A leitura de travas de presença do Linux usa caminhos POSIX. (#24)
 
