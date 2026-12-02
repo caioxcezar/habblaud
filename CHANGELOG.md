@@ -12,6 +12,12 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log. (#49)
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
+  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
 - **Novo agente e terminal do Claude Code: "Encerrar" e "Assumir daqui" mais confiáveis, sem agente reaparecendo.**
   Sessões em segundo plano (`claude --bg`) agora são paradas primeiro pelo daemon do Claude Code (`claude stop`/`kill`),
   evitando que o supervisor relance o worker depois do encerramento ou da tomada. **Encerrar** também espera o processo
