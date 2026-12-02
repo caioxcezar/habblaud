@@ -87,6 +87,41 @@ describe('AntigravitySource.closedConversation', () => {
     s.source.stop();
   });
 
+  it('conversa do Novo agente: entra na pasta do Habblaud e fica no escritório entre os turnos, fechada para mensagens', () => {
+    const locks = new Map<string, number>();
+    let dir = '';
+    let held: Array<{ id: string; cwd: string }> = [];
+    const s = setup('antigravity-cli', { readLocks: () => new Map([[dir, locks]]), isAlive: () => false, held: (d) => (d === dir ? held : []) });
+    dir = s.dir;
+    // Turno do pedido inicial: o agy -p do Habblaud segura a trava.
+    held = [{ id: CONV, cwd: s.repo }];
+    const at = new Date().toISOString();
+    writeFileSync(
+      transcriptFileOf(s.dir, CONV),
+      `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\nfaça X\n</USER_REQUEST>' })}\n`,
+    );
+    locks.set(CONV, OWN);
+    mkdirSync(join(s.dir, 'presence'), { recursive: true });
+    writeFileSync(join(s.dir, 'presence', `${CONV}.lock`), '');
+    s.source.poll();
+    expect(s.office.get(s.agentId)).toMatchObject({ provider: 'antigravity', roomId: s.repo });
+    expect(s.source.cliConfigDir()).toBe(s.dir);
+    // Fim do turno: a trava some, mas o Habblaud segura a conversa.
+    locks.delete(CONV);
+    s.source.poll();
+    s.advance(60_000);
+    s.source.poll();
+    expect(s.office.get(s.agentId)?.status).not.toBe('offline');
+    expect(s.source.closedConversation(s.agentId, isOwn)).toEqual({ conversationId: CONV, cwd: s.repo });
+    // Soltou (HOLD_MS venceu): fecha como qualquer conversa sem trava.
+    held = [];
+    s.source.poll();
+    s.advance(5_000);
+    s.source.poll();
+    expect(s.office.get(s.agentId)?.status ?? 'offline').toBe('offline');
+    s.source.stop();
+  });
+
   it('nunca: conversa do App, Docker ou agente desconhecido', () => {
     const app = setup('antigravity', { readLocks: () => new Map(), isAlive: () => false });
     app.source.applyHookEvent('antigravity', { hookEventName: 'Stop', conversationId: CONV, cwd: app.repo }, { pid: OTHER });

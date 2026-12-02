@@ -308,7 +308,9 @@ en vérifiant l'empreinte que le setup a affichée.
   aussi **Codex** : la demande lance un agent sans écran (`codex exec`) dans le dossier, qui reste dans le bureau
   jusqu'à 2 h après chaque tour et reçoit les instructions suivantes par la boîte de messages (`codex exec resume`, un
   tour à la fois). Le sandbox et les approbations de votre configuration Codex s'appliquent, et le dossier doit être
-  approuvé par Codex. **Désactivé par défaut :** il faut `HABBLAUD_PTY=1` (la
+  approuvé par Codex. Avec `agy` installé, il propose aussi **Antigravity** : une nouvelle conversation Antigravity CLI
+  sans écran (`agy -p`), avec le même comportement ; les instructions suivantes passent par les messages à agy, et ce
+  qui demanderait une approbation est refusé d'office par `agy`. **Désactivé par défaut :** il faut `HABBLAUD_PTY=1` (la
   même activation que le [terminal interactif](#terminal-interactif-prendre-le-contrôle-nouvelle-session-et-fermer) ;
   dans Docker, mettez-la dans le `.env` et laissez tourner `npm run codex:bridge` sur l'ordinateur) et, depuis le
   téléphone, `spawn` dans `HABBLAUD_REMOTE_ALLOW` aussi.

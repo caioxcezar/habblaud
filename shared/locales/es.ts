@@ -2361,7 +2361,6 @@ export const ES: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · responde en Claude Code: esta solicitud no llegó a Habblaud o superó el tiempo de espera",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa um agente do Claude Code ou do Codex no computador": "Nuevo agente: inicia un agente de Claude Code o de Codex en el equipo",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Captura de pantalla tomada por el agente",
@@ -3531,5 +3530,10 @@ export const ES: Readonly<Record<string, string>> = {
   "o texto tem caracteres que não dá para mandar ao {0}": "el texto tiene caracteres que no se pueden mandar a {0}",
   "o turno do Codex falhou": "el turno de Codex falló",
   "Precisou de permissão: continue no Codex": "Necesitó permiso: sigue en Codex",
-  "Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "En marcha: Codex ya empezó en el ordenador y aparece en la oficina en unos instantes. Manda las próximas instrucciones por la caja de mensajes del agente.",
+  "a pasta do Antigravity CLI (~/.gemini/antigravity-cli) não foi encontrada": "no se encontró la carpeta de Antigravity CLI (~/.gemini/antigravity-cli)",
+  "Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.": "Empieza al momento una conversación nueva de Antigravity CLI sin pantalla en el ordenador (agy -p), en la carpeta elegida, trabajando en el pedido. Las instrucciones siguientes van por la caja de mensajes del agente, de una en una. Lo que necesitaría aprobación lo niega agy por su cuenta, y el agente avisa.",
+  "Novo agente: começa um agente do Claude Code, do Codex ou do Antigravity no computador": "Nuevo agente: inicia un agente de Claude Code, de Codex o de Antigravity en el equipo",
+  "   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).": "   Nuevo agente de Antigravity: activado ({0} -p; las instrucciones siguientes van por los mensajes a agy).",
+  "o Antigravity precisa de um pedido": "Antigravity necesita un pedido",
+  "Rodando: o {0} já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "En marcha: {0} ya empezó en el ordenador y aparece en la oficina en unos instantes. Manda las próximas instrucciones por la caja de mensajes del agente.",
 };

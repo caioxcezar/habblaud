@@ -302,8 +302,10 @@ comprobando la huella digital que mostró el setup.
   Claude, y tú presionas Enter allí. Con `codex` instalado (modo Node), el panel también ofrece **Codex**: la solicitud
   inicia un agente sin pantalla (`codex exec`) en la carpeta, que se queda en la oficina hasta 2 h después de cada
   turno y recibe las instrucciones siguientes por el cuadro de mensajes (`codex exec resume`, un turno a la vez). Valen
-  el sandbox y las aprobaciones de tu configuración de Codex, y la carpeta debe ser de confianza para él. **Viene
-  desactivado:** necesita `HABBLAUD_PTY=1` (la misma activación que la
+  el sandbox y las aprobaciones de tu configuración de Codex, y la carpeta debe ser de confianza para él. Con `agy`
+  instalado, también ofrece **Antigravity**: una conversación nueva de Antigravity CLI sin pantalla (`agy -p`), con el
+  mismo comportamiento; las instrucciones siguientes van por los mensajes a agy, y lo que necesitaría aprobación lo
+  niega `agy` por su cuenta. **Viene desactivado:** necesita `HABBLAUD_PTY=1` (la misma activación que la
   [terminal interactiva](#terminal-interactiva-tomar-el-control-nueva-sesión-y-cerrar); en Docker, ponla en el `.env` y
   deja `npm run codex:bridge` en ejecución en la computadora) y, desde el celular, también `spawn` en
   `HABBLAUD_REMOTE_ALLOW`.

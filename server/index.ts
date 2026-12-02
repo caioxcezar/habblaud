@@ -29,7 +29,8 @@ import { HistorySet, SourceSet } from './sources/source';
 import { createPermissionRoutes } from './permissions/http';
 import { PermissionRegistry } from './permissions/registry';
 import { codexAccountOf } from './codex/http';
-import { createAgyPromptRunner } from './messages/antigravity';
+import { createAgyPromptRunner, type AgyPromptJob } from './messages/antigravity';
+import { createAgyLauncher, createAgyStartRunner } from './spawn/antigravity';
 import { createCodexQueueRunner, findCodexBin } from './messages/codex';
 import { createMessageRoutes } from './messages/http';
 import { MessageRegistry } from './messages/registry';
@@ -163,12 +164,12 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 const headless = new HeadlessHost({
   onFinished: (c, o, kind) => {
     if (kind !== 'spawn' || (o.ok && !o.denied.length)) return;
-    const account = codex?.accountEntries().find((e) => e.detected.configDir === c.home)?.id;
-    const agentId = account && `${account}:${c.id}`;
-    if (!agentId || !office.get(agentId)) return;
+    const agentId = office.list().find((a) => a.kind === 'main' && a.provider === c.provider && a.sessionId === c.id)?.id;
+    if (!agentId) return;
     const at = Date.now();
     if (o.denied.length) {
-      office.addActivity(agentId, { id: `${agentId}#spawn:denied`, kind: 'error', icon: '⛔', text: tr('Precisou de permissão: continue no Codex'), detail: o.denied.join(', '), at, error: true }, false);
+      const text = c.provider === 'codex' ? tr('Precisou de permissão: continue no Codex') : tr('Precisou de permissão: continue no Antigravity');
+      office.addActivity(agentId, { id: `${agentId}#spawn:denied`, kind: 'error', icon: '⛔', text, detail: o.denied.join(', '), at, error: true }, false);
     }
     if (!o.ok) {
       office.addActivity(agentId, { id: `${agentId}#spawn:error`, kind: 'error', icon: '⚠️', text: tr('O turno pelo Habblaud falhou'), ...(o.error ? { detail: o.error } : {}), at, error: true }, false);
@@ -190,6 +191,7 @@ const antigravity = antigravityDirs.length
       home: config.home,
       usageFile: join(config.usageDir, 'antigravity-quota.json'),
       prefixCacheDir: join(config.dataDir, 'antigravity-prefix'),
+      held: (configDir) => headless.heldList('antigravity', configDir),
     })
   : undefined;
 if (antigravity) agents.add(antigravity);
@@ -328,11 +330,21 @@ const codexExec: CodexExecRunner | undefined = spawnOn && codexBin && codex ? cr
 const codexLauncher = codexExec
   ? createCodexLauncher({ run: codexExec, codexHome: () => codex?.accountEntries()[0]?.detected.configDir, host: headless })
   : undefined;
+// Antigravity no Novo agente (issue #37): `agy -p` neste computador, numa conversa nova do Antigravity CLI. Precisa do
+// agy, da fonte do Antigravity e do entregador de mensagens da #18 (é por ele que vão as instruções seguintes).
+const agyCliDir = antigravity?.cliConfigDir();
+const agyLauncher =
+  spawnOn && agyBin && agyPrompt && agyCliDir ? createAgyLauncher({ run: createAgyStartRunner(agyBin), home: () => antigravity?.cliConfigDir(), host: headless }) : undefined;
 const spawn = spawnOn
   ? new SpawnService(
       config.inDocker
         ? { attachments }
-        : { opener: createOpener(), cli: spawnBin ? createCliRunner(spawnBin) : undefined, attachments, launchers: codexLauncher ? { codex: codexLauncher } : {} },
+        : {
+            opener: createOpener(),
+            cli: spawnBin ? createCliRunner(spawnBin) : undefined,
+            attachments,
+            launchers: { ...(codexLauncher ? { codex: codexLauncher } : {}), ...(agyLauncher ? { antigravity: agyLauncher } : {}) },
+          },
     )
   : undefined;
 // Ditado: no Docker quem transcreve é o auxiliar do host; no Node, o servidor, se achar o Whisper local.
@@ -363,7 +375,25 @@ const messages = config.messages
           : undefined,
       },
       antigravity:
-        agyPrompt && antigravity ? { run: agyPrompt, target: (id) => antigravity.closedConversation(id, agyPrompt.isOwn) } : undefined,
+        agyPrompt && antigravity
+          ? {
+              // Turno numa conversa do Novo agente: o host a segura por mais HOLD_MS depois dele.
+              run: Object.assign(
+                (job: AgyPromptJob) => {
+                  const run = agyPrompt(job);
+                  const held = headless.get('antigravity', job.conversation);
+                  return held ? headless.track('antigravity', job.conversation, { cwd: held.cwd, home: held.home }, run, 'message') : run;
+                },
+                { isOwn: agyPrompt.isOwn },
+              ),
+              // Os `agy -p` do Novo agente também são do Habblaud (não contam como conversa aberta).
+              target: (id) => antigravity.closedConversation(id, (pid) => agyPrompt.isOwn(pid) || headless.isOwnPid(pid)),
+              busy: (id) => {
+                const conv = office.get(id)?.sessionId;
+                return !!conv && headless.busy('antigravity', conv);
+              },
+            }
+          : undefined,
     })
   : undefined;
 late.messages = messages;
@@ -642,6 +672,7 @@ server.listen(config.port, config.host, () => {
           : tr('   Novo agente: ligado, só pelo app do Claude (claude não encontrado no PATH).'),
   );
   if (codexLauncher) log.info(tr('   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).', [codexBin!]));
+  if (agyLauncher) log.info(tr('   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).', [agyBin!]));
   log.info(timeline ? tr('   Linha do tempo (timelapse): gravando em {0}.', [timelineDir]) : tr('   Linha do tempo (timelapse): gravação desligada (HABBLAUD_TIMELINE).'));
   log.info(tr('   Responder pelo escritório: {0}.', [config.terminal ? tr('ligado (precisa do mod: npm run mod:install; ou do hook antigo: npm run hooks:install)') : tr('desligado (mesma trava do terminal)')]));
   log.info(

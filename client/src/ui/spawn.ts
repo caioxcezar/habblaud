@@ -27,11 +27,11 @@ const LAST_FOLDER_KEY = 'habblaud.spawn.folder';
 const LAST_PROVIDER_KEY = 'habblaud.spawn.provider';
 
 /** Ferramentas que o Novo agente sabe começar (server/spawn/spawn.ts). */
-export type SpawnProvider = 'claude' | 'codex';
-const PROVIDERS: readonly SpawnProvider[] = ['claude', 'codex'];
+export type SpawnProvider = 'claude' | 'codex' | 'antigravity';
+const PROVIDERS: readonly SpawnProvider[] = ['claude', 'codex', 'antigravity'];
 
 export function providerLabel(p: SpawnProvider): string {
-  return p === 'codex' ? 'Codex' : 'Claude Code';
+  return p === 'codex' ? 'Codex' : p === 'antigravity' ? 'Antigravity' : 'Claude Code';
 }
 
 /** Lista de GET /api/spawn: só os conhecidos, sem repetir, com o Claude como reserva. */
@@ -43,6 +43,9 @@ export function spawnProviders(raw: unknown): SpawnProvider[] {
 
 /** Explicação embaixo do pedido, conforme a ferramenta. */
 export function spawnHint(p: SpawnProvider): string {
+  if (p === 'antigravity') {
+    return tr('Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.');
+  }
   return p === 'codex'
     ? tr('Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.')
     : tr('Começa na hora uma sessão do Claude Code em segundo plano no computador, na pasta escolhida; as permissões chegam aqui. Pasta que o Claude Code ainda não conhece abre no app do Claude e espera o Enter lá. Anexos vão para ~/.habblaud/attachments e o pedido leva os caminhos.');
@@ -464,8 +467,8 @@ export class SpawnPanel {
       if (info.status === 'opened') {
         const running = info.how === 'cli';
         this.say(
-          running && provider === 'codex'
-            ? tr('Rodando: o Codex já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.')
+          running && provider !== 'claude'
+            ? tr('Rodando: o {0} já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.', [providerLabel(provider)])
             : running
             ? tr('Rodando: a sessão já começou no computador e aparece no escritório em instantes.')
             : info.note

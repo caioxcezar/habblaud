@@ -110,6 +110,8 @@ export interface AntigravityDeliveryOptions {
   run: AgyPromptRunner;
   /** Conversa fechada do agente (AntigravitySource.closedConversation); undefined = não dá para mandar agora. */
   target: (agentId: string) => { conversationId: string; cwd: string } | undefined;
+  /** Um turno rodado pelo Habblaud fora daqui (o pedido do Novo agente) ainda não terminou. */
+  busy?: (agentId: string) => boolean;
 }
 
 export interface MessageRegistryOptions {
@@ -291,7 +293,7 @@ export class MessageRegistry {
     if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main' && this.opts.codex?.exec?.target(agentId) !== 'busy';
     if (a?.provider === 'antigravity') {
       const g = this.opts.antigravity;
-      return !!g && present(a) && a.kind === 'main' && !this.agyRunning.has(agentId) && !!g.target(agentId);
+      return !!g && present(a) && a.kind === 'main' && !this.agyBusy(agentId) && !!g.target(agentId);
     }
     const at = this.seen.get(agentId);
     if (at === undefined || this.now() - at >= this.presenceMs) return false;
@@ -317,7 +319,7 @@ export class MessageRegistry {
     if (!agent) return { error: 'not-found' };
     if (real?.provider === 'antigravity' && real.kind === 'main' && present(real)) {
       if (!this.opts.antigravity) return { error: 'unavailable', reason: ERR_AGY_UNAVAILABLE };
-      if (this.agyRunning.has(agentId)) return { error: 'unavailable', reason: ERR_AGY_BUSY };
+      if (this.agyBusy(agentId)) return { error: 'unavailable', reason: ERR_AGY_BUSY };
     }
     if (real?.provider === 'codex' && real.kind === 'main' && present(real) && this.opts.codex?.exec?.target(agentId) === 'busy') {
       return { error: 'unavailable', reason: ERR_CODEX_BUSY };
@@ -492,6 +494,11 @@ export class MessageRegistry {
 
   // ---------------------------------------------------------------- internos
 
+  /** Turno do agy em andamento: mandado daqui ou o pedido do Novo agente. */
+  private agyBusy(agentId: string): boolean {
+    return this.agyRunning.has(agentId) || !!this.opts.antigravity?.busy?.(agentId);
+  }
+
   private bridgeRecent(): boolean {
     return this.bridgeAt !== undefined && this.now() - this.bridgeAt < this.presenceMs;
   }
@@ -568,7 +575,7 @@ export class MessageRegistry {
     if (!g) return;
     const now = this.now();
     for (const e of this.messages.values()) {
-      if (!e.agy || e.msg.status !== 'queued' || this.agyRunning.has(e.msg.agentId)) continue;
+      if (!e.agy || e.msg.status !== 'queued' || this.agyBusy(e.msg.agentId)) continue;
       const a = this.opts.office.get(e.msg.agentId);
       if (!present(a)) {
         this.fail(e, now, ERR_GONE);

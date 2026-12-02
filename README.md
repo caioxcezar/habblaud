@@ -296,7 +296,9 @@ Install a certificate › CA certificate), checking the fingerprint the setup sh
   there. With `codex` installed (Node mode), the panel also offers **Codex**: the request starts a headless agent
   (`codex exec`) in the folder, which stays in the office for up to 2 h after each turn and takes further instructions
   through the message box (`codex exec resume`, one turn at a time). Your Codex sandbox and approval settings apply,
-  and the folder must be trusted by Codex. **It comes turned off:** it needs `HABBLAUD_PTY=1` (the same opt-in as the
+  and the folder must be trusted by Codex. With `agy` installed, it also offers **Antigravity**: a new headless
+  Antigravity CLI conversation (`agy -p`) that behaves the same way; further instructions go through the agy messages,
+  and anything that would need approval is denied by `agy` on its own. **It comes turned off:** it needs `HABBLAUD_PTY=1` (the same opt-in as the
   [interactive terminal](#interactive-terminal-take-over-new-session-and-end); in Docker, put it in `.env` and keep
   `npm run codex:bridge` running on the computer) and, from the phone, `spawn` in `HABBLAUD_REMOTE_ALLOW` too.
 - **Dictation** (in New agent and in the message box): needs `whisper-cli` and `ffmpeg` (`brew install whisper-cpp
