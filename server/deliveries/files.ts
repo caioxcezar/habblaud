@@ -5,7 +5,7 @@
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { posix, win32 } from 'node:path';
 import type { DeliveryAttachmentKind } from '../../shared/types';
 import { tr } from '../../shared/i18n';
 
@@ -61,45 +61,65 @@ export function extensionOf(path: string): string {
 
 /** Tipo de visualização e Content-Type, ou undefined se a extensão não é de ver. */
 export function fileType(path: string): { kind: DeliveryAttachmentKind; type: string } | undefined {
-  return TYPES[extensionOf(path)];
+  const ext = extensionOf(path);
+  return Object.hasOwn(TYPES, ext) ? TYPES[ext] : undefined;
+}
+
+/** Valida a raiz na plataforma indicada, antes de qualquer normalização que apague segmentos. */
+function slashed(path: string, platform: NodeJS.Platform): string | undefined {
+  const p = path.replace(/\\/g, '/');
+  if (p.includes('\0') || /(^|\/)\.\.(\/|$)/.test(p)) return undefined;
+  if (platform !== 'win32') return path.startsWith('/') && !p.startsWith('//') ? p : undefined;
+  // A unidade precisa estar explícita. Caminhos de rede, dispositivos e fluxos alternativos ficam fora.
+  if (!/^[a-z]:\/(?!\/)/i.test(p) || p.slice(2).includes(':')) return undefined;
+  const segments = p.slice(3).split('/');
+  if (segments.some((part) => part !== '.' && (/[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part)))) {
+    return undefined;
+  }
+  return p;
 }
 
 /** Motivo para NÃO mostrar o caminho (só olhando o texto), ou undefined. */
-export function pathProblem(path: string): string | undefined {
-  const normalized = path.replace(/\\/g, '/');
-  if (!path || path.includes('\0') || !path.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(normalized)) return tr('caminho inválido');
-  if (!fileType(path)) return tr('tipo de arquivo que não se mostra aqui');
-  if (SECRET_DIRS.test(normalized) || secretNameProblem(normalized)) return tr('arquivo protegido');
+export function pathProblem(path: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  const p = slashed(path, platform);
+  if (!p) return tr('caminho inválido');
+  if (!fileType(p)) return tr('tipo de arquivo que não se mostra aqui');
+  if (SECRET_DIRS.test(posix.normalize(p)) || secretNameProblem(p)) return tr('arquivo protegido');
   return undefined;
 }
+
+/**
+ * No Windows o caminho real vem do sistema (realpath nativo): só ele desfaz o nome curto ("SSH~1" no lugar de ".ssh") e
+ * devolve as letras como estão no disco. O do Node devolve o texto como chegou, e a segunda conferência não veria nada.
+ */
+const DISK = { realpath: (p: string): string => (process.platform === 'win32' ? realpathSync.native(p) : realpathSync(p)), stat: statSync };
 
 /** Confere no disco (links resolvidos, tamanho, arquivo comum). Devolve o caminho real ou o motivo. */
 export function checkFile(
   path: string,
-  fs: { realpath(p: string): string; stat(p: string): { isFile(): boolean; size: number } } = { realpath: realpathSync, stat: statSync },
+  fs: { realpath(p: string): string; stat(p: string): { isFile(): boolean; size: number } } = DISK,
+  platform: NodeJS.Platform = process.platform,
 ): { path: string; size: number } | { error: string } {
-  const bad = pathProblem(path);
+  const bad = pathProblem(path, platform);
   if (bad) return { error: bad };
-  let real: string;
-  let st: { isFile(): boolean; size: number };
   try {
-    real = fs.realpath(path);
-    st = fs.stat(real);
+    const real = fs.realpath(path);
+    const realBad = pathProblem(real, platform);
+    if (realBad) return { error: realBad };
+    const st = fs.stat(real);
+    if (!st.isFile()) return { error: tr('não é um arquivo') };
+    if (st.size > DELIVERY_FILE_MAX_BYTES) return { error: tr('arquivo grande demais para ver aqui') };
+    return { path: real, size: st.size };
   } catch {
     return { error: tr('arquivo não encontrado') };
   }
-  const realBad = pathProblem(real);
-  if (realBad) return { error: realBad };
-  if (!st.isFile()) return { error: tr('não é um arquivo') };
-  if (st.size > DELIVERY_FILE_MAX_BYTES) return { error: tr('arquivo grande demais para ver aqui') };
-  return { path: real, size: st.size };
 }
 
 /** Pastas temporárias onde os agentes guardam rascunhos e prints (a do sistema e as de sempre no macOS e no Linux). */
 export function tempRoots(): string[] {
   const out = new Set<string>(['/tmp', '/private/tmp', '/var/folders', '/private/var/folders']);
   try {
-    out.add(realpathSync(tmpdir()));
+    out.add(DISK.realpath(tmpdir()));
   } catch {
     out.add(tmpdir());
   }
@@ -114,11 +134,23 @@ export function tempRoots(): string[] {
 export function insideKnownFolder(
   path: string,
   opts: { accountDirs: readonly string[]; roots: readonly string[]; exists?: (p: string) => boolean },
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
-  if (opts.roots.some((r) => r && path.startsWith(`${r.replace(/\/+$/, '')}/`))) return true;
+  if (!slashed(path, platform)) return false;
+  const { dirname, join, normalize, parse, sep } = platform === 'win32' ? win32 : posix;
+  const target = normalize(path);
+  // Pastas NTFS podem distinguir maiúsculas. Só a letra da unidade pode variar na comparação.
+  const foldDrive = (p: string) => platform === 'win32' ? p.replace(/^[a-z]:/i, (drive) => drive.toLowerCase()) : p;
+  if (opts.roots.some((r) => {
+    if (!slashed(r, platform)) return false;
+    const root = foldDrive(normalize(r));
+    const prefix = root.endsWith(sep) ? root : root + sep;
+    return foldDrive(target).startsWith(prefix);
+  })) return true;
   const exists = opts.exists ?? existsSync;
   // Mesma codificação de sources/watcher.ts (encodeCwd): todo caractere não alfanumérico vira "-".
-  for (let dir = dirname(path); dir.split('/').filter(Boolean).length >= 2; dir = dirname(dir)) {
+  const root = parse(target).root;
+  for (let dir = dirname(target); dir.slice(root.length).includes(sep); dir = dirname(dir)) {
     const encoded = dir.replace(/[^a-zA-Z0-9]/g, '-');
     if (opts.accountDirs.some((acc) => exists(join(acc, 'projects', encoded)))) return true;
   }
