@@ -1394,6 +1394,7 @@ dependencies = [
 name = "habblaud-desktop"
 version = "0.0.0"
 dependencies = [
+ "gtk",
  "serde",
  "serde_json",
  "tauri",
@@ -1402,6 +1403,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "webkit2gtk",
 ]
 
 [[package]]

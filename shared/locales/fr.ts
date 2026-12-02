@@ -3575,4 +3575,6 @@ export const FR: Readonly<Record<string, string>> = {
   "o Antigravity não aceita interromper nem devolver ao terminal: aprove ou recuse pelo Habblaud": "Antigravity ne permet pas d'interrompre ni de renvoyer au terminal : approuvez ou refusez depuis Habblaud",
   "este agente do Codex não tem terminal nem aceita interromper: aprove ou recuse pelo Habblaud": "cet agent Codex n'a pas de terminal et ne permet pas d'interrompre : approuvez ou refusez depuis Habblaud",
   "o turno do Antigravity foi cancelado": "le tour d'Antigravity a été annulé",
+  "A visualização do escritório encerrou inesperadamente ({0}); recarregando…": "La vue du bureau s'est fermée de manière inattendue ({0}) ; rechargement…",
+  "A visualização do escritório encerrou várias vezes seguidas ({0}); recarga automática pausada.": "La vue du bureau s'est fermée plusieurs fois de suite ({0}) ; rechargement automatique mis en pause.",
 };

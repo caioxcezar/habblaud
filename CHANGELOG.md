@@ -26,6 +26,11 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Aplicativo desktop no Linux (WebKitGTK):** evita a tela cinza ao perder e recuperar o foco da janela (especialmente
+  no Wayland/Hyprland com GPU NVIDIA) desabilitando o renderizador DMA-BUF do WebKitGTK quando o driver NVIDIA está
+  presente (sem sobrescrever `WEBKIT_DISABLE_DMABUF_RENDERER` se o usuário já o definiu), recarregando automaticamente a
+  WebView com limite anti-loop quando o processo web encerra inesperadamente (`web-process-terminated`) e forçando a
+  repintura da janela ao recuperar o foco ou reabrir da bandeja. (#120)
 - **Segurança no modo Node (`/api/world/*` e `/api/access`):** requisições pela porta local não aceitam mais o cabeçalho
   `Host: 127.0.0.1` sozinho quando o servidor escuta na rede (`HABBLAUD_HOST=0.0.0.0`); agora o endereço do peer TCP
   também precisa ser loopback, evitando a leitura de `/api/world/status` e `/api/world/last-uplink` por outros aparelhos
