@@ -19,12 +19,13 @@
 // Sessão: cookie HttpOnly + SameSite=Strict (+ Secure com HTTPS) assinado com HMAC; chave = segredo aleatório em
 // <dataDir>/remote-secret misturado com usuário e hash da senha: trocar a senha derruba todas as sessões.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, unwatchFile, watchFile } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { log } from '../log';
 import { protectPrivateFile, writePrivateFile } from '../private-files';
 import { parsePasswordHash, verifyPassword, type PasswordHash } from '../remote/password';
 import { hostAllowed } from './guard';
@@ -142,7 +143,9 @@ export function safeEqual(a: string, b: string): boolean {
 export class RemoteSessions {
   private readonly key: Buffer;
   /** Assinatura -> validade dos tokens encerrados por "Sair" antes de vencer (o cookie apagado não basta: uma cópia valeria até expirar). */
-  private readonly revoked = new Map<string, number>();
+  private revoked = new Map<string, number>();
+  /** Corte de emissão após uma falha de leitura, preservado quando a lista é gravada novamente. */
+  private notBefore = 0;
 
   constructor(
     secret: Buffer,
@@ -167,7 +170,7 @@ export class RemoteSessions {
 
   verify(token: string | undefined): boolean {
     const parsed = this.parse(token);
-    return !!parsed && !this.revoked.has(parsed.sig);
+    return !!parsed && parsed.exp - SESSION_MS >= this.notBefore && !this.revoked.has(parsed.sig);
   }
 
   /** Encerra este token (botão "Sair"); token inválido ou vencido não muda nada. */
@@ -192,25 +195,57 @@ export class RemoteSessions {
   }
 
   private loadRevoked(): void {
-    if (!this.revokedFile) return;
+    const file = this.revokedFile;
+    if (!file) return;
+    let raw: string;
     try {
-      protectPrivateFile(this.revokedFile);
-      const data: unknown = JSON.parse(readFileSync(this.revokedFile, 'utf8'));
-      const now = this.now();
-      for (const [sig, exp] of Object.entries(data as Record<string, unknown>)) {
-        if (/^[A-Za-z0-9_-]{43}$/.test(sig) && typeof exp === 'number' && exp > now) this.revoked.set(sig, exp);
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat) return;
+      if (!stat.isFile()) throw new Error('remote-revoked.json must be a regular file');
+      try {
+        protectPrivateFile(file);
+      } catch {
+        log.warn(tr('Acesso remoto: não deu para proteger o arquivo de sessões encerradas.'));
+        if (!lstatSync(file).isFile()) throw new Error('remote-revoked.json must be a regular file');
       }
+      raw = readFileSync(file, 'utf8');
     } catch {
-      // sem arquivo (ou ilegível): ninguém encerrado ainda
+      this.notBefore = this.now();
+      log.warn(tr('Acesso remoto: não deu para ler a lista de sessões encerradas. Entre de novo.'));
+      return;
+    }
+
+    try {
+      const data: unknown = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid revocation list');
+      const { notBefore = 0, ...entries } = data as Record<string, unknown>;
+      if (typeof notBefore !== 'number' || !Number.isSafeInteger(notBefore) || notBefore < 0) {
+        throw new Error('Invalid session cutoff');
+      }
+      const now = this.now();
+      const revoked = new Map<string, number>();
+      for (const [sig, exp] of Object.entries(entries)) {
+        if (!/^[A-Za-z0-9_-]{43}$/.test(sig) || typeof exp !== 'number' || !Number.isSafeInteger(exp) || exp <= 0) {
+          throw new Error('Invalid revocation entry');
+        }
+        if (exp > now) revoked.set(sig, exp);
+      }
+      this.revoked = revoked;
+      this.notBefore = notBefore;
+    } catch {
+      this.notBefore = this.now();
+      log.warn(tr('Acesso remoto: a lista de sessões encerradas tem formato inválido. Entre de novo.'));
     }
   }
 
   private saveRevoked(): void {
     if (!this.revokedFile) return;
     try {
-      writePrivateFile(this.revokedFile, JSON.stringify(Object.fromEntries(this.revoked)));
+      const data = Object.fromEntries(this.revoked);
+      if (this.notBefore) data.notBefore = this.notBefore;
+      writePrivateFile(this.revokedFile, JSON.stringify(data));
     } catch {
-      // segue valendo em memória até o próximo reinício
+      log.warn(tr('Acesso remoto: não deu para gravar a lista de sessões encerradas. A lista atualizada vale até o próximo reinício.'));
     }
   }
 }

@@ -15,6 +15,12 @@ do meio (0.**3**.0).
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log. (#49)
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
+  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
 
 ## [1.6.0] - 2026-12-01
 

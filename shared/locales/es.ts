@@ -1954,6 +1954,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Subagente {0}: {1}": "Subagente {0}: {1}",
 
   // server/updates/checker.ts
+  "O aviso de versão nova falhou.": "Falló el aviso de nueva versión.",
   "updates.json ilegível ({0}); verificando de novo.": "updates.json ilegible ({0}); verificando de nuevo.",
   "Verificação de versão nova falhou: {0}.": "La búsqueda de nueva versión falló: {0}.",
   "A release mais recente de {0} tem uma tag fora do padrão de versão ({1}): ignorada.": "La release más reciente de {0} tiene una etiqueta fuera del formato de versión ({1}): ignorada.",
@@ -2416,6 +2417,10 @@ export const ES: Readonly<Record<string, string>> = {
   "esperado {id, name}": "se esperaba {id, name}",
 
   // server/http/remote.ts
+  "Acesso remoto: não deu para proteger o arquivo de sessões encerradas.": "Acceso remoto: no se pudo proteger el archivo de revocación de sesiones.",
+  "Acesso remoto: não deu para ler a lista de sessões encerradas. Entre de novo.": "Acceso remoto: no se pudo leer la lista de revocación de sesiones. Vuelve a iniciar sesión.",
+  "Acesso remoto: a lista de sessões encerradas tem formato inválido. Entre de novo.": "Acceso remoto: la lista de revocación de sesiones tiene un formato inválido. Vuelve a iniciar sesión.",
+  "Acesso remoto: não deu para gravar a lista de sessões encerradas. A lista atualizada vale até o próximo reinício.": "Acceso remoto: no se pudo guardar la lista de revocación de sesiones. La lista actualizada se aplica hasta el próximo reinicio.",
   "acesso remoto desligado: senha em texto puro (HABBLAUD_REMOTE_PASSWORD) não é aceita; rode npm run remote:setup": "acceso remoto desactivado: no se acepta una contraseña en texto plano (HABBLAUD_REMOTE_PASSWORD); ejecuta npm run remote:setup",
   "acesso remoto desligado: faltam HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH; rode npm run remote:setup": "acceso remoto desactivado: faltan HABBLAUD_REMOTE_USER y HABBLAUD_REMOTE_PASSWORD_HASH; ejecuta npm run remote:setup",
   "acesso remoto desligado: HABBLAUD_REMOTE_PASSWORD_HASH inválido; rode npm run remote:setup": "acceso remoto desactivado: HABBLAUD_REMOTE_PASSWORD_HASH inválido; ejecuta npm run remote:setup",
