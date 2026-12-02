@@ -18,14 +18,17 @@ do meio (0.**3**.0).
   Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
 - **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
   uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
+- **Entregas no Windows: anexos com letra de unidade voltam a aparecer**, inclusive links locais com espaços e Unicode.
+  Adaptado das contribuições de [Wilson](https://github.com/marmottajr/habblaud/pull/246) e
+  [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163). (#23)
 - **Novo agente e terminal do Claude Code: "Encerrar" e "Assumir daqui" mais confiáveis, sem agente reaparecendo.**
   Sessões em segundo plano (`claude --bg`) agora são paradas primeiro pelo daemon do Claude Code (`claude stop`/`kill`),
   evitando que o supervisor relance o worker depois do encerramento ou da tomada. **Encerrar** também espera o processo
   sair e escala para encerramento forçado quando o sinal inicial é ignorado (em vez de responder sucesso na hora), e
   pedidos simultâneos de encerramento compartilham a mesma execução.
-- **Entregas no Windows: anexos com letra de unidade voltam a aparecer**, inclusive links locais com espaços e Unicode.
-  Adaptado das contribuições de [Wilson](https://github.com/marmottajr/habblaud/pull/246) e
-  [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163). (#23)
+- **Caixa de mensagem em sessões do Antigravity abertas fora do Habblaud:** não exibe mais o aviso nem o botão de
+  instalar o plugin `habblaud-mensagens` (do Claude Code) — agora mostra a dica correta do Antigravity, além de usar
+  as dicas, estados de entrega e mensagens de prazo do Antigravity na caixa.
 
 ## [1.6.0] - 2026-12-01
 
