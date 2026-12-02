@@ -1837,6 +1837,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Agente {0} não encerrou em {1} s: encerrando à força.": "El agente {0} no se cerró en {1} s: cerrándolo a la fuerza.",
   "Falha ao encerrar à força o processo {0}: {1}": "Error al cerrar a la fuerza el proceso {0}: {1}",
   "a sessão no outro terminal não encerrou nem à força; ela continua aberta lá": "la sesión en la otra terminal no se cerró ni a la fuerza; sigue abierta allí",
+  "a sessão não encerrou nem à força": "la sesión no se cerró ni a la fuerza",
   "a sessão foi encerrada no outro terminal, mas não abriu aqui ({0}); para continuar: claude --resume {1}": "la sesión se cerró en la otra terminal, pero no se abrió aquí ({0}); para continuar: claude --resume {1}",
   "Agente {0} assumido pelo escritório (sessão {1}).": "La oficina tomó el control del agente {0} (sesión {1}).",
   "entrada inválida": "entrada inválida",

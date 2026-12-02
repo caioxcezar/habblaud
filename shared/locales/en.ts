@@ -1837,6 +1837,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Agente {0} não encerrou em {1} s: encerrando à força.": "Agent {0} didn't exit within {1} s: forcing it to close.",
   "Falha ao encerrar à força o processo {0}: {1}": "Failed to force-kill process {0}: {1}",
   "a sessão no outro terminal não encerrou nem à força; ela continua aberta lá": "the session in the other terminal didn't close, even when forced; it's still open there",
+  "a sessão não encerrou nem à força": "the session didn't close, even when forced",
   "a sessão foi encerrada no outro terminal, mas não abriu aqui ({0}); para continuar: claude --resume {1}": "the session was ended in the other terminal, but didn't open here ({0}); to continue: claude --resume {1}",
   "Agente {0} assumido pelo escritório (sessão {1}).": "Agent {0} taken over by the office (session {1}).",
   "entrada inválida": "invalid input",
