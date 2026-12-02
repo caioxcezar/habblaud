@@ -291,7 +291,12 @@ credenciais › Instalar certificado › Certificado de CA), conferindo a impres
 - **Novo agente** (botão **+**): começa uma sessão do Claude Code em segundo plano no computador (`claude --bg`, na
   pasta escolhida), que aparece no escritório e recebe mensagens e pedidos de permissão pelo Habblaud. Numa pasta que
   o Claude Code ainda não conhece, abre a tela de sessão nova do app do Claude preenchida, e você aperta Enter lá.
-  **Vem desligado:** precisa de `HABBLAUD_PTY=1` (a mesma liberação do
+  Com o `codex` instalado (modo Node), o painel também oferece o **Codex**: o pedido começa um agente sem tela
+  (`codex exec`) na pasta, que fica no escritório por até 2 h depois de cada turno e recebe as instruções seguintes
+  pela caixa de mensagens (`codex exec resume`, um turno por vez). Valem o sandbox e as aprovações da sua configuração
+  do Codex, e a pasta precisa ser confiável para ele. Com o `agy` instalado, oferece também o **Antigravity**: uma
+  conversa nova do Antigravity CLI sem tela (`agy -p`), com o mesmo comportamento; as instruções seguintes vão pelas
+  mensagens ao agy, e o que precisaria de aprovação o `agy` nega sozinho. **Vem desligado:** precisa de `HABBLAUD_PTY=1` (a mesma liberação do
   [terminal interativo](#terminal-interativo-assumir-nova-sessão-e-encerrar); no Docker, ponha no `.env` e deixe o
   `npm run codex:bridge` rodando no computador) e, pelo celular, também de `spawn` no `HABBLAUD_REMOTE_ALLOW`.
 - **Ditado** (no Novo agente e na caixa de mensagem): precisa de `whisper-cli` e `ffmpeg` (`brew install whisper-cpp
@@ -1057,8 +1062,9 @@ das contas (letra, e-mail, organização) são lidos no host pelo `docker:up` e 
   dos hooks, dos plugins e do auxiliar do host, o terminal interativo, o editor de personagem e renomear salas nunca
   valem por ela. Quem tem a senha ganha o que você liberou: escolha uma forte e libere só o que precisa. A chave da CA
   fica em `~/.habblaud/remote-tls/ca` e nunca vai para o container.
-- **Novo agente, opt-in:** com `HABBLAUD_PTY=1`, o escritório começa sessões do Claude Code com o pedido que você
-  escreveu, na pasta que você escolher — vale o mesmo aviso do terminal interativo. Os anexos são gravados em
+- **Novo agente, opt-in:** com `HABBLAUD_PTY=1`, o escritório começa sessões do Claude Code (ou agentes do Codex, por
+  `codex exec`) com o pedido que você escreveu, na pasta que você escolher — vale o mesmo aviso do terminal
+  interativo. Os anexos são gravados em
   `~/.habblaud/attachments/` (pasta 700, arquivos 600). No Docker, quem começa as sessões é o auxiliar do host
   (`npm run codex:bridge`), que também só lê os arquivos das entregas de pastas de projeto conhecidas (as que o Claude
   Code tem em `<conta>/projects`), da pasta temporária e dos anexos.

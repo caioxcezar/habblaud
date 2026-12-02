@@ -7,8 +7,8 @@ describe('hookCommand no Windows', () => {
       'node C:/Users/dev/Tools/habblaud/mod/habblaud-codex/hook.mjs',
     );
   });
-  it('mantém o formato antigo fora do Windows ou com espaço no caminho', () => {
+  it('com espaço no caminho, aspas duplas (não as simples do POSIX); fora do Windows, o formato antigo', () => {
     expect(hookCommand('/home/dev/hook.mjs', undefined, 'linux')).toBe('node "/home/dev/hook.mjs"');
-    expect(hookCommand('C:\\My Tools\\hook.mjs', undefined, 'win32')).toBe("node 'C:\\My Tools\\hook.mjs'");
+    expect(hookCommand('C:\\My Tools\\hook.mjs', undefined, 'win32')).toBe('node "C:/My Tools/hook.mjs"');
   });
 });

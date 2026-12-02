@@ -1,7 +1,7 @@
 // Ajuda ("?"): legenda de status e ícones, controles, o que o escritório mostra, contas e uso, Codex e Antigravity.
 import type { AgentStatus, Provider } from '../../../shared/types';
-import type { HelpSection } from './context';
-import { h, iconButton, prefersReducedMotion } from './dom';
+import type { HelpSection, UiContext } from './context';
+import { h, iconButton, prefersReducedMotion, setHidden } from './dom';
 import { ICONS } from './icons';
 import { SHELL_STAGES, STATUS_LABEL } from './model';
 import { ANTIGRAVITY_LIVE_HINT, CODEX_LIVE_HINT, PROVIDER_NAME } from './provider';
@@ -113,8 +113,10 @@ function keys(list: string[]): HTMLElement {
 export class HelpDialog {
   readonly el: HTMLDialogElement;
   private sections = new Map<HelpSection, HTMLElement>();
+  private installRow: HTMLElement;
+  private usageSetupWrap: HTMLElement;
 
-  constructor() {
+  constructor(private ctx?: UiContext) {
     const close = iconButton(ICONS.close, tr('Fechar ajuda'), () => this.el.close(), 'ui-icon-btn--sm');
     const statusList = h(
       'ul',
@@ -128,6 +130,22 @@ export class HelpDialog {
       { class: 'ui-icon-legend' },
       ...ICON_HELP.map(([icon, text]) => h('li', {}, h('span', { class: 'ui-icon-legend__icon', text: icon, attrs: { 'aria-hidden': 'true' } }), h('span', { text }))),
     );
+    this.installRow = h(
+      'p',
+      { class: 'ui-help__plugins', hidden: true },
+      h('button', {
+        class: 'ui-btn',
+        type: 'button',
+        text: tr('Instalar ou gerenciar plugins do Claude Code'),
+        on: {
+          click: () => {
+            this.el.close();
+            this.ctx?.openPlugins?.();
+          },
+        },
+      }),
+    );
+    this.usageSetupWrap = h('div');
     const shortcuts = h('dl', { class: 'ui-shortcuts' }, ...SHORTCUTS.flatMap(([k, text]) => [h('dt', {}, keys(k)), h('dd', { text })]));
 
     this.el = h(
@@ -166,6 +184,7 @@ export class HelpDialog {
               text: tr('Com o mod do Habblaud instalado (npm run mod:install, que inclui o plugin de permissões), quem “pede permissão” mostra nos detalhes o comando ou a edição e os botões Aprovar, Recusar e Responder no terminal; quem faz uma pergunta mostra as opções (e um “Outro” para escrever) para responder por aqui. O diálogo continua no terminal: vale o que você responder primeiro.'),
             }),
           ),
+          this.installRow,
           shortcuts,
         ),
         this.usageSection(),
@@ -180,6 +199,20 @@ export class HelpDialog {
   }
 
   open(section?: HelpSection): void {
+    const canInstall = !!this.ctx?.canInstallPlugins?.();
+    setHidden(this.installRow, !canInstall);
+    this.usageSetupWrap.replaceChildren(
+      createUsageSetup(
+        canInstall
+          ? {
+              onInstall: () => {
+                this.el.close();
+                this.ctx?.openPlugins?.('habblaud');
+              },
+            }
+          : undefined,
+      ),
+    );
     if (!this.el.open) this.el.showModal();
     const target = section ? this.sections.get(section) : undefined;
     if (!target) return;
@@ -274,7 +307,7 @@ export class HelpDialog {
         h('li', { text: tr('Números antigos ficam acinzentados com a idade ao lado (ex.: “há 3 h”); uma janela que já reiniciou desde a leitura mostra “—” e “renovada”.') }),
       ),
       h('p', { class: 'ui-help__lead', text: tr('Para ver o uso de uma conta (“sem dados de uso”), em ordem de preferência:') }),
-      createUsageSetup(),
+      this.usageSetupWrap,
     );
     this.sections.set('usage', el);
     return el;

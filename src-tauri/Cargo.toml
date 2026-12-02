@@ -1,6 +1,7 @@
 [package]
 name = "habblaud-desktop"
-version = "1.4.0"
+# Fixa de propósito: o app sai com a versão do package.json, lida pelo tauri.conf.json ("version": "../package.json").
+version = "0.0.0"
 description = "Aplicativo desktop do Habblaud com ícone na bandeja (Tauri v2)"
 authors = ["Habblaud"]
 license = "MIT"

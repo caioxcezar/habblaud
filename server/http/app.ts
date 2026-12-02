@@ -103,6 +103,11 @@ export interface ApiDeps {
    * local com Host local: pela porta do celular, nem com login (403 `local_only`).
    */
   world?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  /**
+   * Rotas de instalação/gerenciamento dos plugins do Claude Code (/api/mod/status|install|update|uninstall,
+   * server/mod/http.ts). Ausente = desligado (Docker, sem bind local ou sem plugins empacotados).
+   */
+  modInstall?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -133,6 +138,10 @@ function isLocalOnlyPath(path: string): boolean {
     /^\/api\/permissions\/[^/]+\/wait$/.test(path) ||
     path === '/api/mod/inbox' ||
     path === '/api/mod/inbox/ack' ||
+    path === '/api/mod/status' ||
+    path === '/api/mod/install' ||
+    path === '/api/mod/update' ||
+    path === '/api/mod/uninstall' ||
     path.startsWith('/api/codex/') ||
     path.startsWith('/api/antigravity/') ||
     path.startsWith('/api/host/')
@@ -426,6 +435,12 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       }
       return true;
     }
+    if (path === '/api/mod/status' || path === '/api/mod/install' || path === '/api/mod/update' || path === '/api/mod/uninstall') {
+      if (isRemote(req)) sendJson(res, 403, { error: tr('a instalação de plugins só pode ser feita pelo próprio computador') });
+      else if (!deps.modInstall) sendJson(res, 403, { error: tr('instalação de plugins pela interface indisponível neste ambiente') });
+      else deps.modInstall(req, res, url);
+      return true;
+    }
     const terminalMatch = TERMINAL_ROUTE.exec(path);
     if (terminalMatch) {
       if (method !== 'GET') methodNotAllowed(res, 'GET');
@@ -511,7 +526,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       const spawn = deps.spawn;
       if (!spawn) sendJson(res, 403, { error: tr('novo agente pelo escritório desligado') });
       else if (!trusted(req, 'spawn')) sendJson(res, 403, { error: denied(req, tr('agentes novos só são abertos pelo próprio computador (http://localhost)')) });
-      else if (path === '/api/spawn' && isRead) sendJson(res, 200, { available: spawn.available(), mode: spawn.mode() });
+      else if (path === '/api/spawn' && isRead) sendJson(res, 200, { available: spawn.available(), mode: spawn.mode(), providers: spawn.providers() });
       else if (path === '/api/spawn/folders') {
         if (!isRead) methodNotAllowed(res, 'GET');
         else (deps.spawnFolders ?? (async () => []))().then((folders) => sendJson(res, 200, { folders }), (err) => fail(res, err));

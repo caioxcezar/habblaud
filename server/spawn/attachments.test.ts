@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../test/fixtures';
 import { expectPrivate } from '../test/private-files';
@@ -45,21 +45,32 @@ describe('anexos do Novo agente', () => {
     expect(store.take(Array.from({ length: ATTACHMENTS_PER_SPAWN + 1 }, (_, i) => `x${i}`))).toHaveProperty('error');
   });
 
-  it('grava numa pasta privada com nomes únicos', () => {
-    const root = tempDir().dir;
+  it('grava numa pasta privada com nomes únicos', ({ onTestFinished }) => {
+    const { dir: root, cleanup } = tempDir();
+    onTestFinished(cleanup);
     const files = [
       { name: 'foto.jpg', type: 'image/jpeg', data: Buffer.from('1') },
-      { name: 'foto.jpg', type: 'image/jpeg', data: Buffer.from('2') },
+      { name: 'FOTO.jpg', type: 'image/jpeg', data: Buffer.from('2') },
       { name: '../nota.txt', type: 'text/plain', data: Buffer.from('3') },
     ];
     const paths = writeAttachments(root, 'abcdef12-3456', files, new Date(2026, 9, 12, 13, 5, 9));
     const dir = join(root, '20261012-130509-abcdef12');
-    expect(paths).toEqual(['foto.jpg', 'foto-2.jpg', 'nota.txt'].map((name) => join(dir, name)));
+    expect(paths).toEqual(['foto.jpg', 'FOTO-2.jpg', 'nota.txt'].map((name) => join(dir, name)));
     expectPrivate(dir, 0o700);
     expectPrivate(paths[0], 0o600, true);
     expect(readFileSync(paths[1], 'utf8')).toBe('2');
     expect(readdirSync(dir)).toHaveLength(3);
     expect(writeAttachments(root, 'x', [])).toEqual([]);
+  });
+
+  it.runIf(process.platform === 'win32')('grava nomes reservados e distingue aliases do mesmo arquivo no Windows', ({ onTestFinished }) => {
+    const { dir, cleanup } = tempDir();
+    onTestFinished(cleanup);
+    const names = ['CON.txt', '_con.txt.', 'foto.jpg.', 'foto.jpg'];
+    const paths = writeAttachments(dir, 'pedido', names.map((name) => ({ name, type: 'text/plain', data: Buffer.from(name) })));
+    expect(paths.map((path) => basename(path))).toEqual(['_CON.txt', '_con-2.txt', 'foto.jpg', 'foto-2.jpg']);
+    expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(names);
+    for (const path of paths) expectPrivate(path, 0o600, true);
   });
 
   it('o pedido ganha a lista dos caminhos', () => {

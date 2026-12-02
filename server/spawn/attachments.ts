@@ -36,12 +36,16 @@ export function safeFileName(raw: string): string {
     .trim()
     .replace(/^[.\s]+/, '');
   if (!name) name = 'arquivo';
+  const windows = process.platform === 'win32';
+  // O Windows aceita nomes de dispositivos até com extensão.
+  if (windows && /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(name)) name = `_${name}`;
   if (name.length > NAME_MAX) {
     const dot = name.lastIndexOf('.');
     const ext = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : '';
     name = name.slice(0, NAME_MAX - ext.length) + ext;
   }
-  return name;
+  // O Windows descarta os pontos finais, inclusive na hora de verificar duplicatas.
+  return windows ? name.replace(/[. ]+$/, '') || 'arquivo' : name;
 }
 
 /** Confere o corpo de POST /api/spawn/attachments: {name, type?, data (base64)}. */

@@ -230,6 +230,8 @@ class AgentView {
   private alertQuestionsKey = '';
   /** Dica de como responder as perguntas por aqui (o plugin de permissões). */
   private alertAnswerHint: HTMLElement;
+  private alertAnswerHintText: HTMLElement;
+  private alertAnswerInstallBtn: HTMLButtonElement;
   /** Pedido de permissão (ou pergunta) para responder por aqui (substitui o alerta genérico enquanto existe). */
   private perm: PermissionCard;
   private shellBox: HTMLElement;
@@ -324,7 +326,15 @@ class AgentView {
 
     this.alertText = h('p', { class: 'ui-alert__text' });
     this.alertQuestions = h('div', { class: 'ui-ask', hidden: true });
-    this.alertAnswerHint = h('p', { class: 'ui-ask__answer-hint', hidden: true, text: tr('Com o plugin habblaud-permissoes (npm run mod:install), dá para responder as perguntas por aqui.') });
+    this.alertAnswerHintText = h('span', { text: tr('Com o plugin habblaud-permissoes (npm run mod:install), dá para responder as perguntas por aqui.') });
+    this.alertAnswerInstallBtn = h('button', {
+      class: 'ui-btn ui-msg__install',
+      type: 'button',
+      text: tr('Instalar'),
+      hidden: true,
+      on: { click: () => ctx.openPlugins?.('habblaud-permissoes') },
+    });
+    this.alertAnswerHint = h('p', { class: 'ui-ask__answer-hint', hidden: true }, this.alertAnswerHintText, this.alertAnswerInstallBtn);
     const alertIcon = h('span', { class: 'ui-alert__icon', attrs: { 'aria-hidden': 'true' } });
     alertIcon.innerHTML = ICONS.hand;
     this.alert = h(
@@ -588,6 +598,14 @@ class AgentView {
     this.renderQuestions(asking);
     const answerable =
       !external && !!asking?.questions?.length && !this.perm.visible && !this.ctx.store.mock && !!this.ctx.store.snapshot?.meta.terminal && access().permissions;
+    const canInstallPerm = answerable && !!this.ctx.canInstallPlugins?.();
+    setText(
+      this.alertAnswerHintText,
+      canInstallPerm
+        ? tr('Com o plugin habblaud-permissoes, dá para responder as perguntas por aqui.')
+        : tr('Com o plugin habblaud-permissoes (npm run mod:install), dá para responder as perguntas por aqui.'),
+    );
+    setHidden(this.alertAnswerInstallBtn, !canInstallPerm);
     setHidden(this.alertAnswerHint, !answerable);
 
     // Esperando o shell.
