@@ -264,6 +264,9 @@ Luego abre `http://<ip-do-computador>:4747` en el celular (en macOS: `ipconfig g
 > sesiones). Úsalo solo en redes de confianza. La [terminal](#terminal) (y con ella responder y enviar mensajes desde
 > la oficina) queda desactivada mientras el puerto esté expuesto. Para volver atrás: borra el `.env` y ejecuta
 > `npm run docker:up -- --no-build`.
+>
+> El correo y la organización de las cuentas no se envían a los dispositivos de la red (ni al puerto del móvil), y las
+> carpetas de las cuentas y de las fuentes aparecen solo con el nombre de la última carpeta.
 
 #### Celular con inicio de sesión y HTTPS (aprobar solicitudes)
 
@@ -817,6 +820,7 @@ Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de e
 | --- | --- | --- |
 | `HABBLAUD_PORT` | `4747` | Puerto HTTP (en Docker, el puerto publicado en el host). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Interfaz del servidor en modo Node. Fuera de `127.0.0.1`/`localhost`, la terminal (y responder y enviar mensajes desde la oficina) queda desactivada. |
+| `HABBLAUD_DEV_EXPOSE` | desactivado | Solo `npm run dev`: `1` permite que el modo dev escuche en un `HABBLAUD_HOST` fuera del loopback. Sin ella, el modo dev se queda en `127.0.0.1` (Vite serviría el código fuente y el HMR a la red). |
 | `HABBLAUD_BIND` | `127.0.0.1` | Solo Docker (en el `.env`): dónde se publica el puerto. `0.0.0.0` abre la red local (y desactiva la terminal y lo que actúa sobre las sesiones). |
 | `HABBLAUD_CLAUDE_DIRS` | detección automática | Carpetas de las cuentas, separadas por comas (p. ej., `/caminho/conta1,/caminho/conta2`). |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Dónde guarda Habblaud sus propios datos (nombres de los personajes y de las salas, línea de tiempo del timelapse y estadísticas de Mi día). |

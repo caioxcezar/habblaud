@@ -12,6 +12,13 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Segurança e privacidade:** quem abre o escritório pela rede (`HABBLAUD_HOST`/`HABBLAUD_BIND` abertos ou a porta do
+  celular) não recebe mais o e-mail nem a organização das contas, e as pastas das contas e das fontes aparecem só com o
+  nome da última pasta, sem o caminho com o nome do usuário. No próprio computador nada muda. (#52; a partir de
+  [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71), relatada por `alexanderbraga`)
+- **Modo dev:** `npm run dev` com `HABBLAUD_HOST` fora do loopback continua em `127.0.0.1` e avisa no log, porque o Vite
+  serviria o código-fonte e o HMR para a rede; `HABBLAUD_DEV_EXPOSE=1` abre de propósito. `npm start` e o Docker não
+  mudam. (#52; a partir de [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71))
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)

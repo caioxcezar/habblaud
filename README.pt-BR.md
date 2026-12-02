@@ -258,6 +258,9 @@ Depois abra `http://<ip-do-computador>:4747` no celular (no macOS: `ipconfig get
 > ⚠️ Com isso, qualquer aparelho da rede vê a atividade dos agentes (comandos, arquivos, títulos das sessões). Use
 > só em redes de confiança. O [terminal](#terminal) (e com ele responder e mandar mensagens pelo escritório) fica
 > desligado enquanto a porta estiver exposta. Para voltar: apague o `.env` e rode `npm run docker:up -- --no-build`.
+>
+> O e-mail e a organização das contas não vão para os aparelhos da rede (nem para a porta do celular), e as pastas das
+> contas e das fontes aparecem só com o nome da última pasta.
 
 #### Celular com login e HTTPS (aprovando pedidos)
 
@@ -777,6 +780,7 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | --- | --- | --- |
 | `HABBLAUD_PORT` | `4747` | Porta HTTP (no Docker, a porta publicada no host). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Interface do servidor no modo Node. Fora de `127.0.0.1`/`localhost`, o terminal (e responder e mandar mensagens pelo escritório) fica desligado. |
+| `HABBLAUD_DEV_EXPOSE` | desligado | Só `npm run dev`: `1` deixa o modo dev escutar num `HABBLAUD_HOST` fora do loopback. Sem ela, o dev fica em `127.0.0.1` (o Vite serviria o código-fonte e o HMR para a rede). |
 | `HABBLAUD_BIND` | `127.0.0.1` | Só Docker (no `.env`): onde a porta é publicada. `0.0.0.0` libera a rede local (e desliga o terminal e o que age sobre as sessões). |
 | `HABBLAUD_CLAUDE_DIRS` | detecção automática | Pastas das contas, separadas por vírgula (ex.: `/caminho/conta1,/caminho/conta2`). |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Onde o Habblaud guarda os próprios dados (nomes dos personagens e das salas, linha do tempo do timelapse e estatísticas do Meu dia). |

@@ -260,6 +260,9 @@ Then open `http://<ip-do-computador>:4747` on your phone (on macOS: `ipconfig ge
 > ⚠️ With this, any device on the network can see the agents' activity (commands, files, session titles). Use it
 > only on trusted networks. The [terminal](#terminal) (and with it, answering and sending messages from the office) stays
 > off while the port is exposed. To go back: delete `.env` and run `npm run docker:up -- --no-build`.
+>
+> The account e-mail and organization are not sent to devices on the network (nor to the phone port), and account and
+> source folders show only their last folder name.
 
 #### Phone with login and HTTPS (approving requests)
 
@@ -781,6 +784,7 @@ Everything works without configuring anything. If you need to adjust something, 
 | --- | --- | --- |
 | `HABBLAUD_PORT` | `4747` | HTTP port (in Docker, the port published on the host). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Server interface in Node mode. Anything other than `127.0.0.1`/`localhost` turns off the terminal (and answering and sending messages from the office). |
+| `HABBLAUD_DEV_EXPOSE` | off | `npm run dev` only: `1` lets the dev mode listen on a non-loopback `HABBLAUD_HOST`. Without it, the dev mode stays on `127.0.0.1` (Vite would serve the source code and HMR to the network). |
 | `HABBLAUD_BIND` | `127.0.0.1` | Docker only (in `.env`): where the port is published. `0.0.0.0` opens it to the local network (and turns off the terminal and anything that acts on the sessions). |
 | `HABBLAUD_CLAUDE_DIRS` | automatic detection | Account folders, comma-separated (e.g. `/caminho/conta1,/caminho/conta2`). |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Where Habblaud keeps its own data (character and room names, the timelapse timeline and the My day stats). |
