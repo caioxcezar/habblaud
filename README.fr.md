@@ -267,6 +267,9 @@ résultat est vide, `ipconfig getifaddr en1`). En mode Node, utilisez `HABBLAUD_
 > sessions). À n'utiliser que sur des réseaux de confiance. Le [terminal](#terminal) (et avec lui la réponse et l'envoi
 > de messages depuis le bureau) reste désactivé tant que le port est exposé. Pour revenir en arrière : supprimez le
 > `.env` et lancez `npm run docker:up -- --no-build`.
+>
+> L'e-mail et l'organisation des comptes ne sont pas envoyés aux appareils du réseau (ni au port du téléphone), et les
+> dossiers des comptes et des sources n'affichent que le nom du dernier dossier.
 
 #### Téléphone avec connexion et HTTPS (valider les demandes)
 
@@ -821,6 +824,7 @@ Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chos
 | --- | --- | --- |
 | `HABBLAUD_PORT` | `4747` | Port HTTP (dans Docker, le port publié sur l'hôte). |
 | `HABBLAUD_HOST` | `127.0.0.1` | Interface du serveur en mode Node. En dehors de `127.0.0.1`/`localhost`, le terminal (ainsi que la réponse et l'envoi de messages depuis le bureau) est désactivé. |
+| `HABBLAUD_DEV_EXPOSE` | désactivé | `npm run dev` uniquement : `1` permet au mode dev d'écouter sur un `HABBLAUD_HOST` hors loopback. Sans elle, le mode dev reste sur `127.0.0.1` (Vite servirait le code source et le HMR au réseau), et le port du téléphone (accès distant) ne sert que le build de production. |
 | `HABBLAUD_BIND` | `127.0.0.1` | Docker uniquement (dans le `.env`) : où le port est publié. `0.0.0.0` ouvre l'accès au réseau local (et désactive le terminal et tout ce qui agit sur les sessions). |
 | `HABBLAUD_CLAUDE_DIRS` | détection automatique | Dossiers des comptes, séparés par des virgules (ex. : `/caminho/conta1,/caminho/conta2`). |
 | `HABBLAUD_DATA_DIR` | `~/.habblaud` | Où Habblaud garde ses propres données (noms des personnages et des salles, chronologie du timelapse et statistiques de Ma journée). |

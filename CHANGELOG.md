@@ -19,6 +19,14 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Segurança e privacidade:** quem abre o escritório pela rede (`HABBLAUD_HOST`/`HABBLAUD_BIND` abertos ou a porta do
+  celular) não recebe mais o e-mail nem a organização das contas, e as pastas das contas e das fontes aparecem só com o
+  nome da última pasta, sem o caminho com o nome do usuário. No próprio computador nada muda. (#52; a partir de
+  [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71), relatada por `alexanderbraga`)
+- **Modo dev:** `npm run dev` com `HABBLAUD_HOST` fora do loopback continua em `127.0.0.1` e avisa no log, porque o Vite
+  serviria o código-fonte e o HMR para a rede. Com o acesso remoto ligado, a porta do celular no modo dev serve só o
+  build de produção (ou avisa para rodar `npm run build`), nunca o Vite. `HABBLAUD_DEV_EXPOSE=1` abre as duas de
+  propósito. `npm start` e o Docker não mudam. (#52; a partir de [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71))
 - **Checkouts com CRLF no Windows:** a checagem de traduções reconhece textos de várias linhas, e os testes do
   desktop e do Docker Compose aceitam os mesmos arquivos em LF ou CRLF. (#27, com contribuições de
   [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163) e [Wilson](https://github.com/marmottajr/habblaud/pull/247))
