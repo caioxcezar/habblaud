@@ -12,6 +12,10 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Aprovações no escritório para o Antigravity (`agy acp`).** Novos agentes do Antigravity e mensagens enviadas pela
+  caixa para conversas fechadas agora rodam via `agy acp` (Agent Client Protocol) em vez de `agy -p`. Quando uma
+  ferramenta precisa de permissão, o agente pausa e mostra o pedido no Habblaud para aprovar ou recusar (no computador
+  ou pelo acesso remoto com permissões liberadas), e o fim do turno encerra o status de trabalho na hora. (#111)
 - **Novo agente do Codex no Docker.** Com `HABBLAUD_PTY=1` e `npm run codex:bridge` rodando no host, o escritório
   oferece o Codex no acesso local. A caixa de mensagens envia a próxima instrução ao mesmo thread. (#36)
 

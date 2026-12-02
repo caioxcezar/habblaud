@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentInfo, AskQuestion, PermissionRequestInfo } from '../../../shared/types';
 import {
+  ANTIGRAVITY_PERMISSION_NOTE,
   answerFor,
   buildAnswers,
   CODEX_PERMISSION_NOTE,
@@ -51,18 +52,45 @@ describe('responder pelo escritório (peças puras)', () => {
     expect(expiryText(5 * 60_000, 0, true)).toBe('volta ao terminal em 5 min');
   });
 
-  it('cartão do Codex: sem "sempre permitir" nem "interromper", recusa com motivo e o aviso do terminal', () => {
+  it('expiryText sem terminal (Antigravity ACP)', () => {
+    expect(expiryText(5 * 60_000, 0, false, true)).toBe('recusa em 5 min');
+    expect(expiryText(30_000, 0, false, true)).toBe('recusa em menos de 1 min');
+    expect(expiryText(25_000, 0, true, true)).toBe('recusa em 25 s');
+    expect(expiryText(0, 5, false, true)).toBe('recusando…');
+  });
+
+  it('cartão do Codex, Antigravity e Claude Code: opções e avisos', () => {
     const suggestions = [{ index: 0, rules: ['Bash(npm test:*)'], destination: 'localSettings' }];
     expect(permissionOptions({ provider: 'codex', suggestions }, { kind: 'main' })).toEqual({
       always: false,
       interrupt: false,
+      reason: true,
       reasonRequired: true,
+      terminal: true,
       seconds: true,
       note: CODEX_PERMISSION_NOTE,
     });
     expect(CODEX_PERMISSION_NOTE).toBe('No Codex, a aprovação só aparece no terminal depois que você responder aqui ou o prazo acabar.');
+    expect(permissionOptions({ provider: 'antigravity' }, { kind: 'main' })).toEqual({
+      always: false,
+      interrupt: false,
+      reason: false,
+      reasonRequired: false,
+      terminal: false,
+      seconds: false,
+      note: ANTIGRAVITY_PERMISSION_NOTE,
+    });
+    expect(permissionOptions({ provider: 'antigravity', suggestions }, { kind: 'main' }).always).toBe(true);
     // Claude Code: como antes.
-    expect(permissionOptions({ suggestions }, { kind: 'main' })).toEqual({ always: true, interrupt: true, reasonRequired: false, seconds: false, note: '' });
+    expect(permissionOptions({ suggestions }, { kind: 'main' })).toEqual({
+      always: true,
+      interrupt: true,
+      reason: true,
+      reasonRequired: false,
+      terminal: true,
+      seconds: false,
+      note: '',
+    });
     expect(permissionOptions({}, { kind: 'main' }).always).toBe(false);
     expect(permissionOptions({}, { kind: 'sub', background: true }).note).toMatch(/^Este subagente roda em segundo plano/);
   });
@@ -102,8 +130,9 @@ describe('cartão de pergunta (AskUserQuestion)', () => {
     expect(isQuestionRequest({ tool: 'AskUserQuestion', questions: [] })).toBe(false);
     expect(isQuestionRequest({ tool: 'Bash' })).toBe(false);
     expect(isQuestionRequest(undefined)).toBe(false);
-    // O Codex não pergunta pelo escritório: nunca vira cartão de pergunta.
+    // O Codex e o Antigravity não perguntam pelo escritório: nunca viram cartão de pergunta.
     expect(isQuestionRequest({ tool: 'AskUserQuestion', questions: [single], provider: 'codex' })).toBe(false);
+    expect(isQuestionRequest({ tool: 'AskUserQuestion', questions: [single], provider: 'antigravity' })).toBe(false);
   });
 
   it('answerFor: escolha única = a opção OU o "Outro"; várias = tudo junto; "Outro" sem texto = sem resposta', () => {

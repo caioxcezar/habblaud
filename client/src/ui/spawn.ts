@@ -44,7 +44,7 @@ export function spawnProviders(raw: unknown): SpawnProvider[] {
 /** Explicação embaixo do pedido, conforme a ferramenta. */
 export function spawnHint(p: SpawnProvider): string {
   if (p === 'antigravity') {
-    return tr('Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.');
+    return tr('Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy acp), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. Quando precisar de aprovação, o pedido aparece no escritório para você aprovar ou recusar.');
   }
   return p === 'codex'
     ? tr('Começa um agente do Codex num repositório Git. As instruções seguintes vão pela caixa de mensagens do agente. Ações que precisam de aprovação ficam bloqueadas. O sandbox é o da sua configuração do Codex.')
