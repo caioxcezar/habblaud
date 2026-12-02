@@ -12,6 +12,9 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Checkouts com CRLF no Windows:** a checagem de traduções reconhece textos de várias linhas, e os testes do
+  desktop e do Docker Compose aceitam os mesmos arquivos em LF ou CRLF. (#27, com contribuições de
+  [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163) e [Wilson](https://github.com/marmottajr/habblaud/pull/247))
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
