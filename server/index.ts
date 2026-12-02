@@ -9,6 +9,7 @@ import { AccountsService } from './accounts/service';
 import { isLoopbackBind, isTruthy, loadConfig, messagesOffReason, terminalOffReason, worldSocketUrl } from './config';
 import { createApiHandler, sendJson } from './http/app';
 import { createRequestGuard, isLoopbackHost } from './http/guard';
+import { createRemoteFallback } from './http/fallback';
 import { createLocalViewer } from './http/privacy';
 import { createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
 import { Hub } from './http/sse';
@@ -587,6 +588,16 @@ if (config.remote) {
     secure: !!remote.tls,
     caFile: remote.tls?.caFile,
   });
+  // No dev, o Vite (código-fonte) só vale na porta remota com HABBLAUD_DEV_EXPOSE; sem ela, só o build de produção.
+  const remoteFallback = createRemoteFallback({
+    dev: config.dev,
+    devExpose: config.devExpose,
+    local: fallback,
+    distDir: join(config.rootDir, 'dist', 'client'),
+  });
+  if (config.dev && !config.devExpose) {
+    log.info(tr('   Acesso remoto (dev): a porta remota serve só o build de produção (dist/client), sem o Vite; HABBLAUD_DEV_EXPOSE=1 libera.'));
+  }
   remoteListener = startRemoteListener(
     remote,
     (req, res) => {
@@ -594,7 +605,7 @@ if (config.remote) {
       try {
         if (guard(req, res)) return;
         if (gate(req, res, url)) return;
-        if (!api(req, res, url)) fallback(req, res, url);
+        if (!api(req, res, url)) remoteFallback(req, res, url);
       } catch (err) {
         log.warn(tr('Erro ao responder (remoto) {0} {1}: {2}', [req.method, url.pathname, errMsg(err)]));
         if (!res.headersSent) sendJson(res, 500, { error: tr('erro interno') });

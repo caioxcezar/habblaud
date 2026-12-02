@@ -15,6 +15,11 @@ export interface ServerConfig {
   host: string;
   /** `--dev`: Vite em middleware mode (HMR) no mesmo servidor. */
   dev: boolean;
+  /**
+   * HABBLAUD_DEV_EXPOSE ligada no modo dev: o Vite (código-fonte e HMR) pode ser servido para a rede, na porta principal
+   * fora do loopback e na porta remota (http/fallback.ts). Fora do dev, sempre false.
+   */
+  devExpose: boolean;
   /** Liga o simulador de demonstração ao iniciar. */
   demo: boolean;
   /** Rodando dentro de um container (PIDs do registro são do host: não dá para checá-los). */
@@ -257,6 +262,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     port: Number.isFinite(port) && port > 0 && port < 65536 ? port : 4747,
     host,
     dev,
+    devExpose: dev && isTruthy(env.HABBLAUD_DEV_EXPOSE),
     demo: isTruthy(env.HABBLAUD_DEMO),
     inDocker,
     home,

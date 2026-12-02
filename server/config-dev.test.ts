@@ -45,5 +45,9 @@ describe('devListenHost: o modo dev só abre na rede de propósito', () => {
     const exposed = loadConfig({ ...env, HABBLAUD_DEV_EXPOSE: '1' }, ['node', 'server', '--dev']);
     expect(exposed.host).toBe('0.0.0.0');
     expect(exposed.terminal).toBe(false);
+    // devExpose (usado também pela porta remota, http/fallback.ts): só no dev e só com a opção
+    expect(dev.devExpose).toBe(false);
+    expect(exposed.devExpose).toBe(true);
+    expect(loadConfig({ ...env, HABBLAUD_DEV_EXPOSE: '1' }, ['node', 'server']).devExpose).toBe(false);
   });
 });

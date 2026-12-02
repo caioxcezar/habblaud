@@ -479,7 +479,7 @@ em `shared/world/city.ts` (fonte da verdade; o servidor do mundo guarda a cópia
 | --- | --- | --- |
 | `HABBLAUD_PORT` | `4747` | porta HTTP |
 | `HABBLAUD_HOST` | `127.0.0.1` | interface (o Docker usa `0.0.0.0`); fora do loopback, o terminal (e as permissões e mensagens) fica desligado |
-| `HABBLAUD_DEV_EXPOSE` | — | só `--dev`: `1` deixa o dev escutar num `HABBLAUD_HOST` fora do loopback; sem ela, o dev fica em `127.0.0.1` com aviso (o Vite serviria o fonte e o HMR) |
+| `HABBLAUD_DEV_EXPOSE` | — | só `--dev`: `1` deixa o dev escutar num `HABBLAUD_HOST` fora do loopback; sem ela, o dev fica em `127.0.0.1` com aviso (o Vite serviria o fonte e o HMR) e a porta remota serve só o build de produção (`http/fallback.ts`), ou 503 sem build |
 | `HABBLAUD_BIND` | — (Compose: `127.0.0.1`) | só Docker: interface do host onde a porta é publicada, repassada ao container; só loopback liga o terminal |
 | `HABBLAUD_TERMINAL` | — | `0` desliga o terminal, as permissões e as mensagens pelo escritório (não liga com a porta exposta) |
 | `HABBLAUD_CODEX` | ligado | `0` desliga a fonte do Codex |

@@ -1607,6 +1607,8 @@ export const ES: Readonly<Record<string, string>> = {
   "HABBLAUD_BIND não chegou ao container, então a porta pode estar exposta na rede": "HABBLAUD_BIND no llegó al contenedor, así que el puerto puede estar expuesto en la red",
   "modo dev aberto na rede (HABBLAUD_DEV_EXPOSE): o código-fonte e o HMR do Vite ficam visíveis para quem alcançar {0}": "modo dev abierto a la red (HABBLAUD_DEV_EXPOSE): el código fuente y el HMR de Vite quedan visibles para quien alcance {0}",
   "modo dev ignora HABBLAUD_HOST={0} e escuta só em 127.0.0.1 (o Vite serviria o código-fonte para a rede); use HABBLAUD_DEV_EXPOSE=1 para abrir de propósito ou npm start para o celular": "el modo dev ignora HABBLAUD_HOST={0} y escucha solo en 127.0.0.1 (Vite serviría el código fuente a la red); usa HABBLAUD_DEV_EXPOSE=1 para abrirlo a propósito o npm start para el móvil",
+  "No modo dev, a porta remota não serve o código-fonte (Vite) sem HABBLAUD_DEV_EXPOSE=1. Rode npm run build para ela usar o build de produção, ou use npm start.": "En modo dev, el puerto remoto no sirve el código fuente (Vite) sin HABBLAUD_DEV_EXPOSE=1. Ejecuta npm run build para que use el build de producción, o usa npm start.",
+  "   Acesso remoto (dev): a porta remota serve só o build de produção (dist/client), sem o Vite; HABBLAUD_DEV_EXPOSE=1 libera.": "   Acceso remoto (dev): el puerto remoto sirve solo el build de producción (dist/client), sin Vite; HABBLAUD_DEV_EXPOSE=1 lo permite.",
   "a porta está exposta na rede: HABBLAUD_BIND={0}": "el puerto está expuesto en la red: HABBLAUD_BIND={0}",
   "a porta está exposta na rede: HABBLAUD_HOST={0}": "el puerto está expuesto en la red: HABBLAUD_HOST={0}",
   "mesma trava do terminal: {0}": "mismo bloqueo que la terminal: {0}",
