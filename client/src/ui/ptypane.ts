@@ -56,8 +56,7 @@ export class PtyPane {
     this.es = es;
     es.addEventListener('reset', (e) => {
       this.term.reset();
-      this.term.write(parse(e));
-      this.refit(true);
+      this.term.write(parse(e), () => this.refit(false));
     });
     es.addEventListener('data', (e) => this.term.write(parse(e)));
     es.addEventListener('exit', (e) => {
@@ -82,6 +81,18 @@ export class PtyPane {
 
   focus(): void {
     this.term.focus();
+  }
+
+  /** Tamanho atual do terminal (para abrir/assumir já nas dimensões da janela, sem SIGWINCH logo no início). */
+  size(): { cols: number; rows: number } | undefined {
+    if (this.el.isConnected && this.el.clientWidth >= 40 && this.el.clientHeight >= 40) {
+      try {
+        this.fit.fit();
+      } catch {
+        // usa o tamanho já medido
+      }
+    }
+    return this.term.cols >= 20 && this.term.rows >= 5 ? { cols: this.term.cols, rows: this.term.rows } : undefined;
   }
 
   /** Reajusta colunas/linhas ao tamanho do elemento (`force` reenvia ao servidor mesmo sem mudança). */
