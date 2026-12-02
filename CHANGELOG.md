@@ -26,6 +26,10 @@ do meio (0.**3**.0).
 - **Caixa de mensagem em sessões do Antigravity abertas fora do Habblaud:** não exibe mais o aviso nem o botão de
   instalar o plugin `habblaud-mensagens` (do Claude Code) — agora mostra a dica correta do Antigravity, além de usar
   as dicas, estados de entrega e mensagens de prazo do Antigravity na caixa.
+- **Terminal interativo (xterm): histórico não some mais ao reabrir, trocar de aba ou mover a janela.**
+  Redimensionamentos repetidos com as mesmas dimensões não enviam mais `SIGWINCH` ao Claude Code (que limpava o
+  scrollback ao redesenhar), a janela passa o tamanho atual ao abrir ou assumir uma sessão e o stream SSE envia
+  keepalive periódico para evitar reconexões por inatividade.
 
 ## [1.6.0] - 2026-12-01
 

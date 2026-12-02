@@ -378,6 +378,30 @@ describe('PtyManager: tela para quem conecta', () => {
     expect(text.indexOf('durante')).toBeGreaterThan(text.indexOf('[tela:antes ]'));
     proc!.data('depois');
     expect(out.join('')).toContain('depois');
+    manager.stopAll();
+  });
+
+  it('resize com as mesmas dimensões não chama proc.resize (evita SIGWINCH que limpa o scrollback)', () => {
+    let proc: FakeProc | undefined;
+    const screenResize = vi.fn();
+    const manager = new PtyManager({
+      spawn: () => (proc = new FakeProc(88)),
+      claudeBin: process.execPath,
+      accounts: () => [{ id: 'acc', dir: tmpdir(), isDefault: true }],
+      agent: () => undefined,
+      onChange: () => {},
+      createScreen: () => ({ write() {}, resize: screenResize, serialize: () => '', dispose() {} }),
+    });
+    const info = manager.create({ cwd: tmpdir(), cols: 120, rows: 32 });
+    manager.resize(info.id, 120, 32);
+    expect(proc!.resizes).toHaveLength(0);
+    expect(screenResize).not.toHaveBeenCalled();
+    manager.resize(info.id, 100, 30);
+    expect(proc!.resizes).toEqual([{ cols: 100, rows: 30 }]);
+    expect(screenResize).toHaveBeenCalledWith(100, 30);
+    manager.resize(info.id, 100, 30);
+    expect(proc!.resizes).toHaveLength(1);
+    manager.stopAll();
   });
 });
 

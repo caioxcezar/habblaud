@@ -79,7 +79,7 @@ export class PtyPanel implements UiComponent, PtyControl {
       this.stateEl,
       h('span', { class: 'ui-pty__live', text: tr('interativo') }),
       this.actions.el,
-      maximizeButton(() => this.movable, () => requestAnimationFrame(() => this.pane?.refit(true))),
+      maximizeButton(() => this.movable, () => requestAnimationFrame(() => this.pane?.refit())),
       close,
     );
     this.screen = h('div', { class: 'ui-pty__body' });
@@ -94,7 +94,7 @@ export class PtyPanel implements UiComponent, PtyControl {
     this.el = h('section', { class: 'ui-term ui-pty', role: 'dialog', hidden: true, attrs: { 'aria-label': tr('Terminal') } }, bar, this.tabs.el, this.screen, this.away);
     // Teclas digitadas no terminal são do Claude Code, não dos atalhos do escritório.
     this.el.addEventListener('keydown', (e) => e.stopPropagation());
-    this.movable = new Movable(this.el, bar, { key: 'habblaud.move.term', enabled: () => !ctx.isNarrow(), onMove: () => this.pane?.refit(true) });
+    this.movable = new Movable(this.el, bar, { key: 'habblaud.move.term', enabled: () => !ctx.isNarrow() });
     this.el.addEventListener('keyup', (e) => e.stopPropagation());
   }
 
@@ -140,12 +140,12 @@ export class PtyPanel implements UiComponent, PtyControl {
   }
 
   async takeover(agentId: string): Promise<void> {
-    const p = await takeoverAgent(agentId);
+    const p = await takeoverAgent(agentId, this.pane?.size());
     if (p) this.show(p, true);
   }
 
   async newSession(cwd: string, account?: string): Promise<void> {
-    const p = await createPty(cwd, account);
+    const p = await createPty(cwd, account, this.pane?.size());
     if (p) this.show(p, true);
   }
 

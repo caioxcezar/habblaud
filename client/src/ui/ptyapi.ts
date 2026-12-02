@@ -27,14 +27,19 @@ export async function postPty<T = unknown>(url: string, body: unknown): Promise<
 
 const SIZE = { cols: 120, rows: 32 };
 
+export interface PtySize {
+  cols: number;
+  rows: number;
+}
+
 /** Sessão nova do Claude Code na pasta (e conta) indicada. */
-export function createPty(cwd: string, account?: string): Promise<PtyInfo | undefined> {
-  return postPty<PtyInfo>('/api/pty', { cwd, account, ...SIZE });
+export function createPty(cwd: string, account?: string, size?: PtySize): Promise<PtyInfo | undefined> {
+  return postPty<PtyInfo>('/api/pty', { cwd, account, ...(size ?? SIZE) });
 }
 
 /** Encerra a sessão noutro terminal e continua a mesma conversa aqui. */
-export function takeoverAgent(agentId: string): Promise<PtyInfo | undefined> {
-  return postPty<PtyInfo>(`/api/agents/${encodeURIComponent(agentId)}/takeover`, SIZE);
+export function takeoverAgent(agentId: string, size?: PtySize): Promise<PtyInfo | undefined> {
+  return postPty<PtyInfo>(`/api/agents/${encodeURIComponent(agentId)}/takeover`, size ?? SIZE);
 }
 
 /** Encerra o agente (aqui ou noutro terminal). */

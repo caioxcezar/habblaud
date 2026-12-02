@@ -94,6 +94,7 @@ export interface PtyManagerOptions {
   createScreen?: ScreenFactory;
   isAlive?: (pid: number) => boolean;
   sleep?: (ms: number) => Promise<void>;
+  pingMs?: number;
 }
 
 /** Saída bruta guardada por terminal quando não há o @xterm/headless (ver rawScreen). */
@@ -107,6 +108,8 @@ const TAKEOVER_WAIT_MS = 5_000;
 const FORCE_WAIT_MS = 3_000;
 /** Prazo do `claude stop`/`kill` para sessões em segundo plano (`claude --bg`). */
 const BG_STOP_TIMEOUT_MS = 5_000;
+/** Keepalive SSE para a conexão do terminal interativo não cair por inatividade. */
+const PING_MS = 15_000;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Id de agente principal: "<conta>:<pid>". */
 const MAIN_ID = /^(.+):(\d+)$/;
@@ -157,6 +160,8 @@ interface Pty {
   info: PtyInfo;
   proc: PtyProcess;
   screen: PtyScreen;
+  cols: number;
+  rows: number;
   clients: Set<ServerResponse>;
   /** Conectando: guardam a saída nova numa fila até a tela guardada ficar pronta. */
   pending: Map<ServerResponse, string[]>;
@@ -197,6 +202,7 @@ export class PtyManager {
   private takeovers = new Map<string, Promise<PtyInfo>>();
   /** "Encerrar" em andamento por agente: pedidos simultâneos compartilham o mesmo resultado. */
   private stops = new Map<string, Promise<void>>();
+  private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly now: () => number;
   private readonly killPid: (pid: number, proc: ProcInfo) => void | Promise<void>;
   private readonly forceKill: (pid: number) => void;
@@ -206,6 +212,7 @@ export class PtyManager {
   private readonly createScreen: ScreenFactory;
   private readonly isAlive: (pid: number) => boolean;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly pingMs: number;
 
   constructor(private readonly opts: PtyManagerOptions) {
     this.now = opts.now ?? Date.now;
@@ -221,6 +228,7 @@ export class PtyManager {
     this.createScreen = opts.createScreen ?? (() => rawScreen());
     this.isAlive = opts.isAlive ?? pidAlive;
     this.sleep = opts.sleep ?? ((ms) => new Promise((ok) => setTimeout(ok, ms)));
+    this.pingMs = opts.pingMs ?? PING_MS;
   }
 
   status(): PtyStatus {
@@ -320,10 +328,12 @@ export class PtyManager {
     const drop = () => {
       pty.pending.delete(res);
       pty.clients.delete(res);
+      this.maybeStopPinger();
     };
     req.on('close', drop);
     res.on('close', drop);
     res.on('error', drop);
+    this.ensurePinger();
     pty.screen.write('', () => {
       if (!pty.pending.delete(res) || res.writableEnded) return;
       res.write(frame('reset', pty.screen.serialize()));
@@ -342,6 +352,10 @@ export class PtyManager {
     const pty = this.running(id);
     const c = clampInt(cols, 20, 400, 100);
     const r = clampInt(rows, 5, 200, 30);
+    // Mesmo tamanho: evita mandar SIGWINCH à toa (o Claude Code redesenha e limpa o scrollback no SIGWINCH).
+    if (c === pty.cols && r === pty.rows) return;
+    pty.cols = c;
+    pty.rows = r;
     pty.proc.resize(c, r);
     pty.screen.resize(c, r);
   }
@@ -357,6 +371,10 @@ export class PtyManager {
   }
 
   stopAll(): void {
+    if (this.pinger) {
+      clearInterval(this.pinger);
+      this.pinger = null;
+    }
     for (const t of this.ptys.values()) {
       for (const c of t.clients) c.end();
       for (const c of t.pending.keys()) c.end();
@@ -420,7 +438,7 @@ export class PtyManager {
     const info: PtyInfo = { id, pid: proc.pid, cwd, account: account.id, agentId: `${account.id}:${proc.pid}`, startedAt: this.now() };
     if (p.resume) info.resumed = p.resume;
     if (p.from) info.fromAgent = p.from;
-    const pty: Pty = { info, proc, screen: this.createScreen(cols, rows), clients: new Set(), pending: new Map() };
+    const pty: Pty = { info, proc, screen: this.createScreen(cols, rows), cols, rows, clients: new Set(), pending: new Map() };
     this.ptys.set(id, pty);
     proc.onData((data) => {
       pty.screen.write(data);
@@ -602,11 +620,33 @@ export class PtyManager {
     for (const c of t.pending.keys()) c.end();
     t.screen.dispose();
     this.ptys.delete(id);
+    this.maybeStopPinger();
   }
 
   private broadcast(pty: Pty, event: string, data: unknown): void {
     const f = frame(event, data);
     for (const c of pty.clients) c.write(f);
+  }
+
+  private ensurePinger(): void {
+    if (this.pinger || this.pingMs <= 0) return;
+    this.pinger = setInterval(() => {
+      for (const t of this.ptys.values()) {
+        for (const c of [...t.clients]) {
+          if (c.destroyed || c.writableEnded) t.clients.delete(c);
+          else c.write(': ping\n\n');
+        }
+      }
+      this.maybeStopPinger();
+    }, this.pingMs);
+    this.pinger.unref?.();
+  }
+
+  private maybeStopPinger(): void {
+    if (!this.pinger) return;
+    for (const t of this.ptys.values()) if (t.clients.size || t.pending.size) return;
+    clearInterval(this.pinger);
+    this.pinger = null;
   }
 }
 
