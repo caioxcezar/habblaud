@@ -135,7 +135,7 @@ shrinks on its own.
 ### 1. Get the project
 
 ```bash
-git clone https://github.com/marmottajr/habblaud.git
+git clone https://github.com/caioxcezar/habblaud.git
 cd habblaud
 npm install
 ```
@@ -323,7 +323,7 @@ in the clear on the network). In Node mode: `HABBLAUD_REMOTE_PORT` and `HABBLAUD
 ### Updating
 
 The version in use shows up in the top bar, next to "Connected", and in **Settings › About**. Every 6 hours
-Habblaud checks GitHub for a new version (the [releases](https://github.com/marmottajr/habblaud/releases)
+Habblaud checks GitHub for a new version (the [releases](https://github.com/caioxcezar/habblaud/releases)
 of this repository). When there is one, the green **New version** badge appears in place of the number, along with a notice and a dot on the
 settings button. **About** has the link to what changed and the **Check now** button (each version's notes
 are also in [`CHANGELOG.md`](CHANGELOG.md)). To update:
@@ -369,8 +369,8 @@ npm run docker:up        # tira o container codetown e copia os dados do volume 
 - **Browser:** preferences and coins move to the new keys the first time the page opens.
 - **Variables:** the `CODETOWN_*` ones no longer work; rename them to `HABBLAUD_*` in `.env` (e.g. `HABBLAUD_BIND`). The
   server and `docker:up` warn you when they find an old one.
-- **Repository:** it's now `github.com/marmottajr/habblaud` (GitHub redirects the old address). To fix your
-  clone: `git remote set-url origin https://github.com/marmottajr/habblaud.git`. The local folder can keep its
+- **Repository:** to follow this fork, use `github.com/caioxcezar/habblaud`. To fix your
+  clone: `git remote set-url origin https://github.com/caioxcezar/habblaud.git`. The local folder can keep its
   old name.
 - `settings.json` backups made before the switch keep the name `settings.json.codetown-backup-<data>`.
 
@@ -1013,7 +1013,7 @@ metadata (letter, email, organization) is read on the host by `docker:up` and pa
   (`habblaud-mensagens`) is separate precisely because it acts: it types into the session what you sent from the office.
 - **Local only, by default:** the server only accepts connections from the computer it runs on; opening it to the local network is optional.
   There's no telemetry. The only external call is the new-version check: every 6 hours, an anonymous request,
-  with no token, to the public GitHub API (`api.github.com/repos/marmottajr/habblaud/releases/latest`). It doesn't send anything
+  with no token, to the public GitHub API (`api.github.com/repos/caioxcezar/habblaud/releases/latest`). It doesn't send anything
   about your sessions; GitHub only sees your IP and the version in use, which goes in the `User-Agent`.
   `HABBLAUD_UPDATE_CHECK=0` turns off the request.
   [Habblaud World](#habblaud-world) (on by default) only sends something to the world server after you create an
@@ -1366,6 +1366,17 @@ and the statement are saved in the browser (each browser has its own economy: th
 forgotten three days after the agent leaves.
 
 > All of this is just Habblaud putting on a show: nothing changes in the Claude Code agents, which keep working normally.
+
+## Credits and original project
+
+This repository (`caioxcezar/habblaud`) is a fork maintained with its own release and development cycle, based on the
+original [**Habblaud**](https://github.com/marmottajr/habblaud) project created by
+[Márcio Junior](https://github.com/marmottajr) with its
+[contributors](https://github.com/marmottajr/habblaud/graphs/contributors).
+
+The project remains distributed under the [MIT License](LICENSE). To report bugs, suggest improvements or contribute to
+this fork, see the [contributing guide](CONTRIBUTING.md) and the
+[issues](https://github.com/caioxcezar/habblaud/issues).
 
 ---
 
