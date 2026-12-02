@@ -131,7 +131,7 @@ O catálogo foi feito para o Git mesclar edições paralelas sem conflito:
 
 ## Auditorias
 
-A primeira auditoria está em [`audits/2026-12-01.md`](audits/2026-12-01.md). As seguintes são incrementais e seguem a
+A primeira auditoria está em [`audits/2026-12-01.md`](audits/2026-12-01.md); a incremental de encerramento do Ciclo 1 está em [`audits/2026-12-02.md`](audits/2026-12-02.md). As seguintes são incrementais e seguem a
 [skill `habblaud-audit-upstream`](../../skills/habblaud-audit-upstream/SKILL.md): partem deste catálogo, olham só o que
 mudou no upstream desde `meta.lastAudit` e acrescentam um relatório novo em `audits/`.
 
