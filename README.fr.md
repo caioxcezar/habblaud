@@ -304,7 +304,13 @@ en vérifiant l'empreinte que le setup a affichée.
 - **Nouvel agent** (le bouton **+**) : lance une session Claude Code en arrière-plan sur l'ordinateur (`claude --bg`,
   dans le dossier choisi), qui apparaît dans le bureau et reçoit les messages et les demandes de permission via
   Habblaud. Dans un dossier auquel Claude Code ne fait pas encore confiance, il ouvre, déjà rempli, l'écran de nouvelle
-  session de l'appli Claude, et vous appuyez sur Enter là-bas. **Désactivé par défaut :** il faut `HABBLAUD_PTY=1` (la
+  session de l'appli Claude, et vous appuyez sur Enter là-bas. Avec `codex` installé (mode Node), le panneau propose
+  aussi **Codex** : la demande lance un agent sans écran (`codex exec`) dans le dossier, qui reste dans le bureau
+  jusqu'à 2 h après chaque tour et reçoit les instructions suivantes par la boîte de messages (`codex exec resume`, un
+  tour à la fois). Le sandbox et les approbations de votre configuration Codex s'appliquent, et le dossier doit être
+  approuvé par Codex. Avec `agy` installé, il propose aussi **Antigravity** : une nouvelle conversation Antigravity CLI
+  sans écran (`agy -p`), avec le même comportement ; les instructions suivantes passent par les messages à agy, et ce
+  qui demanderait une approbation est refusé d'office par `agy`. **Désactivé par défaut :** il faut `HABBLAUD_PTY=1` (la
   même activation que le [terminal interactif](#terminal-interactif-prendre-le-contrôle-nouvelle-session-et-fermer) ;
   dans Docker, mettez-la dans le `.env` et laissez tourner `npm run codex:bridge` sur l'ordinateur) et, depuis le
   téléphone, `spawn` dans `HABBLAUD_REMOTE_ALLOW` aussi.
@@ -1118,7 +1124,8 @@ avec `no-new-privileges`. Les métadonnées des comptes (lettre, e-mail, organis
   fonctionnent jamais par ce port. Qui a le mot de passe obtient ce que vous avez autorisé : choisissez-en un robuste
   et n'autorisez que le nécessaire. La clé de la CA reste dans `~/.habblaud/remote-tls/ca` et n'entre jamais dans le
   conteneur.
-- **Nouvel agent, sur activation :** avec `HABBLAUD_PTY=1`, le bureau lance des sessions Claude Code avec la demande
+- **Nouvel agent, sur activation :** avec `HABBLAUD_PTY=1`, le bureau lance des sessions Claude Code (ou des agents
+  Codex, via `codex exec`) avec la demande
   que vous avez écrite, dans le dossier que vous choisissez — le même avertissement que pour le terminal interactif
   s'applique. Les pièces jointes sont écrites dans `~/.habblaud/attachments/` (dossier 700, fichiers 600). Dans Docker,
   c'est l'auxiliaire de l'hôte (`npm run codex:bridge`) qui lance les sessions ; il ne lit les fichiers des livraisons

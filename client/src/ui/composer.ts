@@ -56,6 +56,9 @@ export class MessageComposer {
   private box: HTMLTextAreaElement;
   private sendBtn: HTMLButtonElement;
   private hint: HTMLElement;
+  private hintText: HTMLElement;
+  private installBtn: HTMLButtonElement;
+  private termInstallBtn: HTMLButtonElement | null;
   private tip: HTMLElement | null;
   private status: HTMLElement;
   private dictate: DictationButton;
@@ -104,7 +107,16 @@ export class MessageComposer {
     setHidden(this.dictate.el, true);
     this.row = h('div', { class: `ui-msg__row${term ? ' ui-term__prompt ui-term__prompt--mic' : ''}` });
     if (term) this.row.append(h('span', { class: 'ui-term__caret', text: '>', attrs: { 'aria-hidden': 'true' } }));
-    this.row.append(this.box, this.dictate.el, this.sendBtn);
+    this.termInstallBtn = term
+      ? h('button', {
+          class: 'ui-btn ui-msg__install',
+          type: 'button',
+          text: tr('Instalar'),
+          hidden: true,
+          on: { click: () => this.ctx.openPlugins?.('habblaud-mensagens') },
+        })
+      : null;
+    this.row.append(this.box, this.dictate.el, this.sendBtn, ...(this.termInstallBtn ? [this.termInstallBtn] : []));
     // Clique na "linha do prompt" (fora do botão) põe o cursor na caixa, como num terminal.
     this.row.addEventListener('mousedown', (e) => {
       if (e.target === this.row && !this.box.disabled) {
@@ -112,7 +124,15 @@ export class MessageComposer {
         this.box.focus();
       }
     });
-    this.hint = h('p', { class: 'ui-msg__hint', hidden: true });
+    this.hintText = h('span');
+    this.installBtn = h('button', {
+      class: 'ui-btn ui-msg__install',
+      type: 'button',
+      text: tr('Instalar'),
+      hidden: true,
+      on: { click: () => this.ctx.openPlugins?.('habblaud-mensagens') },
+    });
+    this.hint = h('p', { class: 'ui-msg__hint', hidden: true }, this.hintText, this.installBtn);
     this.status = h('p', { class: 'ui-msg__status', role: 'status', hidden: true, attrs: { 'aria-live': 'polite' } });
     this.tip = term ? null : h('p', { class: 'ui-msg__tip', text: composerTip() });
     this.el = h('div', { class: `ui-msg ui-msg--${variant}` }, this.hint, this.row, this.dictStatus, this.status, this.tip);
@@ -146,13 +166,16 @@ export class MessageComposer {
       if (ready) requestAnimationFrame(() => this.resize());
     }
     this.box.disabled = !ready;
+    const canInstall = mode.kind === 'hint' && this.provider === 'claude' && !!this.ctx.canInstallPlugins?.();
+    const hintText = mode.kind === 'ready' ? '' : canInstall ? tr('Para mandar mensagens daqui, instale o plugin habblaud-mensagens.') : mode.text;
     const name = agent?.name ?? tr('o agente');
-    const placeholder = ready ? (term ? tr('Mensagem para {0} (Enter manda, Shift+Enter quebra a linha)', [name]) : tr('Mensagem para {0}…', [name])) : mode.text;
+    const placeholder = ready ? (term ? tr('Mensagem para {0} (Enter manda, Shift+Enter quebra a linha)', [name]) : tr('Mensagem para {0}…', [name])) : hintText;
     setAttr(this.box, 'placeholder', placeholder);
-    setAttr(this.box, 'aria-label', ready ? tr('Mensagem para {0}', [name]) : mode.text);
-    setTitle(this.box, ready ? '' : mode.text);
+    setAttr(this.box, 'aria-label', ready ? tr('Mensagem para {0}', [name]) : hintText);
+    setTitle(this.box, ready ? '' : hintText);
     this.row.classList.toggle('is-disabled', !ready);
     setHidden(this.sendBtn, !ready);
+    if (this.termInstallBtn) setHidden(this.termInstallBtn, !canInstall);
     // Consulta em cache (30 s): o Mac pode instalar o Whisper ou parar o auxiliar com a página aberta.
     void dictationAvailable().then((ok) => {
       if (ok === this.canDictate) return;
@@ -168,7 +191,8 @@ export class MessageComposer {
       setText(this.tip, composerTip(this.provider));
     }
     setHidden(this.hint, term || mode.kind !== 'hint');
-    setText(this.hint, mode.kind === 'hint' ? mode.text : '');
+    setText(this.hintText, mode.kind === 'hint' ? hintText : '');
+    setHidden(this.installBtn, !canInstall);
     this.syncButton();
 
     const state = this.states.get(key);

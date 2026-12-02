@@ -180,7 +180,7 @@ function manualRunner() {
 
 const MAIN = `antigravity-cli:${CONV}`;
 
-function setup(withDeliverer = true) {
+function setup(withDeliverer = true, busy?: (agentId: string) => boolean) {
   let now = 1_000_000;
   const clock = { now: () => now, advance: (ms: number) => (now += ms) };
   let registry: MessageRegistry | undefined;
@@ -199,7 +199,7 @@ function setup(withDeliverer = true) {
   const m = manualRunner();
   registry = new MessageRegistry({
     office,
-    antigravity: withDeliverer ? { run: m.run, target: (id) => (closed.has(id) ? { conversationId: office.get(id)!.sessionId, cwd: '/p/loja' } : undefined) } : undefined,
+    antigravity: withDeliverer ? { run: m.run, target: (id) => (closed.has(id) ? { conversationId: office.get(id)!.sessionId, cwd: '/p/loja' } : undefined), busy } : undefined,
     now: clock.now,
   });
   return { office, registry, clock, closed, m };
@@ -224,6 +224,19 @@ describe('MessageRegistry: Antigravity (agy -p)', () => {
     expect(snapAgent(office, MAIN)!.recent.some((a) => a.text === 'Mensagem pelo Habblaud' && a.detail === 'roda os testes')).toBe(true);
     // A caixa de entrada do plugin nunca entrega mensagens do Antigravity.
     expect(registry.inbox({ session: CONV })).toEqual([]);
+  });
+
+  it('pedido do Novo agente ainda rodando (busy): não recebe; quando termina, recebe', () => {
+    let spawnTurn = true;
+    const { office, registry, m } = setup(true, () => spawnTurn);
+    expect(snapAgent(office, MAIN)!.canMessage).toBeUndefined();
+    expect(registry.send({ agentId: MAIN, text: 'oi' })).toEqual({ error: 'unavailable', reason: ERR_AGY_BUSY });
+    expect(m.jobs).toEqual([]);
+    spawnTurn = false;
+    office.markDirty();
+    expect(snapAgent(office, MAIN)!.canMessage).toBe(true);
+    sent(registry.send({ agentId: MAIN, text: 'oi' }));
+    expect(m.jobs).toHaveLength(1);
   });
 
   it('um turno por vez: com o turno rodando, a próxima é recusada; no fim, ferramentas negadas e erro viram atividades', async () => {

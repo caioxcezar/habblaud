@@ -7745,6 +7745,10 @@ html.is-replay #world {
   color: var(--ui-muted);
 }
 
+.ui-spawn__providers {
+  margin: 4px 0 2px;
+}
+
 .ui-spawn__prompt {
   resize: vertical;
   min-height: 84px;
@@ -11160,4 +11164,220 @@ html.is-replay #world {
 
 .ui-world-chip__visitors[hidden] {
   display: none;
+}
+
+/* Plugins do Claude Code (diálogo de instalação e botões inline nas dicas) */
+.ui-msg__install {
+  margin-left: 8px;
+  padding: 2px 9px;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+.ui-usage-setup__btn {
+  padding: 2px 9px;
+  font-size: 11px;
+  margin-right: 6px;
+}
+
+.ui-help__plugins {
+  margin: 10px 0 12px;
+}
+
+.ui-mod {
+  max-width: 560px;
+}
+
+.ui-mod__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ui-mod__status {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ui-mod__status.is-ok {
+  border-color: rgba(94, 211, 145, 0.35);
+  background: rgba(94, 211, 145, 0.08);
+}
+
+.ui-mod__status.is-error {
+  border-color: rgba(242, 109, 109, 0.45);
+  background: rgba(242, 109, 109, 0.1);
+  color: #ffb8b8;
+}
+
+.ui-mod__cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-mod__cmd-label {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.ui-mod__cmd-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ui-mod__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.ui-mod__plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ui-mod__plugin {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+}
+
+.ui-mod__plugin.is-focus {
+  border-color: rgba(240, 180, 76, 0.65);
+  background: rgba(240, 180, 76, 0.08);
+}
+
+.ui-mod__plugin input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.ui-mod__plugin-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ui-mod__plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ui-mod__plugin-desc {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.ui-mod__plugin-warn {
+  font-size: 11px;
+  color: #ffd38a;
+  margin-top: 2px;
+}
+
+.ui-mod__badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ui-mod__badge.is-ok {
+  background: rgba(94, 211, 145, 0.18);
+  color: #9bf0be;
+}
+
+.ui-mod__badge.is-warn {
+  background: rgba(240, 180, 76, 0.2);
+  color: #ffd38a;
+}
+
+.ui-mod__accounts {
+  font-size: 12px;
+}
+
+.ui-mod__accounts-title {
+  margin: 0 0 4px;
+  opacity: 0.85;
+}
+
+.ui-mod__accounts-empty {
+  margin: 0;
+  color: #ffd38a;
+}
+
+.ui-mod__account-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ui-mod__account-warn {
+  color: #ffd38a;
+}
+
+.ui-mod__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ui-mod__result {
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-mod__result.is-ok {
+  border-color: rgba(94, 211, 145, 0.35);
+}
+
+.ui-mod__result.is-error {
+  border-color: rgba(242, 109, 109, 0.45);
+}
+
+.ui-mod__result-acc ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.ui-mod__result-acc li.is-error {
+  color: #ffb8b8;
+}
+
+.ui-mod__result-acc li.is-warn {
+  color: #ffd38a;
+}
+
+.ui-mod__reload {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(94, 211, 145, 0.12);
+  color: #c8f7dc;
 }

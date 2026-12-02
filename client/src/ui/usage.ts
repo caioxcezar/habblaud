@@ -143,11 +143,21 @@ function syncRows(dl: HTMLElement, rows: [string, string][]): void {
 }
 
 /** Passo a passo para ligar o uso (dica do cartão e ajuda). */
-export function createUsageSetup(): HTMLElement {
+export function createUsageSetup(opts?: { onInstall?: () => void }): HTMLElement {
   return h(
     'ol',
     { class: 'ui-usage-setup' },
-    ...USAGE_SETUP_STEPS.map(([cmd, text]) => h('li', {}, h('code', { class: 'ui-usage-setup__cmd', text: cmd }), h('span', {}, ...richText(text)))),
+    ...USAGE_SETUP_STEPS.map(([cmd, text], idx) => {
+      if (idx === 0 && opts?.onInstall) {
+        return h(
+          'li',
+          {},
+          h('button', { class: 'ui-btn ui-usage-setup__btn', type: 'button', text: tr('Instalar plugins'), on: { click: opts.onInstall } }),
+          h('span', {}, ...richText(text)),
+        );
+      }
+      return h('li', {}, h('code', { class: 'ui-usage-setup__cmd', text: cmd }), h('span', {}, ...richText(text)));
+    }),
   );
 }
 
@@ -303,6 +313,10 @@ export class UsageCards {
         on: {
           click: () => {
             const target = howBtn.dataset.help;
+            if (target !== 'codex' && target !== 'antigravity' && this.ctx.canInstallPlugins?.()) {
+              this.ctx.openPlugins?.('habblaud');
+              return;
+            }
             this.ctx.openHelp(target === 'codex' || target === 'antigravity' ? target : 'usage');
           },
         },
@@ -414,8 +428,9 @@ export class UsageCards {
     setHidden(r.how, !usageHowVisible(a));
     r.msg.classList.toggle('is-noquota', state === 'noquota');
     setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
-    setText(r.howLong, external ? tr('Como funciona') : tr('Como ativar'));
-    setText(r.howShort, external ? tr('Saber') : tr('Ativar'));
+    const canInstall = !external && !!this.ctx.canInstallPlugins?.();
+    setText(r.howLong, external ? tr('Como funciona') : canInstall ? tr('Instalar') : tr('Como ativar'));
+    setText(r.howShort, external ? tr('Saber') : canInstall ? tr('Instalar') : tr('Ativar'));
     r.how.dataset.help = external ? provider : 'usage';
     setTitle(
       r.how,
@@ -423,7 +438,9 @@ export class UsageCards {
         ? tr('Como o uso do Codex chega ao Habblaud (abre a ajuda em “Codex”)')
         : antigravity
           ? tr('Como o Antigravity funciona no Habblaud (abre a ajuda em “Antigravity”)')
-          : tr('Como mostrar o uso desta conta (abre a ajuda em “Contas e uso”)'),
+          : canInstall
+            ? tr('Instalar os plugins do Claude Code para ver o uso desta conta ao vivo')
+            : tr('Como mostrar o uso desta conta (abre a ajuda em “Contas e uso”)'),
     );
     this.updateTip(r, a, state, five, week, now);
   }

@@ -1,4 +1,5 @@
 // Contexto compartilhado entre os componentes da interface.
+import type { ModPluginName } from '../../../shared/mod';
 import type { AccountInfo, AgentInfo } from '../../../shared/types';
 import type { OfficeStore } from '../net/store';
 import type { Selection, WorldApi } from '../world/api';
@@ -66,6 +67,10 @@ export interface UiContext {
   focusSearch(): void;
   /** Abre a ajuda; com `section`, rola até ela (ex.: "usage" = Contas e uso). */
   openHelp(section?: HelpSection): void;
+  /** Abre o diálogo de instalação/gerenciamento dos plugins do Claude Code (quando disponível). */
+  openPlugins?(focus?: ModPluginName): void;
+  /** true quando o servidor permite instalar os plugins do Claude Code pela interface (desktop/Node local, fora do Docker). */
+  canInstallPlugins?(): boolean;
   toggleSettings(): void;
   /** Abre/fecha a janela do Habblaud World (o botão da barra do topo; ui/world/world-dialog.ts). */
   toggleWorld(): void;

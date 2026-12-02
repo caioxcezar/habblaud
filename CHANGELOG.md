@@ -10,6 +10,72 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log. (#49)
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+
+## [1.6.0] - 2026-12-01
+
+### Adicionado
+
+- **Novo agente: escolher a ferramenta e começar agentes do Codex pelo escritório.** O painel **Novo agente** ganha a
+  escolha entre **Claude Code** e **Codex** (só aparecem as disponíveis neste computador; `GET /api/spawn` diz quais).
+  Com o Codex, a pasta e o pedido começam um thread sem tela (`codex exec --json -- <pedido>`, na conta principal do
+  Codex), que aparece no escritório e continua lá, ocioso, por até 2 h depois de cada turno. As instruções seguintes vão
+  pela caixa **Mandar mensagem** e retomam o mesmo thread por `codex exec resume <thread> -- <texto>`, um turno por vez
+  (o `codex queue` fica parado sem um processo dono do thread). Nunca aprova nada pelo Codex nem muda a configuração
+  dele: sem `--dangerously-*`, `--skip-git-repo-check`, `--trust`, `-c`, `--sandbox`; uma pasta que o Codex não acha
+  confiável é recusada com a explicação. Erros do turno (ex.: limite de uso) aparecem no agente. Só no modo Node (no
+  Docker, o Novo agente continua só com o Claude Code). O Novo agente do Claude Code não muda. (#36)
+- **Novo agente do Antigravity.** Com o `agy` instalado (modo Node), o painel **Novo agente** também oferece o
+  **Antigravity**: a pasta e o pedido começam uma conversa nova do Antigravity CLI sem tela
+  (`agy --print=<pedido> --output-format=stream-json`), que aparece no escritório na pasta escolhida e continua lá por
+  até 2 h depois de cada turno. As instruções seguintes vão pela caixa **Mandar mensagem**, pelo entregador da #18
+  (`agy --conversation <id> -p`), uma de cada vez e só depois que o turno anterior termina, então o histórico não
+  bifurca. O que precisaria de aprovação o `agy` sem tela nega sozinho, e isso aparece no agente como **Precisou de
+  permissão**. Nunca usa `--dangerously-skip-permissions`, `--mode`, `--settings` nem `--model`. O Antigravity App fica
+  de fora (não tem CLI). (#37)
+
+### Corrigido
+
+- **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo
+  arquivo ao mesmo tempo (duas abas, ou a mesma imagem em dois lugares) somavam os bytes dele duas vezes no total do
+  cache, sem devolver os da entrada substituída. O total passava do teto de 80 MB sem o cache ter 80 MB e, a partir
+  daí, cada leitura nova descartava os arquivos antigos: a mesma entrega era lida do disco (ou pedida ao auxiliar do
+  computador) outra vez a cada clique. Agora quem remove uma entrada devolve os bytes dela, e o total é sempre a soma
+  real do que está guardado. (#47; contribuição de André Almeida em
+  [marmottajr/habblaud#236](https://github.com/marmottajr/habblaud/pull/236))
+- **Claude Code no Windows.** O Novo agente, o terminal interativo e o gerenciamento de plugins (incluindo
+  a atualização pelo npm) reconhecem os lançadores do npm e do Bun e executam o Claude Code diretamente,
+  preservando pedidos de várias linhas. Anexos com nomes reservados ou pontos finais também podem ser gravados.
+  Adaptado do [PR original #163](https://github.com/marmottajr/habblaud/pull/163), de Diego Timóteo. (#25)
+- **Terminal somente leitura:** abrir o terminal de uma sessão ativa do Claude Code que ainda não recebeu o primeiro
+  prompt (e portanto ainda não tem arquivo de transcript) agora abre vazio — exibindo o aviso de que ainda não há
+  mensagens — e passa a mostrar a conversa assim que o transcript aparece, em vez de responder 404. Sessões encerradas,
+  subagentes, agentes desconhecidos e sessões sem transcript do Codex ou do Antigravity mantêm o comportamento atual.
+  (#45; adaptado de [marmottajr/habblaud#247](https://github.com/marmottajr/habblaud/pull/247), por Wilson / itwlp)
+- **Windows: os hooks do Codex e do Antigravity voltam a rodar quando a pasta do Habblaud tem espaço no caminho**
+  (`C:\Users\Nome Sobrenome\...`). O `codex:install` e o `antigravity:install` gravavam o comando com aspas simples,
+  que o `cmd.exe` (onde o Codex roda os hooks no Windows) e o PowerShell não entendem, e todo hook falhava. Agora o
+  caminho vai entre aspas duplas, com `/`, e roda no `cmd.exe`, no PowerShell 5.1 e 7 e no Git Bash. Caminhos sem
+  espaço continuam com o mesmo comando de antes: quem já aprovou os hooks em `/hooks` não precisa aprovar de novo. Um
+  caminho com espaço e também `%`, `$` ou crase é recusado com uma explicação, porque o Windows trocaria esses
+  caracteres mesmo entre aspas. O `codex:install` também confere o Node pelo `cmd.exe`, como o Codex, em vez de
+  procurar por `/bin/sh` e avisar "nenhum Node" por engano. Quem tem espaço no caminho: rode `npm run update` (ou
+  `npm run codex:install` e `npm run antigravity:install`) e aprove os hooks em `/hooks` no Codex. Adaptado de
+  [marmottajr/habblaud#245](https://github.com/marmottajr/habblaud/pull/245), de Wilson (itwlp). (#46)
+- **Ditado no Windows: o Whisper local instalado no PATH passa a ser encontrado.** A busca procurava `whisper-cli` e
+  `ffmpeg` sem extensão; agora, no Windows, procura `whisper-cli.exe` e `ffmpeg.exe` (e `.com`), aceita pastas do PATH
+  entre aspas e ignora `.cmd` e `.bat`, que não rodam sem shell. Linux e macOS seguem iguais, e os caminhos de
+  `HABBLAUD_WHISPER_BIN`, `HABBLAUD_FFMPEG_BIN` e `HABBLAUD_WHISPER_MODEL` continuam tendo prioridade. O teste de
+  descoberta dos modelos deixa de falhar no Windows (caminhos montados com o separador do sistema), adaptado de
+  https://github.com/marmottajr/habblaud/pull/247 (Wilson, itwlp). (#26)
+
+## [1.5.0] - 2026-12-01
+
 ### Adicionado
 
 - **Antigravity: mandar mensagens às conversas fechadas do `agy` pelo escritório.** Com o `agy` instalado e o Habblaud
@@ -21,13 +87,14 @@ do meio (0.**3**.0).
   (o que o `agy` sem tela nega vira a atividade **Precisou de permissão** no agente) nem muda a configuração do `agy`
   (`--disable-slash-commands`). `HABBLAUD_ANTIGRAVITY_MENSAGENS=0` desliga só isso. É a base para o Novo agente do
   Antigravity (#37). (#18)
-
-### Corrigido
-
-- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
-  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log.
-- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
-  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+- **Instalação e gerenciamento dos plugins do Claude Code pela própria interface (desktop e modo Node).** Os pacotes
+  desktop (AppImage e `.deb`) passam a incluir `mod/` e `.claude-plugin/marketplace.json`. Ao instalar pela interface
+  (rotas locais `/api/mod/status`, `/api/mod/install`, `/api/mod/update` e `/api/mod/uninstall`, com a mesma trava do
+  terminal), os plugins são copiados atomicamente para a pasta de dados do app (`XDG_DATA_HOME/habblaud/mod`) antes de
+  serem registrados no Claude Code, mantendo o funcionamento mesmo após reabrir um AppImage. O diálogo permite escolher
+  os plugins por checkbox (com opt-in explícito e aviso para `habblaud-mensagens`), informar um caminho personalizado
+  do comando `claude`, atualizar e desinstalar. Em novas versões do app, os plugins já instalados são atualizados
+  automaticamente na inicialização. No Docker, a dica do `npm run mod:install` continua igual. (#62)
 
 ## [1.4.0] - 2026-12-01
 
@@ -706,7 +773,9 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.4.0...HEAD
+[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/caioxcezar/habblaud/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/caioxcezar/habblaud/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/caioxcezar/habblaud/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/caioxcezar/habblaud/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/caioxcezar/habblaud/compare/v1.2.0...v1.3.0
