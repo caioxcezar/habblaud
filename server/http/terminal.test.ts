@@ -258,7 +258,7 @@ describe('terminal: rota', () => {
     }
   });
 
-  it('404 para agente ou transcript desconhecido; 405 para outros métodos', async () => {
+  it('404 para agente desconhecido, subagente, sessão encerrada ou outra ferramenta sem transcript; 405 para outros métodos', async () => {
     const env = await serve();
     try {
       for (const id of ['nao-existe', 'demo:nao-existe']) {
@@ -266,9 +266,21 @@ describe('terminal: rota', () => {
         expect(r.status).toBe(404);
         expect(JSON.parse(r.body)).toEqual({ error: 'agente não encontrado' });
       }
-      const noPath = await open(env.base, route(MAIN));
-      expect(noPath.status).toBe(404);
-      expect(JSON.parse(noPath.body)).toEqual({ error: 'transcript do agente não encontrado' });
+      const SUB = 's1:sub1';
+      expect(env.office.addSub({ id: SUB, parentId: MAIN, sessionId: 's1', role: 'Explorador', background: false, startedAt: Date.now() })).toBe(true);
+      const OFFLINE = 'acc:off';
+      env.office.addMain({ id: OFFLINE, account: 'acc', sessionId: 's-off', cwd: '/p/loja', role: 'Agente principal', startedAt: Date.now(), status: 'idle' });
+      env.office.closeMain(OFFLINE);
+      const CODEX = '.codex:thr-sem-rollout';
+      env.office.addMain({ id: CODEX, provider: 'codex', account: '.codex', sessionId: 'thr', cwd: '/p/loja', role: 'Agente principal', startedAt: Date.now(), status: 'working' });
+      const AGY = '.antigravity:conv-sem-transcript';
+      env.office.addMain({ id: AGY, provider: 'antigravity', account: '.antigravity', sessionId: 'conv', cwd: '/p/loja', role: 'Agente principal', startedAt: Date.now(), status: 'working' });
+      for (const id of [SUB, OFFLINE, CODEX, AGY]) {
+        const noPath = await open(env.base, route(id));
+        expect(noPath.status).toBe(404);
+        expect(JSON.parse(noPath.body)).toEqual({ error: 'transcript do agente não encontrado' });
+      }
+      expect(env.terminals.size).toBe(0);
       const post = await open(env.base, route(MAIN), { method: 'POST', headers: { 'Content-Type': 'application/json' } });
       expect(post.status).toBe(405);
       expect(post.headers.allow).toBe('GET');
@@ -402,6 +414,39 @@ describe('terminal: transporte', () => {
       writeLines(file, [line('a')]);
       await waitFor(() => expect(view(s)).toEqual(['a']));
       s.close();
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('principal do Claude Code sem transcript (nenhum prompt ainda): abre vazio e manda a conversa quando o transcript aparece', async () => {
+    const env = await serve();
+    try {
+      const s = await open(env.base, route(MAIN));
+      expect(s.status).toBe(200);
+      await waitFor(() => expect(inits(s)).toHaveLength(1));
+      expect(inits(s)[0]).toEqual({ agentId: MAIN, entries: [], truncated: false });
+      // Vários ciclos sem transcript: nada além do init vazio.
+      await sleep(80);
+      expect(s.events).toHaveLength(1);
+      // Primeiro prompt: o watcher acha o transcript e o terminal recomeça por ele.
+      const file = join(env.dir, 's1.jsonl');
+      writeLines(file, [line('a')]);
+      env.paths.set(MAIN, file);
+      await waitFor(() => expect(inits(s)).toHaveLength(2));
+      expect(inits(s)[1].entries.map((e) => e.id)).toEqual(['a']);
+      appendLines(file, [line('b')]);
+      await waitFor(() => expect(view(s)).toEqual(['a', 'b']));
+      s.close();
+
+      // Também vale quando provider === 'claude' explícito.
+      const EXPLICIT = 'acc:2';
+      env.office.addMain({ id: EXPLICIT, provider: 'claude', account: 'acc', sessionId: 's2', cwd: '/p/loja', role: 'Agente principal', startedAt: Date.now(), status: 'idle' });
+      const s2 = await open(env.base, route(EXPLICIT));
+      expect(s2.status).toBe(200);
+      await waitFor(() => expect(inits(s2)).toHaveLength(1));
+      expect(inits(s2)[0]).toEqual({ agentId: EXPLICIT, entries: [], truncated: false });
+      s2.close();
     } finally {
       await env.close();
     }

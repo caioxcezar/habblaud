@@ -1,12 +1,13 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { AccountsService } from '../accounts/service';
-import { setQuiet } from '../log';
+import { log, setQuiet } from '../log';
 import { NameStore } from '../model/names';
 import { Office } from '../model/office';
+import * as privateFiles from '../private-files';
 import { tempDir } from '../test/fixtures';
 import { allowGroupRead, expectPrivate } from '../test/private-files';
 import { createApiHandler, sendJson } from './app';
@@ -27,6 +28,11 @@ import {
 import { Hub } from './sse';
 import { hashPassword, parsePasswordHash } from '../remote/password';
 import { SpawnService } from '../spawn/spawn';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 setQuiet(true);
 
@@ -54,15 +60,10 @@ describe('parseRemoteConfig', () => {
     expect(insecure?.tls).toBeUndefined();
   });
   it('liga com padrões: porta 4748, só permissões, certificado da pasta padrão', () => {
-    const home = tempDir();
-    try {
-      const { config } = parseRemoteConfig({ ...base, HOME: home.dir }, false, TLS_FILES);
-      expect(config).toMatchObject({ port: 4748, host: '0.0.0.0', user: 'ana' });
-      expect(config?.tls?.certFile).toBe(join(home.dir, '.habblaud', 'remote-tls', 'server', 'server.crt'));
-      expect([...config!.allow]).toEqual(['permissions']);
-    } finally {
-      home.cleanup();
-    }
+    const { config } = parseRemoteConfig({ ...base, HOME: '/h' }, false, TLS_FILES);
+    expect(config).toMatchObject({ port: 4748, host: '0.0.0.0', user: 'ana' });
+    expect(config?.tls?.certFile).toBe(join('/h', '.habblaud', 'remote-tls', 'server', 'server.crt'));
+    expect([...config!.allow]).toEqual(['permissions']);
   });
   it('no Docker ignora porta e host (o container escuta sempre em 0.0.0.0:4748) e lê o certificado de /remote-tls', () => {
     const env = { ...base, HABBLAUD_REMOTE_PORT: '9999', HABBLAUD_REMOTE_HOST: '10.0.0.1' };
@@ -106,9 +107,11 @@ describe('RemoteSessions', () => {
     expect(sessions.verify(phone)).toBe(false);
     expect(sessions.verify(other)).toBe(true);
     expectPrivate(file);
+    allowGroupRead(file);
     const restarted = new RemoteSessions(SECRET, CFG, () => now, file);
     expect(restarted.verify(phone)).toBe(false);
     expect(restarted.verify(other)).toBe(true);
+    expectPrivate(file);
     tmp.cleanup();
   });
 
@@ -122,6 +125,98 @@ describe('RemoteSessions', () => {
     expect(loadSecret(file).equals(a)).toBe(true);
     expectPrivate(file);
     tmp.cleanup();
+  });
+});
+
+describe('RemoteSessions: falhas na lista de revogação', () => {
+  const now = 1_800_000_000_000;
+  let tmp: ReturnType<typeof tempDir>;
+  let file: string;
+  let before: RemoteSessions;
+  let warn: MockInstance<typeof log.warn>;
+
+  beforeEach(() => {
+    tmp = tempDir();
+    file = join(tmp.dir, 'remote-revoked.json');
+    before = new RemoteSessions(SECRET, CFG, () => now, file);
+    warn = vi.spyOn(log, 'warn');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    tmp.cleanup();
+  });
+
+  const restart = () => new RemoteSessions(SECRET, CFG, () => now + 1_000, file);
+
+  it('aceita sessões anteriores sem aviso quando o arquivo está ausente', () => {
+    expect(restart().verify(before.issue().token)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['JSON corrompido', '{ conteúdo confidencial'],
+    ['array', '[]'],
+    ['null', 'null'],
+    ['assinatura inválida', '{"conteúdo confidencial":1}'],
+    ['validade inválida', JSON.stringify({ ['A'.repeat(43)]: 'conteúdo confidencial' })],
+    ['corte inválido', '{"notBefore":null}'],
+  ])('recusa sessões anteriores e aceita novas com %s', (_, contents) => {
+    writeFileSync(file, contents);
+    const sessions = restart();
+    expect(sessions.verify(before.issue().token)).toBe(false);
+    expect(sessions.verify(sessions.issue().token)).toBe(true);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Acesso remoto: a lista de sessões encerradas tem formato inválido. Entre de novo.');
+  });
+
+  it('mantém o corte de emissão após salvar a lista e reiniciar de novo', () => {
+    writeFileSync(file, '{');
+    const sessions = restart();
+    const renewed = sessions.issue().token;
+    sessions.revoke(renewed);
+    const restarted = new RemoteSessions(SECRET, CFG, () => now + 2_000, file);
+    expect(restarted.verify(before.issue().token)).toBe(false);
+    expect(restarted.verify(renewed)).toBe(false);
+    expect(restarted.verify(restarted.issue().token)).toBe(true);
+    expectPrivate(file);
+  });
+
+  it.each(['EACCES', 'ENOENT'])('recusa sessões anteriores quando a leitura de um arquivo encontrado falha com %s', (code) => {
+    writeFileSync(file, '{}');
+    vi.mocked(readFileSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('conteúdo confidencial'), { code });
+    });
+    const sessions = restart();
+    expect(sessions.verify(before.issue().token)).toBe(false);
+    expect(sessions.verify(sessions.issue().token)).toBe(true);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Acesso remoto: não deu para ler a lista de sessões encerradas. Entre de novo.');
+  });
+
+  it('avisa sobre falha de proteção e mantém as revogações que conseguiu ler', () => {
+    const revoked = before.issue().token;
+    const active = new RemoteSessions(SECRET, CFG, () => now + 1).issue().token;
+    before.revoke(revoked);
+    vi.spyOn(privateFiles, 'protectPrivateFile').mockImplementationOnce(() => {
+      throw Object.assign(new Error('conteúdo confidencial'), { code: 'EACCES' });
+    });
+    const sessions = restart();
+    expect(sessions.verify(revoked)).toBe(false);
+    expect(sessions.verify(active)).toBe(true);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Acesso remoto: não deu para proteger o arquivo de sessões encerradas.');
+  });
+
+  it('avisa sobre falha de gravação e mantém a lista anterior no disco e a revogação em memória', () => {
+    before.revoke(before.issue().token);
+    const saved = readFileSync(file, 'utf8');
+    const sessions = restart();
+    const token = sessions.issue().token;
+    vi.spyOn(privateFiles, 'writePrivateFile').mockImplementationOnce(() => {
+      throw new Error('conteúdo confidencial');
+    });
+    sessions.revoke(token);
+    expect(sessions.verify(token)).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe(saved);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Acesso remoto: não deu para gravar a lista de sessões encerradas. A lista atualizada vale até o próximo reinício.');
   });
 });
 

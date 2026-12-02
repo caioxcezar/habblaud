@@ -41,6 +41,32 @@ describe('arquivos das entregas', () => {
     expect(pathProblem('/fixtures\\..\\tela.png', 'linux')).toBe('caminho inválido');
   });
 
+  it('preserva capturas e documentos que só mencionam autenticação, identificadores ou chaves', () => {
+    const files = [
+      'auth-flow.png', 'login-auth.png', 'id-card.png', 'user-id.png',
+      'key-art.png', 'keys-diagram.png', 'api-keys-page.png', 'chaves-de-acesso.png',
+      'hotkeys.png', 'screenshot.png', 'relatorio-final.pdf',
+    ];
+    for (const file of files) {
+      expect(pathProblem('/fixtures/' + file, 'linux'), file).toBeUndefined();
+      expect(pathProblem('/fixtures\\' + file, 'linux'), file).toBeUndefined();
+      expect(pathProblem('C:/fixtures/' + file, 'win32'), file).toBeUndefined();
+      expect(pathProblem('C:\\fixtures\\' + file, 'win32'), file).toBeUndefined();
+    }
+  });
+
+  it('protege nomes de chaves completos e arquivos de configuração de autenticação', () => {
+    const files = [
+      'key.txt', 'keys.csv', 'chave.txt', 'chaves.csv', 'claves.csv',
+      'api-keys.txt', 'access-key.csv', 'private-key.txt', 'private key.txt',
+      'auth.json.png', 'auth.yaml.png', 'AUTH.YML.PDF',
+    ];
+    for (const file of files) {
+      expect(pathProblem('/fixtures/' + file, 'linux'), file).toBe('arquivo protegido');
+      expect(pathProblem('C:/fixtures/' + file, 'win32'), file).toBe('arquivo protegido');
+    }
+  });
+
   it('checkFile: confere o caminho real (link para segredo cai), tamanho e tipo', () => {
     const fs = (real: string, size = 10, file = true) => ({ realpath: () => real, stat: () => ({ isFile: () => file, size }) });
     expect(checkFile('/Users/a/p/x.png', fs('/Users/a/p/x.png'), 'linux')).toEqual({ path: '/Users/a/p/x.png', size: 10 });

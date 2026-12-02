@@ -9,6 +9,7 @@
 //
 // Segurança: quem controla um terminal destes executa comandos na máquina. O recurso é opt-in (HABBLAUD_PTY=1),
 // as rotas só aceitam conexões do próprio computador (ver http/pty.ts) e ele fica desligado no Docker.
+import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
@@ -20,7 +21,7 @@ import { pidAlive } from '../sources/registry';
 import { readProcInfo, sameProcess, type ProcInfo, type RegisteredProc } from './procinfo';
 import { killWithConsoleReset } from './winkill';
 import { tr } from '../../shared/i18n';
-import { isExecutableFile } from '../claude-bin';
+import { isExecutableFile, resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 
 export { claudeBinFrom, findExecutable, isExecutableFile } from '../claude-bin';
 
@@ -83,6 +84,8 @@ export interface PtyManagerOptions {
   killPid?: (pid: number, proc: ProcInfo) => void | Promise<void>;
   /** Encerra à força quando o processo não sai a tempo ao assumir (padrão: SIGKILL; no Windows, TerminateProcess). */
   forceKill?: (pid: number) => void;
+  /** Encerra uma sessão em segundo plano (`claude --bg`) pelo daemon do Claude Code (`claude stop`/`kill`). */
+  stopBg?: (sessionId: string, account: PtyAccount) => Promise<boolean>;
   /** Início e executável de um processo vivo (padrão: pty/procinfo.ts). */
   procInfo?: (pid: number) => Promise<ProcInfo | undefined>;
   /** Lê `<conta>/sessions/<pid>.json` (testes). */
@@ -102,6 +105,8 @@ export const MAX_PTYS = 12;
 const TAKEOVER_WAIT_MS = 5_000;
 /** Depois de encerrar à força: quanto mais esperar. */
 const FORCE_WAIT_MS = 3_000;
+/** Prazo do `claude stop`/`kill` para sessões em segundo plano (`claude --bg`). */
+const BG_STOP_TIMEOUT_MS = 5_000;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Id de agente principal: "<conta>:<pid>". */
 const MAIN_ID = /^(.+):(\d+)$/;
@@ -161,10 +166,15 @@ interface Pty {
 interface ExternalProc {
   pid: number;
   proc: ProcInfo;
+  account: PtyAccount;
+  sessionId: string;
+  /** Sessão em segundo plano (`claude --bg`): controlada pelo daemon do Claude Code. */
+  bg: boolean;
 }
 
 /** O que uma sessão nova precisa, já validado (pasta, conta e tamanho). */
 interface SpawnPlan {
+  launch: ClaudeLaunch;
   cwd: string;
   account: PtyAccount;
   cols: number;
@@ -185,9 +195,12 @@ export class PtyManager {
   private seq = 0;
   /** "Assumir" em andamento por agente: um duplo clique (ou duas abas) recebe o mesmo resultado. */
   private takeovers = new Map<string, Promise<PtyInfo>>();
+  /** "Encerrar" em andamento por agente: pedidos simultâneos compartilham o mesmo resultado. */
+  private stops = new Map<string, Promise<void>>();
   private readonly now: () => number;
   private readonly killPid: (pid: number, proc: ProcInfo) => void | Promise<void>;
   private readonly forceKill: (pid: number) => void;
+  private readonly stopBg: (sessionId: string, account: PtyAccount) => Promise<boolean>;
   private readonly procInfo: (pid: number) => Promise<ProcInfo | undefined>;
   private readonly readSession: (accountDir: string, pid: number) => unknown;
   private readonly createScreen: ScreenFactory;
@@ -203,6 +216,7 @@ export class PtyManager {
         ? (pid, proc) => killWithConsoleReset(pid, proc.fileTime ?? '', () => this.stillSame(pid, proc))
         : (pid) => void process.kill(pid, 'SIGTERM'));
     this.forceKill = opts.forceKill ?? ((pid) => void process.kill(pid, 'SIGKILL'));
+    this.stopBg = opts.stopBg ?? ((sessionId, account) => this.runStopBg(sessionId, account));
     this.readSession = opts.readSession ?? ((dir, pid) => JSON.parse(readFileSync(join(dir, 'sessions', `${pid}.json`), 'utf8')));
     this.createScreen = opts.createScreen ?? (() => rawScreen());
     this.isAlive = opts.isAlive ?? pidAlive;
@@ -227,22 +241,27 @@ export class PtyManager {
   }
 
   /**
-   * Encerra um agente principal. Aberto aqui: fecha o pty. Aberto noutro terminal: encerra o processo, mas só
-   * se o registro de sessões da conta confirmar que aquele PID é aquela sessão do Claude Code (e o processo vivo
-   * com esse PID começou quando o registro diz e é o Claude Code).
+   * Encerra um agente principal. Aberto aqui: fecha o pty (espera sair e escala para força se precisar).
+   * Aberto noutro terminal: encerra o processo, mas só se o registro de sessões da conta confirmar que aquele PID
+   * é aquela sessão do Claude Code (e o processo vivo com esse PID começou quando o registro diz e é o Claude Code).
+   * Sessões em segundo plano (`claude --bg`) são paradas primeiro pelo daemon (`claude stop`) para não voltarem.
    */
-  async stop(agentId: string): Promise<void> {
+  stop(agentId: string): Promise<void> {
+    const pending = this.stops.get(agentId);
+    if (pending) return pending;
+    const run = this.doStop(agentId).finally(() => this.stops.delete(agentId));
+    this.stops.set(agentId, run);
+    return run;
+  }
+
+  private async doStop(agentId: string): Promise<void> {
     const own = this.byAgent(agentId);
     if (own) {
-      this.kill(own);
+      await this.terminateOwn(own);
       return;
     }
     const ext = await this.external(agentId);
-    try {
-      await this.killPid(ext.pid, ext.proc);
-    } catch (err) {
-      throw new PtyError(500, tr('não consegui encerrar a sessão: {0}', [errMsg(err)]));
-    }
+    await this.terminateExternal(agentId, ext, 'stop');
     log.info(tr('Agente {0} encerrado pelo escritório.', [agentId]));
   }
 
@@ -271,23 +290,7 @@ export class PtyManager {
     // As outras tomadas em andamento já têm uma vaga prometida.
     const plan = this.plan({ cwd: agent.cwd, account: agent.account, cols: size.cols, rows: size.rows }, this.takeovers.size - 1);
     const ext = await this.external(agentId);
-    try {
-      await this.killPid(ext.pid, ext.proc);
-    } catch (err) {
-      throw new PtyError(500, tr('não consegui encerrar a sessão no outro terminal: {0}', [errMsg(err)]));
-    }
-    if (!(await this.waitExit(ext.pid, TAKEOVER_WAIT_MS))) {
-      // Não saiu a tempo: encerra à força (se ainda for o mesmo processo) e espera mais um pouco.
-      log.warn(tr('Agente {0} não encerrou em {1} s: encerrando à força.', [agentId, TAKEOVER_WAIT_MS / 1000]));
-      try {
-        if (await this.stillSame(ext.pid, ext.proc)) this.forceKill(ext.pid);
-      } catch (err) {
-        log.warn(tr('Falha ao encerrar à força o processo {0}: {1}', [ext.pid, errMsg(err)]));
-      }
-      if (!(await this.waitExit(ext.pid, FORCE_WAIT_MS))) {
-        throw new PtyError(500, tr('a sessão no outro terminal não encerrou nem à força; ela continua aberta lá'));
-      }
-    }
+    await this.terminateExternal(agentId, ext, 'takeover');
     let info: PtyInfo;
     try {
       info = this.spawn(plan, { resume: agent.sessionId, from: agentId });
@@ -344,9 +347,9 @@ export class PtyManager {
   }
 
   /** Encerra o processo (ainda rodando) ou tira da lista (já encerrado). */
-  close(id: string): void {
+  async close(id: string): Promise<void> {
     const pty = this.get(id);
-    if (pty.info.exitedAt === undefined) this.kill(pty);
+    if (pty.info.exitedAt === undefined) await this.terminateOwn(pty);
     else {
       this.drop(id);
       this.opts.onChange();
@@ -389,13 +392,18 @@ export class PtyManager {
     if (!account) throw new PtyError(400, tr('conta desconhecida'));
     const running = [...this.ptys.values()].filter((t) => t.info.exitedAt === undefined).length;
     if (running + Math.max(0, reserved) >= MAX_PTYS) throw new PtyError(429, tr('limite de {0} terminais abertos', [MAX_PTYS]));
-    return { cwd, account, cols: clampInt(p.cols, 20, 400, 100), rows: clampInt(p.rows, 5, 200, 30) };
+    try {
+      const launch = resolveClaudeLaunch(this.opts.claudeBin, [], this.opts.env ?? process.env, cwd);
+      return { launch, cwd, account, cols: clampInt(p.cols, 20, 400, 100), rows: clampInt(p.rows, 5, 200, 30) };
+    } catch (err) {
+      throw new PtyError(503, errMsg(err));
+    }
   }
 
   private spawn(plan: SpawnPlan, p: { resume?: string; from?: string } = {}): PtyInfo {
     const spawn = this.opts.spawn;
     if (!spawn) throw new PtyError(503, tr('terminal desligado: {0}', [this.opts.disabledReason ?? tr('indisponível')]));
-    const { cwd, account, cols, rows } = plan;
+    const { launch, cwd, account, cols, rows } = plan;
     const env: NodeJS.ProcessEnv = { ...(this.opts.env ?? process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor' };
     for (const k of INHERITED_SESSION_VARS) delete env[k];
     if (account.isDefault) delete env.CLAUDE_CONFIG_DIR;
@@ -403,8 +411,8 @@ export class PtyManager {
 
     let proc: PtyProcess;
     try {
-      const args = p.resume ? ['--resume', p.resume] : [];
-      proc = spawn(this.opts.claudeBin, args, { cwd, cols, rows, env });
+      const args = p.resume ? [...launch.args, '--resume', p.resume] : launch.args;
+      proc = spawn(launch.file, args, { cwd, cols, rows, env });
     } catch (err) {
       throw new PtyError(500, tr('não consegui abrir o Claude Code: {0}', [errMsg(err)]));
     }
@@ -459,7 +467,7 @@ export class PtyManager {
     } catch {
       throw new PtyError(409, tr('a sessão não está mais aberta'));
     }
-    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown };
+    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown; kind?: unknown; entrypoint?: unknown };
     if (r.sessionId !== agent.sessionId) throw new PtyError(409, tr('o processo não é mais desta sessão'));
     if (!this.isAlive(pid)) throw new PtyError(409, tr('a sessão não está mais aberta'));
     const reg: RegisteredProc = {
@@ -469,7 +477,88 @@ export class PtyManager {
     const proc = await this.procInfo(pid);
     if (!proc) throw new PtyError(409, tr('não consegui conferir o processo desta sessão (talvez já tenha encerrado)'));
     if (!sameProcess(reg, proc)) throw new PtyError(409, tr('o processo {0} não é mais esta sessão do Claude Code (registro antigo?)', [pid]));
-    return { pid, proc };
+    const bg =
+      (typeof r.kind === 'string' && /^(bg|background|daemon)$/i.test(r.kind)) ||
+      (typeof r.entrypoint === 'string' && /(^|[-_])(bg|background|daemon)$/i.test(r.entrypoint));
+    return { pid, proc, account, sessionId: agent.sessionId, bg };
+  }
+
+  /**
+   * Encerra uma sessão aberta fora do Habblaud: se for `claude --bg`, pede primeiro ao daemon (`claude stop`/`kill`)
+   * para ele não relançar o worker; se continuar viva, manda SIGTERM (ou console reset no Windows), espera e escala
+   * para SIGKILL. Lança PtyError(500) se o processo continuar vivo.
+   */
+  private async terminateExternal(agentId: string, ext: ExternalProc, mode: 'stop' | 'takeover'): Promise<void> {
+    if (ext.bg) {
+      await this.stopBg(ext.sessionId, ext.account).catch(() => false);
+      if (await this.waitExit(ext.pid, TAKEOVER_WAIT_MS)) return;
+    }
+    try {
+      await this.killPid(ext.pid, ext.proc);
+    } catch (err) {
+      throw new PtyError(
+        500,
+        mode === 'takeover'
+          ? tr('não consegui encerrar a sessão no outro terminal: {0}', [errMsg(err)])
+          : tr('não consegui encerrar a sessão: {0}', [errMsg(err)]),
+      );
+    }
+    if (!(await this.waitExit(ext.pid, TAKEOVER_WAIT_MS))) {
+      // Não saiu a tempo: encerra à força (se ainda for o mesmo processo) e espera mais um pouco.
+      log.warn(tr('Agente {0} não encerrou em {1} s: encerrando à força.', [agentId, TAKEOVER_WAIT_MS / 1000]));
+      try {
+        if (await this.stillSame(ext.pid, ext.proc)) this.forceKill(ext.pid);
+      } catch (err) {
+        log.warn(tr('Falha ao encerrar à força o processo {0}: {1}', [ext.pid, errMsg(err)]));
+      }
+      if (!(await this.waitExit(ext.pid, FORCE_WAIT_MS))) {
+        throw new PtyError(
+          500,
+          mode === 'takeover'
+            ? tr('a sessão no outro terminal não encerrou nem à força; ela continua aberta lá')
+            : tr('a sessão não encerrou nem à força'),
+        );
+      }
+    }
+  }
+
+  /** Encerra um terminal aberto pelo próprio Habblaud, esperando sair e escalando para SIGKILL se precisar. */
+  private async terminateOwn(pty: Pty): Promise<void> {
+    this.kill(pty);
+    const done = () => pty.info.exitedAt !== undefined || !this.isAlive(pty.info.pid);
+    for (let waited = 0; !done() && waited < TAKEOVER_WAIT_MS; waited += 100) await this.sleep(100);
+    if (!done()) {
+      log.warn(tr('Agente {0} não encerrou em {1} s: encerrando à força.', [pty.info.agentId, TAKEOVER_WAIT_MS / 1000]));
+      try {
+        this.forceKill(pty.info.pid);
+      } catch (err) {
+        log.warn(tr('Falha ao encerrar à força o processo {0}: {1}', [pty.info.pid, errMsg(err)]));
+      }
+      for (let waited = 0; !done() && waited < FORCE_WAIT_MS; waited += 100) await this.sleep(100);
+      if (!done()) throw new PtyError(500, tr('a sessão não encerrou nem à força'));
+    }
+  }
+
+  /** Pede ao daemon do Claude Code para parar uma sessão `--bg` (`claude stop`, depois `claude kill`). */
+  private async runStopBg(sessionId: string, account: PtyAccount): Promise<boolean> {
+    const env: NodeJS.ProcessEnv = { ...(this.opts.env ?? process.env) };
+    for (const k of INHERITED_SESSION_VARS) delete env[k];
+    if (account.isDefault) delete env.CLAUDE_CONFIG_DIR;
+    else env.CLAUDE_CONFIG_DIR = account.dir;
+    for (const sub of ['stop', 'kill'] as const) {
+      let launch: ClaudeLaunch;
+      try {
+        launch = resolveClaudeLaunch(this.opts.claudeBin, [sub, sessionId], env);
+      } catch {
+        return false;
+      }
+      const ok = await new Promise<boolean>((resolve) => {
+        const child = execFile(launch.file, launch.args, { env, timeout: BG_STOP_TIMEOUT_MS, windowsHide: true }, (err) => resolve(!err));
+        child.stdin?.end();
+      });
+      if (ok) return true;
+    }
+    return false;
   }
 
   /** O processo `pid` ainda é o mesmo de `proc` (vivo, mesmo executável e mesmo início)? */

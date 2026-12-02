@@ -1,6 +1,6 @@
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   cliArgs,
@@ -8,6 +8,7 @@ import {
   folderProblem,
   HOST_PRESENCE_MS,
   launch,
+  parseProvider,
   parseSpawn,
   QUEUED_TIMEOUT_MS,
   SENT_TIMEOUT_MS,
@@ -17,6 +18,8 @@ import {
   type Opener,
 } from './spawn';
 import { runnableClaudeBin } from '../claude-bin';
+import { fakeNpmClaude } from '../test/claude-launcher';
+import { tempDir } from '../test/fixtures';
 
 describe('novo agente: pedido e link', () => {
   it('aceita só pasta absoluta e pedido do tamanho certo', () => {
@@ -83,6 +86,45 @@ describe('SpawnService', () => {
     s.submit({ folder: '/p', prompt: 'c' });
     now += QUEUED_TIMEOUT_MS + 1;
     expect(s.get('id3')).toMatchObject({ status: 'failed', error: 'o auxiliar do computador não buscou o pedido' });
+  });
+
+  it('provedores: só os disponíveis aqui; Codex pelo lançador dele, com pedido; o Claude segue igual', async () => {
+    const opened: string[] = [];
+    const opener: Opener = async (url) => (opened.push(url), { ok: true });
+    const launched: Array<{ folder: string; prompt: string }> = [];
+    let n = 0;
+    const s = new SpawnService({
+      opener,
+      folderProblem: () => undefined,
+      newId: () => `p${++n}`,
+      launchers: { codex: async (req) => (launched.push(req), { ok: true, how: 'cli' }) },
+    });
+    expect(s.providers()).toEqual(['claude', 'codex']);
+    expect(parseProvider({})).toBe('claude');
+    expect(parseProvider({ provider: 'codex' })).toBe('codex');
+    expect(parseProvider({ provider: 'gemini' })).toBeUndefined();
+    expect(s.submit({ folder: '/p', prompt: 'x', provider: 'gemini' })).toMatchObject({ error: 'invalid', reason: 'ferramenta desconhecida' });
+    expect(s.submit({ folder: '/p', prompt: '  ', provider: 'codex' })).toMatchObject({ error: 'invalid' });
+    expect(s.submit({ folder: '/p', prompt: 'faça X', provider: 'codex' })).toMatchObject({ spawn: { id: 'p1', provider: 'codex' } });
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(s.get('p1')).toMatchObject({ status: 'opened', how: 'cli', provider: 'codex' });
+    expect(launched).toEqual([{ folder: '/p', prompt: 'faça X' }]);
+    expect(opened).toEqual([]);
+    // Lançador que falha (ou lança): o pedido falha com o motivo.
+    const bad = new SpawnService({ opener, folderProblem: () => undefined, newId: () => 'b1', launchers: { codex: async () => Promise.reject(new Error('boom')) } });
+    bad.submit({ folder: '/p', prompt: 'x', provider: 'codex' });
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(bad.get('b1')).toMatchObject({ status: 'failed', error: 'boom' });
+    // Sem lançador do Codex: só o Claude, e pedir o Codex é recusado.
+    const plain = new SpawnService({ opener, folderProblem: () => undefined });
+    expect(plain.providers()).toEqual(['claude']);
+    expect(plain.submit({ folder: '/p', prompt: 'x', provider: 'codex' })).toMatchObject({ error: 'unavailable' });
+    // Docker: só o Claude (pelo auxiliar); a fila do auxiliar nunca leva pedidos de outro provedor.
+    const docker = new SpawnService({ launchers: { codex: async () => ({ ok: true, how: 'cli' }) } });
+    expect(docker.providers()).toEqual([]);
+    docker.poll();
+    expect(docker.providers()).toEqual(['claude']);
+    expect(docker.submit({ folder: '/p', prompt: 'x', provider: 'codex' })).toMatchObject({ error: 'unavailable' });
   });
 
   it('no máximo 5 abrindo ao mesmo tempo', () => {
@@ -162,23 +204,48 @@ describe('novo agente em segundo plano (claude --bg)', () => {
     expect(cliArgs({ folder: '/p', prompt: '  ' })).toEqual(['--bg', '-n', 'Habblaud']);
   });
 
-  it('createCliRunner roda o binário na pasta, sem shell, e lê o id; erro vira a 1ª linha', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'hb-spawn-'));
-    const bin = join(dir, 'claude');
-    writeFileSync(
-      bin,
-      `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > "${dir}/args"\n[ -f ./trusted ] || { echo 'Workspace not trusted. Run claude once' >&2; exit 1; }\necho 'Starting background service…'\necho 'backgrounded · 7eacc670 · nome'\n`,
-    );
-    chmodSync(bin, 0o755);
+  it('preserva cwd e argv, interpreta a saída e respeita erros e o timeout', async ({ onTestFinished }) => {
+    const { dir, cleanup } = tempDir('hb-spawn espaço-');
+    onTestFinished(cleanup);
+    const windows = process.platform === 'win32';
+    const bin = windows ? fakeNpmClaude(dir, `
+      const fs = require('node:fs');
+      if (!fs.existsSync('trusted')) {
+        console.error('Workspace not trusted. Run claude once\\nAnother line');
+        process.exit(1);
+      }
+      const args = process.argv.slice(2);
+      if (args.at(-1) === 'espere') {
+        console.error('esperando');
+        setInterval(() => {}, 1000);
+      }
+      else {
+        fs.writeFileSync('args', [process.cwd(), ...args].join('\\0'));
+        console.log('backgrounded · 7eacc670 · nome');
+      }
+    `) : join(dir, 'claude');
+    if (!windows) {
+      writeFileSync(bin, `#!/bin/sh
+[ -f ./trusted ] || { printf '%s\\n' 'Workspace not trusted. Run claude once' 'Another line' >&2; exit 1; }
+[ "$5" != espere ] || { echo esperando >&2; exec sleep 10; }
+printf '%s\\0' "$PWD" "$@" > args
+echo 'backgrounded · 7eacc670 · nome'
+`);
+      chmodSync(bin, 0o755);
+    }
     writeFileSync(join(dir, 'trusted'), '');
-    expect(runnableClaudeBin({ PATH: `/nao/existe:${dir}` })).toBe(bin);
+    expect(runnableClaudeBin({ PATH: [join(dir, 'ausente'), dir].join(delimiter) })).toBe(bin);
     expect(runnableClaudeBin({ HABBLAUD_CLAUDE_BIN: join(dir, 'nada'), PATH: dir })).toBeUndefined();
+    const prompt = 'Relatório & gráficos | 100% "São Paulo"\r\nsegunda linha \\';
+    const req = { folder: dir, prompt };
     const run = createCliRunner(bin);
-    expect(await run({ folder: dir, prompt: 'faça $(rm -rf x) && y' })).toEqual({ ok: true, id: '7eacc670' });
-    const args = readFileSync(join(dir, 'args'), 'utf8').trim().split('\n');
-    expect(realpathSync(args[0])).toBe(realpathSync(dir));
-    expect(args.slice(1)).toEqual(['--bg', '-n', 'Habblaud: faça $(rm -rf x) && y', '--', 'faça $(rm -rf x) && y']);
+    expect(await run(req)).toEqual({ ok: true, id: '7eacc670' });
+    const [cwd, ...args] = readFileSync(join(dir, 'args'), 'utf8').replace(/\0$/, '').split('\0');
+    expect(realpathSync(cwd)).toBe(realpathSync(dir));
+    expect(args).toEqual(cliArgs(req));
     expect(await run({ folder: tmpdir(), prompt: 'oi' })).toEqual({ ok: false, error: 'Workspace not trusted. Run claude once' });
+    expect(await createCliRunner(join(dir, 'ausente'))(req)).toMatchObject({ ok: false, error: expect.stringContaining('ENOENT') });
+    expect(await createCliRunner(bin, 1_000)({ folder: dir, prompt: 'espere' })).toEqual({ ok: false, error: 'esperando' });
   });
 
   it('launch: roda em segundo plano; se não der, abre o app e diz por quê', async () => {

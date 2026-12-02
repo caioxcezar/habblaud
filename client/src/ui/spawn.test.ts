@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { ago, formatBytes, shortPath, spawnFolders } from './spawn';
+import { ago, formatBytes, providerLabel, shortPath, spawnFolders, spawnHint, spawnProviders } from './spawn';
 import { insertDictation, pickMimeType } from './dictation';
+
+describe('ferramenta do Novo agente', () => {
+  it('lista do servidor: só as conhecidas, sem repetir; vazia ou estranha = só o Claude Code', () => {
+    expect(spawnProviders(['claude', 'codex', 'codex', 'gemini', 'antigravity'])).toEqual(['claude', 'codex', 'antigravity']);
+    expect(providerLabel('antigravity')).toBe('Antigravity');
+    expect(spawnHint('antigravity')).toMatch(/agy -p/);
+    expect(spawnProviders([])).toEqual(['claude']);
+    expect(spawnProviders(undefined)).toEqual(['claude']);
+    expect(providerLabel('codex')).toBe('Codex');
+    expect(spawnHint('codex')).toMatch(/codex exec/);
+    expect(spawnHint('claude')).toMatch(/Claude Code em segundo plano/);
+  });
+});
 
 describe('spawnFolders', () => {
   it('pastas das salas, a mais recente primeiro, sem as do demo nem caminhos relativos', () => {

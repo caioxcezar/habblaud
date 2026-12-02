@@ -176,7 +176,12 @@ export class UpdateChecker {
     this.schedule(this.error ? RETRY_MS : CHECK_EVERY_MS);
     this.announce();
     const after = this.status();
-    if (JSON.stringify(after) !== before) this.opts.onChange?.();
+    if (this.opts.onChange && JSON.stringify(after) !== before) {
+      // Isola exceções e rejeições sem esperar pelo callback.
+      void Promise.resolve()
+        .then(() => this.opts.onChange?.())
+        .catch(() => log.warn(tr('O aviso de versão nova falhou.')));
+    }
     return after;
   }
 

@@ -1225,6 +1225,9 @@ export const FR: Readonly<Record<string, string>> = {
   "nenhum Node": "aucun Node",
   "i O shell de login (onde o Codex roda os hooks) tem {0}; o hook precisa do {1}+ e vai usar {2} ({3}).": "i Le shell de connexion (où Codex lance les hooks) a {0} ; le hook a besoin de {1}+ et utilisera {2} ({3}).",
   "! O shell de login (onde o Codex roda os hooks) tem {0} e não achei um Node {1}+: os hooks podem falhar. Use --node <caminho de um Node {2}+>.": "! Le shell de connexion (où Codex lance les hooks) a {0} et aucun Node {1}+ n'a été trouvé : les hooks risquent d'échouer. Utilisez --node <chemin d'un Node {2}+>.",
+  "i No Windows o hook usa o node do PATH (o que o cmd.exe acha); --node não muda o comando.": "i Sous Windows, le hook utilise le node du PATH (celui que trouve cmd.exe) ; --node ne change pas la commande.",
+  "! O cmd.exe (onde o Codex roda os hooks no Windows) tem {0}: os hooks precisam de um Node {1}+ no PATH.": "! cmd.exe (où Codex lance les hooks sous Windows) a {0} : les hooks ont besoin d'un Node {1}+ dans le PATH.",
+  "o caminho {0} tem espaço e também %, $ ou crase, que o Windows trocaria mesmo entre aspas: o hook não rodaria. Mova a pasta do Habblaud para um caminho sem esses caracteres.": "le chemin {0} contient une espace et aussi %, $ ou un accent grave, que Windows remplacerait même entre guillemets : le hook ne fonctionnerait pas. Déplacez le dossier de Habblaud vers un chemin sans ces caractères.",
   "• {0}: não instalado": "• {0} : non installé",
   " (esse arquivo não existe mais: os hooks falham e nada chega ao escritório)": " (ce fichier n'existe plus : les hooks échouent et rien n'arrive au bureau)",
   "! {0}: os hooks apontam para {1}{2}; rode npm run codex:install para atualizar": "! {0} : les hooks pointent vers {1}{2} ; lancez npm run codex:install pour mettre à jour",
@@ -1768,6 +1771,7 @@ export const FR: Readonly<Record<string, string>> = {
   "Subagente {0}: {1}": "Sous-agent {0} : {1}",
 
   // server/updates/checker.ts
+  "O aviso de versão nova falhou.": "La notification de nouvelle version a échoué.",
   "updates.json ilegível ({0}); verificando de novo.": "updates.json illisible ({0}) ; nouvelle vérification.",
   "Verificação de versão nova falhou: {0}.": "La vérification de nouvelle version a échoué : {0}.",
   "A release mais recente de {0} tem uma tag fora do padrão de versão ({1}): ignorada.": "La release la plus récente de {0} a un tag hors du format de version ({1}) : ignorée.",
@@ -2209,6 +2213,7 @@ export const FR: Readonly<Record<string, string>> = {
   "HABBLAUD_CLAUDE_BIN não encontrado no PATH ({0})": "HABBLAUD_CLAUDE_BIN introuvable dans le PATH ({0})",
   "executável \"claude\" não encontrado no PATH (defina HABBLAUD_CLAUDE_BIN)": "exécutable \"claude\" introuvable dans le PATH (définissez HABBLAUD_CLAUDE_BIN)",
   "o executável do Claude Code não roda: {0} (confira o HABBLAUD_CLAUDE_BIN)": "l'exécutable de Claude Code ne se lance pas : {0} (vérifiez HABBLAUD_CLAUDE_BIN)",
+  "O lançador do Claude Code não é reconhecido ou está incompleto: {0}. Informe o executável real.": "Le lanceur de Claude Code est inconnu ou incomplet : {0}. Indiquez le véritable exécutable.",
   "Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.": "Terminal interactif sans l'écran complet ({0}) : à la reconnexion, des modes comme le collage entre crochets peuvent être perdus.",
   "   Terminal interativo: ligado ({0}).": "   Terminal interactif : activé ({0}).",
   "   Terminal interativo: {0}.": "   Terminal interactif : {0}.",
@@ -2227,6 +2232,7 @@ export const FR: Readonly<Record<string, string>> = {
   "Agente {0} não encerrou em {1} s: encerrando à força.": "L'agent {0} ne s'est pas fermé en {1} s : fermeture forcée.",
   "Falha ao encerrar à força o processo {0}: {1}": "Échec de l'arrêt forcé du processus {0} : {1}",
   "a sessão no outro terminal não encerrou nem à força; ela continua aberta lá": "la session dans l'autre terminal ne s'est pas fermée, même de force ; elle reste ouverte là-bas",
+  "a sessão não encerrou nem à força": "la session ne s'est pas fermée, même de force",
   "a sessão foi encerrada no outro terminal, mas não abriu aqui ({0}); para continuar: claude --resume {1}": "la session a été fermée dans l'autre terminal, mais ne s'est pas ouverte ici ({0}) ; pour continuer : claude --resume {1}",
   "Agente {0} assumido pelo escritório (sessão {1}).": "Agent {0} repris en main par le bureau (session {1}).",
   "entrada inválida": "entrée invalide",
@@ -2373,7 +2379,6 @@ export const FR: Readonly<Record<string, string>> = {
   "{0} · responda no Claude Code: este pedido não chegou ao Habblaud ou passou do tempo de espera": "{0} · répondez dans Claude Code : cette demande n'est pas arrivée à Habblaud ou a dépassé le délai d'attente",
 
   // client/src/ui/topbar.ts
-  "Novo agente: começa uma sessão do Claude Code no computador": "Nouvel agent : lance une session Claude Code sur l'ordinateur",
 
   // server/deliveries/deliveries.ts
   "Tela capturada pelo agente": "Capture d'écran prise par l'agent",
@@ -2429,6 +2434,10 @@ export const FR: Readonly<Record<string, string>> = {
   "esperado {id, name}": "attendu {id, name}",
 
   // server/http/remote.ts
+  "Acesso remoto: não deu para proteger o arquivo de sessões encerradas.": "Accès à distance : impossible de protéger le fichier de révocation des sessions.",
+  "Acesso remoto: não deu para ler a lista de sessões encerradas. Entre de novo.": "Accès à distance : impossible de lire la liste de révocation des sessions. Reconnectez-vous.",
+  "Acesso remoto: a lista de sessões encerradas tem formato inválido. Entre de novo.": "Accès à distance : le format de la liste de révocation des sessions est invalide. Reconnectez-vous.",
+  "Acesso remoto: não deu para gravar a lista de sessões encerradas. A lista atualizada vale até o próximo reinício.": "Accès à distance : impossible d’enregistrer la liste de révocation des sessions. La liste actualisée reste valable jusqu’au prochain redémarrage.",
   "acesso remoto desligado: senha em texto puro (HABBLAUD_REMOTE_PASSWORD) não é aceita; rode npm run remote:setup": "accès à distance désactivé : un mot de passe en clair (HABBLAUD_REMOTE_PASSWORD) n'est pas accepté ; lancez npm run remote:setup",
   "acesso remoto desligado: faltam HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH; rode npm run remote:setup": "accès à distance désactivé : HABBLAUD_REMOTE_USER et HABBLAUD_REMOTE_PASSWORD_HASH manquent ; lancez npm run remote:setup",
   "acesso remoto desligado: HABBLAUD_REMOTE_PASSWORD_HASH inválido; rode npm run remote:setup": "accès à distance désactivé : HABBLAUD_REMOTE_PASSWORD_HASH invalide ; lancez npm run remote:setup",
@@ -3524,4 +3533,29 @@ export const FR: Readonly<Record<string, string>> = {
   "marketplace {0}: atualizado para a pasta do app": "marketplace {0} : mis à jour vers le dossier de l'application",
   "mod: não consegui atualizar a cópia estável em {0}: {1}": "mod : impossible de mettre à jour la copie stable dans {0} : {1}",
   "mod na {0}: não consegui atualizar ({1})": "mod sur {0} : impossible de mettre à jour ({1})",
+  "a pasta não é confiável para o Codex (ou não é um repositório git): rode `codex` nela uma vez no computador e aceite o aviso": "le dossier n'est pas approuvé par Codex (ou n'est pas un dépôt git) : lancez `codex` dedans une fois sur l'ordinateur et acceptez l'avertissement",
+  "Começa na hora um agente do Codex sem tela no computador (codex exec), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente. O Habblaud não aprova nada pelo Codex: valem o sandbox e as aprovações da sua configuração. A pasta precisa ser confiável para o Codex.": "Lance tout de suite un agent Codex sans écran sur l'ordinateur (codex exec), dans le dossier choisi, qui travaille sur la demande. Les instructions suivantes passent par la boîte de messages de l'agent. Habblaud n'approuve rien pour Codex : le sandbox et les approbations de votre configuration s'appliquent. Le dossier doit être approuvé par Codex.",
+  "Escreva o pedido: o {0} começa a trabalhar nele sozinho.": "Écrivez la demande : {0} commence à y travailler tout seul.",
+  "escreva o pedido: o agente começa a trabalhar nele sozinho": "écrivez la demande : l'agent commence à y travailler tout seul",
+  "ferramenta desconhecida": "outil inconnu",
+  "não consegui rodar o {0} ({1})": "impossible de lancer {0} ({1})",
+  "nenhuma conta do Codex encontrada neste computador": "aucun compte Codex trouvé sur cet ordinateur",
+  "   Novo agente do Codex: ligado ({0} exec; as instruções seguintes vão por codex exec resume).": "   Nouvel agent Codex : activé ({0} exec ; les instructions suivantes passent par codex exec resume).",
+  "o {0} falhou (código {1})": "{0} a échoué (code {1})",
+  "o {0} não começou a conversa": "{0} n'a pas démarré la conversation",
+  "o {0} não começou a conversa em {1} s": "{0} n'a pas démarré la conversation en {1} s",
+  "o {0} não está disponível para o Novo agente neste computador": "{0} n'est pas disponible pour Nouvel agent sur cet ordinateur",
+  "o {0} não terminou o turno em {1} min": "{0} n'a pas terminé le tour en {1} min",
+  "o agente ainda está trabalhando no turno anterior começado pelo Habblaud": "l'agent travaille encore sur le tour précédent lancé par Habblaud",
+  "o Codex precisa de um pedido": "Codex a besoin d'une demande",
+  "O que o agente deve fazer": "Ce que l'agent doit faire",
+  "o texto tem caracteres que não dá para mandar ao {0}": "le texte contient des caractères impossibles à envoyer à {0}",
+  "o turno do Codex falhou": "le tour de Codex a échoué",
+  "Precisou de permissão: continue no Codex": "Permission requise : continuez dans Codex",
+  "a pasta do Antigravity CLI (~/.gemini/antigravity-cli) não foi encontrada": "le dossier d'Antigravity CLI (~/.gemini/antigravity-cli) est introuvable",
+  "Começa na hora uma conversa nova do Antigravity CLI sem tela no computador (agy -p), na pasta escolhida, trabalhando no pedido. As instruções seguintes vão pela caixa de mensagens do agente, uma de cada vez. O que precisaria de aprovação o agy nega sozinho, e o agente avisa.": "Lance tout de suite une nouvelle conversation Antigravity CLI sans écran sur l'ordinateur (agy -p), dans le dossier choisi, qui travaille sur la demande. Les instructions suivantes passent par la boîte de messages de l'agent, une à la fois. Ce qui demanderait une approbation est refusé d'office par agy, et l'agent vous prévient.",
+  "Novo agente: começa um agente do Claude Code, do Codex ou do Antigravity no computador": "Nouvel agent : lance un agent Claude Code, Codex ou Antigravity sur l'ordinateur",
+  "   Novo agente do Antigravity: ligado ({0} -p; as instruções seguintes vão pelas mensagens ao agy).": "   Nouvel agent Antigravity : activé ({0} -p ; les instructions suivantes passent par les messages à agy).",
+  "o Antigravity precisa de um pedido": "Antigravity a besoin d'une demande",
+  "Rodando: o {0} já começou no computador e aparece no escritório em instantes. Mande as próximas instruções pela caixa de mensagens do agente.": "En cours : {0} a démarré sur l'ordinateur et apparaît dans le bureau dans un instant. Envoyez les instructions suivantes par la boîte de messages de l'agent.",
 };
