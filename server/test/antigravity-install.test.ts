@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildHookSpec, inspectInstalled, planInstall, planUninstall } from '../../scripts/antigravity-install';
@@ -12,48 +12,51 @@ const hookMod = (await import(pathToFileURL(resolve('mod/habblaud-antigravity/ho
   run: (rawStdin: string, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, pid?: number) => Promise<void>;
 };
 const { antigravityHomeOf, findAgyPid, parsePsTable, run: runHook } = hookMod;
+const CONVERSATION = '51f4f754-7eb6-4d38-8f25-2cf103529898';
+const homes = [
+  { platform: 'Linux', home: '/home/dev', paths: posix },
+  { platform: 'Windows', home: 'C:\\Users\\Ana Maria', paths: win32 },
+  { platform: 'Windows UNC', home: '\\\\server\\share\\dev', paths: win32 },
+];
 
 describe('antigravity hook & installer', () => {
-  it('deduz antigravityHome a partir do transcriptPath (App e CLI)', () => {
-    const env = { HOME: '/home/dev' };
-    expect(
-      antigravityHomeOf(env, {
-        transcriptPath: '/home/dev/.gemini/antigravity-cli/brain/51f4f754-7eb6-4d38-8f25-2cf103529898/.system_generated/logs/transcript.jsonl',
-      }),
-    ).toBe('/home/dev/.gemini/antigravity-cli');
-    expect(
-      antigravityHomeOf(env, {
-        transcriptPath: '/home/dev/.gemini/antigravity/brain/51f4f754-7eb6-4d38-8f25-2cf103529898/.system_generated/logs/transcript.jsonl',
-      }),
-    ).toBe('/home/dev/.gemini/antigravity');
+  it.each(homes)('deduz antigravityHome para App e CLI ($platform)', ({ home, paths }) => {
+    const env = { HOME: home };
+    const app = paths.join(home, '.gemini', 'antigravity');
+    const cli = paths.join(home, '.gemini', 'antigravity-cli');
+    const artifactDirectoryPath = paths.join(cli, 'brain', CONVERSATION);
+    const transcriptPath = paths.join(app, 'brain', CONVERSATION, '.system_generated', 'logs', 'transcript.jsonl');
+    expect(antigravityHomeOf(env, { transcriptPath, artifactDirectoryPath })).toBe(app);
+    expect(antigravityHomeOf(env, { transcriptPath: paths.join('relative', 'brain', CONVERSATION), artifactDirectoryPath })).toBe(cli);
+    expect(antigravityHomeOf(env, {})).toBe(app);
   });
 
-  it('envia o evento para POST /api/antigravity/events e não quebra quando o servidor falha', async () => {
+  it.each(homes)('envia o evento por POST e não quebra quando o servidor falha ($platform)', async ({ home, paths }) => {
     const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fakeFetch = (async (url: string, init: { body: string }) => {
       sent.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
       return { ok: true };
     }) as unknown as typeof fetch;
 
+    const antigravityHome = paths.join(home, '.gemini', 'antigravity-cli');
     await runHook(
       JSON.stringify({
         hookEventName: 'Stop',
-        conversationId: '51f4f754-7eb6-4d38-8f25-2cf103529898',
-        cwd: '/repo',
-        transcriptPath: '/home/dev/.gemini/antigravity-cli/brain/51f4f754-7eb6-4d38-8f25-2cf103529898/.system_generated/logs/transcript.jsonl',
+        conversationId: CONVERSATION,
+        transcriptPath: paths.join(antigravityHome, 'brain', CONVERSATION, '.system_generated', 'logs', 'transcript.jsonl'),
         fullyIdle: true,
       }),
-      { HOME: '/home/dev', HABBLAUD_PORT: '4848' },
+      { HOME: home, HABBLAUD_PORT: '4848' },
       fakeFetch,
       4242,
     );
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toBe('http://127.0.0.1:4848/api/antigravity/events');
-    expect(sent[0].body).toMatchObject({ account: 'antigravity-cli', antigravityHome: '/home/dev/.gemini/antigravity-cli', pid: 4242 });
+    expect(sent[0].body).toMatchObject({ account: 'antigravity-cli', antigravityHome, pid: 4242 });
 
     // Falha de rede nunca rejeita
     await expect(
-      runHook(JSON.stringify({ hookEventName: 'Stop' }), { HOME: '/home/dev' }, (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch, undefined),
+      runHook(JSON.stringify({ hookEventName: 'Stop' }), { HOME: home }, (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch, undefined),
     ).resolves.toBeUndefined();
   });
 
@@ -116,10 +119,11 @@ describe('docker-up antigravity mounts', () => {
       { id: 'antigravity-cli', provider: 'antigravity' as const, configDir: '/home/dev/.gemini/antigravity-cli', short: 'G', name: 'Antigravity CLI', color: '#5cc97b' },
     ];
     const dirs = accounts.map((a) => a.configDir);
-    const mounts = planAntigravityMounts(dirs, accounts, (p) => (p.endsWith('/brain') ? p : undefined));
+    const brainDirs = dirs.map((dir) => join(dir, 'brain'));
+    const mounts = planAntigravityMounts(dirs, accounts, (p) => (brainDirs.includes(p) ? p : undefined));
     expect(mounts).toHaveLength(2);
-    expect(mounts[0].binds).toEqual([{ source: '/home/dev/.gemini/antigravity/brain', target: '/antigravity/antigravity/brain' }]);
-    expect(mounts[1].binds).toEqual([{ source: '/home/dev/.gemini/antigravity-cli/brain', target: '/antigravity/antigravity-cli/brain' }]);
+    expect(mounts[0].binds).toEqual([{ source: brainDirs[0], target: '/antigravity/antigravity/brain' }]);
+    expect(mounts[1].binds).toEqual([{ source: brainDirs[1], target: '/antigravity/antigravity-cli/brain' }]);
 
     const yaml = renderOverride([], new Date('2026-11-30T00:00:00Z'), undefined, undefined, [], undefined, [], mounts);
     expect(yaml).toContain('HABBLAUD_ANTIGRAVITY_DIRS: "/antigravity/antigravity,/antigravity/antigravity-cli"');

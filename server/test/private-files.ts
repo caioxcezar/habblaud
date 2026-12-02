@@ -11,8 +11,8 @@ function powershell(script: string, path: string): string {
   ], { env: { ...process.env, HABBLAUD_TEST_ACL_PATH: path }, encoding: 'utf8', windowsHide: true });
 }
 
-function getWindowsAcl(path: string): { protected: boolean; owner: string; user: string; rules: Array<{ sid: string; inherited: boolean; allow: boolean; rights: number }> } {
-  const [isProtected, owner, user, ...rules] = powershell(`
+function getWindowsAcl(path: string): { protected: boolean; owner: string; user: string; defaultOwner: string; rules: Array<{ sid: string; inherited: boolean; allow: boolean; rights: number }> } {
+  const [isProtected, owner, user, defaultOwner, ...rules] = powershell(`
 $path = $env:HABBLAUD_TEST_ACL_PATH
 if ([System.IO.Directory]::Exists($path)) {
   $acl = [System.IO.Directory]::GetAccessControl($path)
@@ -22,7 +22,9 @@ if ([System.IO.Directory]::Exists($path)) {
 $sidType = [System.Security.Principal.SecurityIdentifier]
 $acl.AreAccessRulesProtected.ToString()
 $acl.GetOwner($sidType).Value
-[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$identity.User.Value
+$identity.Owner.Value
 foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
   "$($rule.IdentityReference.Value)|$($rule.IsInherited)|$($rule.AccessControlType)|$([int]$rule.FileSystemRights)"
 }
@@ -31,6 +33,7 @@ foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
     protected: isProtected === 'True',
     owner,
     user,
+    defaultOwner,
     rules: rules.map((rule) => {
       const [sid, inherited, type, rights] = rule.split('|');
       return { sid, inherited: inherited === 'True', allow: type === 'Allow', rights: Number(rights) };
@@ -41,7 +44,8 @@ foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
 export function expectPrivate(path: string, mode: 0o600 | 0o700 = 0o600, inherited = false): void {
   if (process.platform === 'win32') {
     const acl = getWindowsAcl(path);
-    expect(acl.owner).toBe(acl.user);
+    // Arquivos com DACL herdada recebem o proprietário padrão do token (ex.: Administradores em um runner elevado).
+    expect(acl.owner).toBe(inherited ? acl.defaultOwner : acl.user);
     expect(acl.protected).toBe(!inherited);
     expect(acl.rules).toEqual([{ sid: acl.user, inherited, allow: true, rights: 0x1f01ff }]);
   } else {

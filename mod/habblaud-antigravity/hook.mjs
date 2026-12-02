@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4747;
@@ -92,9 +92,10 @@ export function findAgyPid(opts = {}) {
   return undefined;
 }
 
-function expandHome(p, home) {
-  const abs = resolve(p.trim().replace(/^~(?=[\\/]|$)/, home).replace(/\$\{HOME\}|\$HOME\b/g, home));
-  return abs.length > 1 ? abs.replace(/[\\/]+$/, '') : abs;
+function absolutePathApi(p) {
+  if (posix.isAbsolute(p)) return posix;
+  if (win32.isAbsolute(p)) return win32;
+  return undefined;
 }
 
 /** Porta do Habblaud: ~/.habblaud/antigravity-hook.json ({port}), senão HABBLAUD_PORT, senão 4747. */
@@ -117,17 +118,20 @@ export function readConfig(env = process.env) {
 /** Pasta de dados do Antigravity (ex.: ~/.gemini/antigravity ou ~/.gemini/antigravity-cli) deduzida do transcriptPath. */
 export function antigravityHomeOf(env, input) {
   const home = env.HOME || homedir();
-  const t = typeof input?.transcriptPath === 'string' ? input.transcriptPath : '';
-  const m = /^(.+)[\\/]brain[\\/][^\\/]+(?:[\\/].+)?$/.exec(t);
-  if (m && isAbsolute(m[1])) return expandHome(m[1], home);
-  const a = typeof input?.artifactDirectoryPath === 'string' ? input.artifactDirectoryPath : '';
-  const ma = /^(.+)[\\/]brain[\\/][^\\/]+(?:[\\/].+)?$/.exec(a);
-  if (ma && isAbsolute(ma[1])) return expandHome(ma[1], home);
-  return join(home, '.gemini', 'antigravity');
+  for (const candidate of [input?.transcriptPath, input?.artifactDirectoryPath]) {
+    if (typeof candidate !== 'string') continue;
+    const match = /^(.+)[\\/]brain[\\/][^\\/]+(?:[\\/].+)?$/.exec(candidate);
+    if (!match) continue;
+    const pathApi = absolutePathApi(match[1]);
+    if (pathApi) return pathApi.resolve(match[1].trim().replace(/\$\{HOME\}|\$HOME\b/g, () => home));
+  }
+  const joinHome = absolutePathApi(home)?.join ?? join;
+  return joinHome(home, '.gemini', 'antigravity');
 }
 
 export function accountOf(homeDir) {
-  return basename(homeDir) || homeDir;
+  const basenameOf = absolutePathApi(homeDir)?.basename ?? basename;
+  return basenameOf(homeDir) || homeDir;
 }
 
 export function trimInput(v, max = MAX_STRING, depth = 0) {
