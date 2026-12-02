@@ -39,15 +39,18 @@ const SECRET_DIRS = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.passwo
 const SECRET_PREFIX = /^(?:\.env|id_[a-z0-9]+)/i;
 const SECRET_EXTENSIONS = /\.(?:pem|key|p12|pfx|keystore|jks|kdbx)(?:\.|$)/i;
 // Mantém a proteção antiga por trecho, inclusive em nomes compostos.
-const SECRET_ANYWHERE = /secret|segredo|credential|credencial|password|senha|token/i;
-const SECRET_WORDS = /(?:^|[^\p{L}\p{M}])(?:credenciais|contraseñas?|chaves?|claves?|cofres?|keys?|api[-_]?keys?|auth|id)(?=$|[^\p{L}\p{M}])/iu;
+const SECRET_ANYWHERE = /secret|segredo|credential|credencia(?:l|is)|password|senha|token/i;
+const PASSWORD_WORD = /(?:^|[^\p{L}\p{M}])contraseñas?(?=$|[^\p{L}\p{M}])/iu;
+const SECRET_STEM = /^(?:(?:(?:api|access|private)[ _-]?)?keys?|chaves?|claves?|cofres?)$/iu;
+const AUTH_CONFIG = /^auth\.(?:json|ya?ml)(?:\.|$)/i;
 
 /** Último trecho do nome com cara de segredo? `api_key.txt`, `credenciais.csv`, `id_ed25519.png`, `tokens.xlsx`... */
 function secretNameProblem(path: string): boolean {
   const base = path.slice(path.lastIndexOf('/') + 1);
   // Retira só a extensão de visualização. O restante preserva todos os componentes do nome.
   const stem = base.slice(0, base.lastIndexOf('.')).normalize('NFC');
-  return SECRET_PREFIX.test(base) || SECRET_ANYWHERE.test(base) || SECRET_EXTENSIONS.test(stem) || SECRET_WORDS.test(stem);
+  return SECRET_PREFIX.test(base) || SECRET_ANYWHERE.test(base) || SECRET_EXTENSIONS.test(stem)
+    || PASSWORD_WORD.test(stem) || SECRET_STEM.test(stem) || AUTH_CONFIG.test(stem);
 }
 
 export function extensionOf(path: string): string {
