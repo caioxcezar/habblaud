@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
+  página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
+  [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
+
 ## [1.6.0] - 2026-12-01
 
 ### Adicionado
@@ -88,12 +94,6 @@ do meio (0.**3**.0).
   os plugins por checkbox (com opt-in explícito e aviso para `habblaud-mensagens`), informar um caminho personalizado
   do comando `claude`, atualizar e desinstalar. Em novas versões do app, os plugins já instalados são atualizados
   automaticamente na inicialização. No Docker, a dica do `npm run mod:install` continua igual. (#62)
-
-### Corrigido
-
-- **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
-  página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
-  [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
 
 ## [1.4.0] - 2026-12-01
 
