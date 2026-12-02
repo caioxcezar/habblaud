@@ -18,6 +18,12 @@ do meio (0.**3**.0).
   em 5 min, a ação é recusada e o turno segue. Com o terminal interativo desligado, no Docker e para formulários de
   ferramentas MCP, o Habblaud continua recusando sozinho. (#116)
 
+### Alterado
+
+- **CI multiplataforma.** Ubuntu e Windows executam a suíte Node, o build, a checagem de traduções e os testes do
+  app Tauri. Um job valida os plugins e hooks. A matriz adapta a contribuição de Diego Timóteo
+  ([PR original](https://github.com/marmottajr/habblaud/pull/163)). (#28)
+
 ### Corrigido
 
 - **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar

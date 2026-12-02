@@ -14,8 +14,12 @@ concurrency:
 
 jobs:
   verificar:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -26,5 +30,60 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - if: runner.os == 'Linux'
+        run: npm test
+      # No Windows, verificações de ACL e fluxos de ponta a ponta iniciam subprocessos do PowerShell.
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: npm.cmd test -- --maxWorkers=2 --testTimeout=15000
       - run: npm run build
+      - run: npm run i18n:check
+
+      - name: Selecionar Rust estável
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - name: Instalar dependências de sistema do Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      - if: runner.os == 'Linux'
+        run: npm run desktop:check -- --locked
+      - if: runner.os == 'Linux'
+        run: npm run desktop:test -- --locked
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: npm.cmd run desktop:check -- --locked
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: npm.cmd run desktop:test -- --locked
+
+  plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.12'
+
+      - name: Validar os plugins e hooks
+        shell: pwsh
+        run: |
+          $claude = '@anthropic-ai/claude-code@2.1.332'
+          foreach ($plugin in 'habblaud', 'habblaud-mensagens', 'habblaud-permissoes') {
+            npm exec --yes --package=$claude -- claude plugin validate --strict "mod/$plugin"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($plugin in 'habblaud', 'habblaud-mensagens') {
+            npm exec --yes --package=$claude -- claude plugin test "mod/$plugin"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($hook in Get-ChildItem mod -Recurse -File -Filter '*.mjs') {
+            node --check $hook.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
