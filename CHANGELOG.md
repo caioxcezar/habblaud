@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Configurações › Servidor.** Um modal mostra as variáveis `HABBLAUD_*` que o servidor usa, agrupadas por área, com o
+  valor em uso, se ele veio da variável ou do padrão, uma descrição e um botão para copiar a linha da variável. Só
+  aparece na página do próprio computador. Segredos, como o hash da senha do celular, aparecem só como "definido (valor
+  oculto)". Por enquanto tudo é somente leitura: as opções continuam sendo mudadas no ambiente ou no `.env`. (#117)
+
 ### Alterado
 
 - **CI multiplataforma.** Ubuntu e Windows executam a suíte Node, o build, a checagem de traduções e os testes do

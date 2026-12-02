@@ -815,7 +815,8 @@ se reinició desde la recolección aparece como **—** hasta que lleguen númer
 
 ## Configuración
 
-Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de entorno:
+Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de entorno. **Configuración › Servidor**
+muestra cada una con el valor en uso y de dónde viene (solo en el propio equipo, en `localhost`):
 
 | Variable | Por defecto | Para qué |
 | --- | --- | --- |

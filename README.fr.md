@@ -819,7 +819,9 @@ nouveaux chiffres.
 
 ## Configuration
 
-Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chose, utilisez des variables d'environnement :
+Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chose, utilisez des variables
+d'environnement. **Réglages › Serveur** affiche chacune avec la valeur utilisée et sa provenance (uniquement sur
+l'ordinateur lui-même, sur `localhost`) :
 
 | Variable | Par défaut | À quoi ça sert |
 | --- | --- | --- |
