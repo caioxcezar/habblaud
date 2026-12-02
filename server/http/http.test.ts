@@ -239,8 +239,20 @@ describe('API HTTP', () => {
     expect(cross.status).toBe(403);
     expect((await snapshotOf(env.base)).meta.demo).toBe(false);
     const port = new URL(env.base).port;
+    const otherPort = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `localhost:${port}`, Origin: 'http://localhost:1' }, body: demoOn });
+    expect(otherPort.status).toBe(403);
+    expect((await snapshotOf(env.base)).meta.demo).toBe(false);
+    const otherIpPort = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `127.0.0.1:${port}`, Origin: 'http://127.0.0.1:1' }, body: demoOn });
+    expect(otherIpPort.status).toBe(403);
+    expect((await snapshotOf(env.base)).meta.demo).toBe(false);
     const same = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `localhost:${port}`, Origin: `http://localhost:${port}` }, body: demoOn });
     expect(same.status).toBe(200);
+    const sameLoopbackIp = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }, body: demoOn });
+    expect(sameLoopbackIp.status).toBe(200);
+    const allowedOrigin = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `localhost:${port}`, Origin: 'http://habblaud.lan:9999' }, body: demoOn });
+    expect(allowedOrigin.status).toBe(200);
+    const noOrigin = await raw(env.base, '/api/demo', { method: 'POST', headers: { ...JSON_HEADERS, Host: `localhost:${port}` }, body: demoOn });
+    expect(noOrigin.status).toBe(200);
   });
 
   it('respostas JSON com nosniff e CORP same-origin; sem CORS', async () => {
@@ -449,14 +461,42 @@ describe('guarda de Host/Origin', () => {
     }
   });
 
-  it('Origin: ausente, mesma origem ou local', () => {
+  it('Origin: ausente, mesma origem ou HABBLAUD_ALLOWED_HOSTS; outra porta do localhost só no dev', () => {
     expect(originAllowed(undefined, 'localhost:4747', allowed)).toBe(true);
     expect(originAllowed('http://localhost:4747', 'localhost:4747', allowed)).toBe(true);
-    expect(originAllowed('http://localhost:5173', '127.0.0.1:4747', allowed)).toBe(true); // Vite dev com proxy
+    expect(originAllowed('http://127.0.0.1:4747', '127.0.0.1:4747', allowed)).toBe(true); // desktop Tauri / mesma origem
+    expect(originAllowed('http://[::1]:4747', '[::1]:4747', allowed)).toBe(true);
+    expect(originAllowed('http://localhost:5173', '127.0.0.1:4747', allowed)).toBe(false); // outra porta local
+    expect(originAllowed('http://localhost:5173', '127.0.0.1:4747', allowed, true)).toBe(true); // modo dev (Vite)
+    expect(originAllowed('http://127.0.0.1:8080', '127.0.0.1:4747', allowed)).toBe(false);
+    expect(originAllowed('http://[::1]:8080', '[::1]:4747', allowed)).toBe(false);
+    expect(originAllowed('http://[::1]:8080', '[::1]:4747', allowed, true)).toBe(true);
+    expect(originAllowed('http://habblaud.lan:9999', 'localhost:4747', allowed)).toBe(true); // nome liberado: porta ignorada
     expect(originAllowed('http://192.168.0.10:4747', '192.168.0.10:4747', allowed)).toBe(true);
     expect(originAllowed('http://attacker.example', 'localhost:4747', allowed)).toBe(false);
     expect(originAllowed('http://1.2.3.4', 'localhost:4747', allowed)).toBe(false);
     expect(originAllowed('null', 'localhost:4747', allowed)).toBe(false);
     expect(originAllowed('file://', 'localhost:4747', allowed)).toBe(false);
+  });
+
+  it('createRequestGuard: looseLoopbackOrigin só libera outra porta local no modo dev', () => {
+    const run = (guard: ReturnType<typeof createRequestGuard>, headers: Record<string, string>) => {
+      let status = 200;
+      const req = { method: 'POST', url: '/api/demo', headers } as unknown as http.IncomingMessage;
+      const res = {
+        writeHead(code: number) {
+          status = code;
+        },
+        end() {},
+      } as unknown as http.ServerResponse;
+      const rejected = guard(req, res);
+      return { rejected, status };
+    };
+    const prod = createRequestGuard({ allowedHosts: allowed });
+    const dev = createRequestGuard({ allowedHosts: allowed, looseLoopbackOrigin: true });
+    const viteHeaders = { host: '127.0.0.1:4747', origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    expect(run(prod, viteHeaders)).toEqual({ rejected: true, status: 403 });
+    expect(run(dev, viteHeaders)).toEqual({ rejected: false, status: 200 });
+    expect(run(dev, { host: '127.0.0.1:4747', origin: 'http://attacker.example', 'content-type': 'application/json' })).toEqual({ rejected: true, status: 403 });
   });
 });
