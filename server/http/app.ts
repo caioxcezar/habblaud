@@ -447,7 +447,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       req.resume();
       if (!deps.serverSettings) sendJson(res, 404, { error: tr('rota desconhecida') });
       else if (!isRead) methodNotAllowed(res, 'GET');
-      else if (isRemote(req) || !isLoopbackHost(req.headers.host)) {
+      else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req)) {
         sendJson(res, 403, { error: { code: 'local_only', message: tr('as configurações do servidor só aparecem no próprio computador (http://localhost)') } });
       } else sendJson(res, 200, deps.serverSettings());
       return true;

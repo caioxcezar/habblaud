@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SERVER_INTERNAL_VARS, SERVER_SETTINGS } from '../../shared/server-settings';
@@ -49,7 +49,7 @@ describe('Configurações › Servidor', () => {
     expect(by.get('HABBLAUD_PORT')).toEqual({ name: 'HABBLAUD_PORT', source: 'env', value: '5050' });
     expect(by.get('HABBLAUD_CODEX')).toEqual({ name: 'HABBLAUD_CODEX', source: 'env', value: '0' });
     expect(by.get('HABBLAUD_HOST')).toEqual({ name: 'HABBLAUD_HOST', source: 'default', value: '127.0.0.1' });
-    expect(by.get('HABBLAUD_DATA_DIR')).toEqual({ name: 'HABBLAUD_DATA_DIR', source: 'default', value: join('/home/teste', '.habblaud') });
+    expect(by.get('HABBLAUD_DATA_DIR')).toEqual({ name: 'HABBLAUD_DATA_DIR', source: 'default', value: resolve('/home/teste', '.habblaud') });
     expect(by.get('HABBLAUD_PTY')).toEqual({ name: 'HABBLAUD_PTY', source: 'default' });
     // Uma entrada por variável do catálogo, na mesma ordem.
     expect(v.settings.map((s) => s.name)).toEqual(SERVER_SETTINGS.map((d) => d.name));
