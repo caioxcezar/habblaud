@@ -10,6 +10,14 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Novo agente e terminal do Claude Code: "Encerrar" e "Assumir daqui" mais confiáveis, sem agente reaparecendo.**
+  Sessões em segundo plano (`claude --bg`) agora são paradas primeiro pelo daemon do Claude Code (`claude stop`/`kill`),
+  evitando que o supervisor relance o worker depois do encerramento ou da tomada. **Encerrar** também espera o processo
+  sair e escala para encerramento forçado quando o sinal inicial é ignorado (em vez de responder sucesso na hora), e
+  pedidos simultâneos de encerramento compartilham a mesma execução.
+
 ## [1.6.0] - 2026-12-01
 
 ### Adicionado

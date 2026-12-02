@@ -33,6 +33,7 @@ class FakeProc implements PtyProcess {
   data: (d: string) => void = () => {};
   exit: (e: { exitCode: number }) => void = () => {};
   written: string[] = [];
+  resizes: Array<{ cols: number; rows: number }> = [];
   constructor(readonly pid: number) {}
   onData(cb: (d: string) => void) {
     this.data = cb;
@@ -43,7 +44,9 @@ class FakeProc implements PtyProcess {
   write(d: string) {
     this.written.push(d);
   }
-  resize() {}
+  resize(cols: number, rows: number) {
+    this.resizes.push({ cols, rows });
+  }
   kill() {
     this.exit({ exitCode: 0 });
   }
@@ -135,6 +138,66 @@ describe('PtyManager: conferir o processo antes de encerrar', () => {
     const s = setup({ proc: undefined });
     await rejects(s.manager.stop(`acc:${PID}`), 409);
     expect(s.killPid).not.toHaveBeenCalled();
+  });
+
+  it('stop espera sair e escala para força quando SIGTERM é ignorado', async () => {
+    const s = setup({ killPid: vi.fn() });
+    await s.manager.stop(`acc:${PID}`);
+    expect(s.forceKill).toHaveBeenCalledWith(PID);
+    expect(s.alive.has(PID)).toBe(false);
+  });
+
+  it('stop falha com 500 se o processo continuar vivo mesmo à força', async () => {
+    const s = setup({ killPid: vi.fn(), forceKill: vi.fn() });
+    const err = await rejects(s.manager.stop(`acc:${PID}`), 500);
+    expect(err.message).toMatch(/nem à força/);
+  });
+
+  it('sessão em segundo plano (claude --bg): para pelo daemon antes de matar o PID', async () => {
+    const stopBg = vi.fn(async () => {
+      s.alive.delete(PID);
+      return true;
+    });
+    const s = setup({ session: { sessionId: SESSION, startedAt: STARTED, kind: 'bg' }, stopBg });
+    await s.manager.stop(`acc:${PID}`);
+    expect(stopBg).toHaveBeenCalledWith(SESSION, expect.objectContaining({ id: 'acc' }));
+    expect(s.killPid).not.toHaveBeenCalled();
+  });
+
+  it('sessão em segundo plano (claude --bg): cai no SIGTERM/SIGKILL se o daemon não encerrar', async () => {
+    const stopBg = vi.fn(async () => false);
+    const s = setup({ session: { sessionId: SESSION, startedAt: STARTED, kind: 'bg' }, stopBg, killPid: vi.fn() });
+    await s.manager.stop(`acc:${PID}`);
+    expect(stopBg).toHaveBeenCalledOnce();
+    expect(s.forceKill).toHaveBeenCalledWith(PID);
+  });
+
+  it('pedidos simultâneos de stop compartilham o mesmo encerramento', async () => {
+    const s = setup();
+    await Promise.all([s.manager.stop(`acc:${PID}`), s.manager.stop(`acc:${PID}`)]);
+    expect(s.killPid).toHaveBeenCalledOnce();
+  });
+
+  it('close escala para força quando o pty próprio ignora kill()', async () => {
+    let proc: FakeProc | undefined;
+    const alive = new Set<number>();
+    const forceKill = vi.fn((pid: number) => {
+      alive.delete(pid);
+      proc?.exit({ exitCode: 137 });
+    });
+    const s = setup({
+      spawn: () => {
+        proc = new FakeProc(9123);
+        proc.kill = () => {};
+        alive.add(9123);
+        return proc;
+      },
+      isAlive: (pid) => alive.has(pid),
+      forceKill,
+    });
+    const info = s.manager.create({ cwd: tmpdir() });
+    await s.manager.close(info.id);
+    expect(forceKill).toHaveBeenCalledWith(9123);
   });
 });
 
@@ -243,6 +306,19 @@ describe('PtyManager: assumir', () => {
     await rejects(s.manager.takeover(`acc:${PID}`), 409);
     expect(s.killPid).not.toHaveBeenCalled();
     expect(s.spawned).toHaveLength(0);
+  });
+
+  it('assumir sessão em segundo plano (claude --bg) para pelo daemon antes de retomar', async () => {
+    const stopBg = vi.fn(async () => {
+      s.alive.delete(PID);
+      return true;
+    });
+    const s = setup({ session: { sessionId: SESSION, startedAt: STARTED, kind: 'bg' }, stopBg });
+    const info = await s.manager.takeover(`acc:${PID}`);
+    expect(stopBg).toHaveBeenCalledWith(SESSION, expect.objectContaining({ id: 'acc' }));
+    expect(s.killPid).not.toHaveBeenCalled();
+    expect(s.spawned).toEqual([{ args: ['--resume', SESSION], cwd: tmpdir() }]);
+    expect(info.resumed).toBe(SESSION);
   });
 });
 

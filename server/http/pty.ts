@@ -96,7 +96,7 @@ export function createPtyRoutes(ptys: PtyManager): (req: IncomingMessage, res: S
     const body = (await readJson(req)) as Record<string, unknown>;
     if (act === 'input') ptys.input(id, body?.data);
     else if (act === 'resize') ptys.resize(id, body?.cols, body?.rows);
-    else if (act === 'close') ptys.close(id);
+    else if (act === 'close') await ptys.close(id);
     else throw new HttpError(404, tr('rota desconhecida'));
     noContent(res);
   };
