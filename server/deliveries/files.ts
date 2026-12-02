@@ -36,7 +36,22 @@ const TYPES: Readonly<Record<string, { kind: DeliveryAttachmentKind; type: strin
 
 /** Pastas e nomes que nunca saem, mesmo que um agente os "entregue" (texto injetado num transcript, por exemplo). */
 const SECRET_DIRS = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|\.config\/gh|\.config\/gcloud|Keychains|\.habblaud\/remote-tls)(\/|$)/i;
-const SECRET_NAMES = /(^|\/)(\.env[^/]*|id_[a-z0-9]+|[^/]*\.(pem|key|p12|pfx|keystore|jks|kdbx)|[^/]*(secret|credential|password|senha|token)[^/]*)$/i;
+const SECRET_PREFIX = /^(?:\.env|id_[a-z0-9]+)/i;
+const SECRET_EXTENSIONS = /\.(?:pem|key|p12|pfx|keystore|jks|kdbx)(?:\.|$)/i;
+// Mantém a proteção antiga por trecho, inclusive em nomes compostos.
+const SECRET_ANYWHERE = /secret|segredo|credential|credencia(?:l|is)|password|senha|token/i;
+const PASSWORD_WORD = /(?:^|[^\p{L}\p{M}])contraseñas?(?=$|[^\p{L}\p{M}])/iu;
+const SECRET_STEM = /^(?:(?:(?:api|access|private)[ _-]?)?keys?|chaves?|claves?|cofres?)$/iu;
+const AUTH_CONFIG = /^auth\.(?:json|ya?ml)(?:\.|$)/i;
+
+/** Último trecho do nome com cara de segredo? `api_key.txt`, `credenciais.csv`, `id_ed25519.png`, `tokens.xlsx`... */
+function secretNameProblem(path: string): boolean {
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  // Retira só a extensão de visualização. O restante preserva todos os componentes do nome.
+  const stem = base.slice(0, base.lastIndexOf('.')).normalize('NFC');
+  return SECRET_PREFIX.test(base) || SECRET_ANYWHERE.test(base) || SECRET_EXTENSIONS.test(stem)
+    || PASSWORD_WORD.test(stem) || SECRET_STEM.test(stem) || AUTH_CONFIG.test(stem);
+}
 
 export function extensionOf(path: string): string {
   const base = path.split(/[\\/]/).pop() ?? '';
@@ -51,9 +66,10 @@ export function fileType(path: string): { kind: DeliveryAttachmentKind; type: st
 
 /** Motivo para NÃO mostrar o caminho (só olhando o texto), ou undefined. */
 export function pathProblem(path: string): string | undefined {
-  if (!path || path.includes('\0') || !path.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(path)) return tr('caminho inválido');
+  const normalized = path.replace(/\\/g, '/');
+  if (!path || path.includes('\0') || !path.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(normalized)) return tr('caminho inválido');
   if (!fileType(path)) return tr('tipo de arquivo que não se mostra aqui');
-  if (SECRET_DIRS.test(path) || SECRET_NAMES.test(path)) return tr('arquivo protegido');
+  if (SECRET_DIRS.test(normalized) || secretNameProblem(normalized)) return tr('arquivo protegido');
   return undefined;
 }
 

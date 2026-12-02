@@ -6,10 +6,12 @@ import {
   canSend,
   CODEX_BRIDGE_HINT,
   CODEX_TIMEOUT_ERROR,
+  composerHint,
   composerMode,
   composerTip,
   DELIVERED_SHOW_MS,
   enterSends,
+  INSTALL_PLUGIN_HINT,
   isSettled,
   messageText,
   PLUGIN_HINT,
@@ -19,6 +21,7 @@ import {
   TIMEOUT_ERROR,
   type ComposerEnv,
 } from './composer-model';
+import { providerOf } from './provider';
 
 function agent(over: Partial<AgentInfo> = {}): AgentInfo {
   return {
@@ -116,7 +119,22 @@ describe('caixa de mensagem (peças puras)', () => {
   it('Antigravity: com a conversa fechada, pronta; senão, a dica de responder no Antigravity; recurso desligado também', () => {
     const agy = (over: Partial<AgentInfo> = {}) => agent({ provider: 'antigravity', ...over });
     expect(composerMode(agy(), ON)).toEqual({ kind: 'ready' });
-    expect(composerMode(agy({ canMessage: undefined }), ON)).toEqual({ kind: 'hint', text: AGY_HINT });
+    const hint = composerMode(agy({ canMessage: undefined }), ON);
+    expect(hint).toEqual({ kind: 'hint', text: AGY_HINT });
+    // Mesmo quando a interface pode instalar plugins do Claude Code, Antigravity (e Codex) não oferecem habblaud-mensagens.
+    expect(composerHint(hint, providerOf(agy()), true)).toEqual({ text: AGY_HINT, canInstall: false });
+    expect(composerHint(composerMode(agent({ provider: 'codex', canMessage: undefined }), ON), 'codex', true)).toEqual({
+      text: CODEX_BRIDGE_HINT,
+      canInstall: false,
+    });
+    expect(composerHint(composerMode(agent({ canMessage: undefined }), ON), 'claude', true)).toEqual({
+      text: INSTALL_PLUGIN_HINT,
+      canInstall: true,
+    });
+    expect(composerHint(composerMode(agent({ canMessage: undefined }), ON), 'claude', false)).toEqual({
+      text: PLUGIN_HINT,
+      canInstall: false,
+    });
     expect(composerMode(agy(), { ...ON, enabled: false })).toEqual({ kind: 'off', text: 'Para responder, use o Antigravity' });
     expect(composerMode(agy(), { ...ON, local: false }).kind).toBe('off');
     expect(composerMode(agy({ status: 'done' }), ON)).toEqual({ kind: 'off', text: 'Sessão encerrada' });

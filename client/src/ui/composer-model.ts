@@ -10,6 +10,8 @@ import { tr } from '../../../shared/i18n';
 
 /** Dica para quem tem o recurso ligado, mas a sessão do agente não está com o plugin conectado. */
 export const PLUGIN_HINT = tr('Para mandar mensagens daqui: npm run mod:install (plugin habblaud-mensagens)');
+/** A mesma dica quando a página pode abrir a instalação dos plugins direto pela interface. */
+export const INSTALL_PLUGIN_HINT = tr('Para mandar mensagens daqui, instale o plugin habblaud-mensagens.');
 /** A mesma dica para um agente do Codex sem entregador (no modo Node o próprio servidor entrega). */
 export const CODEX_BRIDGE_HINT = tr('Para mandar mensagens ao Codex: com o Habblaud no Docker, deixe npm run codex:bridge rodando; no modo Node funciona sozinho');
 
@@ -44,6 +46,13 @@ export function composerMode(agent: AgentInfo | undefined, env: ComposerEnv): Co
   if (!env.local) return { kind: 'off', text: tr('Para mandar mensagens por aqui, abra o Habblaud por http://localhost (ou 127.0.0.1)') };
   if (!agent.canMessage) return { kind: 'hint', text: codex ? CODEX_BRIDGE_HINT : agy ? AGY_HINT : PLUGIN_HINT };
   return { kind: 'ready' };
+}
+
+/** Texto de dica e se o botão "Instalar" do plugin habblaud-mensagens aparece (só para Claude Code). */
+export function composerHint(mode: ComposerMode, provider: Provider, canInstallPlugins: boolean): { text: string; canInstall: boolean } {
+  if (mode.kind === 'ready') return { text: '', canInstall: false };
+  const canInstall = mode.kind === 'hint' && provider === 'claude' && canInstallPlugins;
+  return { text: canInstall ? INSTALL_PLUGIN_HINT : mode.text, canInstall };
 }
 
 /** Dica embaixo da caixa (gaveta): como a mensagem entra na sessão. */

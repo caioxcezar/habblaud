@@ -1837,6 +1837,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Agente {0} não encerrou em {1} s: encerrando à força.": "Agent {0} didn't exit within {1} s: forcing it to close.",
   "Falha ao encerrar à força o processo {0}: {1}": "Failed to force-kill process {0}: {1}",
   "a sessão no outro terminal não encerrou nem à força; ela continua aberta lá": "the session in the other terminal didn't close, even when forced; it's still open there",
+  "a sessão não encerrou nem à força": "the session didn't close, even when forced",
   "a sessão foi encerrada no outro terminal, mas não abriu aqui ({0}); para continuar: claude --resume {1}": "the session was ended in the other terminal, but didn't open here ({0}); to continue: claude --resume {1}",
   "Agente {0} assumido pelo escritório (sessão {1}).": "Agent {0} taken over by the office (session {1}).",
   "entrada inválida": "invalid input",
@@ -1954,6 +1955,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Subagente {0}: {1}": "Subagent {0}: {1}",
 
   // server/updates/checker.ts
+  "O aviso de versão nova falhou.": "The new version notification failed.",
   "updates.json ilegível ({0}); verificando de novo.": "updates.json unreadable ({0}); checking again.",
   "Verificação de versão nova falhou: {0}.": "New version check failed: {0}.",
   "A release mais recente de {0} tem uma tag fora do padrão de versão ({1}): ignorada.": "The latest release of {0} has a tag outside the version format ({1}): ignored.",
@@ -2416,6 +2418,10 @@ export const EN: Readonly<Record<string, string>> = {
   "esperado {id, name}": "expected {id, name}",
 
   // server/http/remote.ts
+  "Acesso remoto: não deu para proteger o arquivo de sessões encerradas.": "Remote access: could not protect the session revocation file.",
+  "Acesso remoto: não deu para ler a lista de sessões encerradas. Entre de novo.": "Remote access: could not read the session revocation list. Sign in again.",
+  "Acesso remoto: a lista de sessões encerradas tem formato inválido. Entre de novo.": "Remote access: the session revocation list has an invalid format. Sign in again.",
+  "Acesso remoto: não deu para gravar a lista de sessões encerradas. A lista atualizada vale até o próximo reinício.": "Remote access: could not save the session revocation list. The updated list applies until the next restart.",
   "acesso remoto desligado: senha em texto puro (HABBLAUD_REMOTE_PASSWORD) não é aceita; rode npm run remote:setup": "remote access off: a plain-text password (HABBLAUD_REMOTE_PASSWORD) isn't accepted; run npm run remote:setup",
   "acesso remoto desligado: faltam HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH; rode npm run remote:setup": "remote access off: HABBLAUD_REMOTE_USER and HABBLAUD_REMOTE_PASSWORD_HASH are missing; run npm run remote:setup",
   "acesso remoto desligado: HABBLAUD_REMOTE_PASSWORD_HASH inválido; rode npm run remote:setup": "remote access off: invalid HABBLAUD_REMOTE_PASSWORD_HASH; run npm run remote:setup",

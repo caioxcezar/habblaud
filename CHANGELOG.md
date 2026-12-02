@@ -12,6 +12,20 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Acesso remoto:** quando a lista de sessões encerradas não pode ser lida ou tem formato inválido, quem já estava
+  conectado precisa entrar novamente. Falhas ao proteger ou gravar a lista são registradas no log. (#49)
+- **Atualizações:** falhas no aviso de versão nova são registradas sem interromper o servidor.
+  Ambas as correções foram adaptadas de [marmottajr/habblaud#188](https://github.com/marmottajr/habblaud/pull/188), de andersonrfsilva. (#49)
+- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
+  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
+- **Novo agente e terminal do Claude Code: "Encerrar" e "Assumir daqui" mais confiáveis, sem agente reaparecendo.**
+  Sessões em segundo plano (`claude --bg`) agora são paradas primeiro pelo daemon do Claude Code (`claude stop`/`kill`),
+  evitando que o supervisor relance o worker depois do encerramento ou da tomada. **Encerrar** também espera o processo
+  sair e escala para encerramento forçado quando o sinal inicial é ignorado (em vez de responder sucesso na hora), e
+  pedidos simultâneos de encerramento compartilham a mesma execução.
+- **Caixa de mensagem em sessões do Antigravity abertas fora do Habblaud:** não exibe mais o aviso nem o botão de
+  instalar o plugin `habblaud-mensagens` (do Claude Code) — agora mostra a dica correta do Antigravity, além de usar
+  as dicas, estados de entrega e mensagens de prazo do Antigravity na caixa.
 - **Terminal interativo (xterm): histórico não some mais ao reabrir, trocar de aba ou mover a janela.**
   Redimensionamentos repetidos com as mesmas dimensões não enviam mais `SIGWINCH` ao Claude Code (que limpava o
   scrollback ao redesenhar), a janela passa o tamanho atual ao abrir ou assumir uma sessão e o stream SSE envia

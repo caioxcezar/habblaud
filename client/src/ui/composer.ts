@@ -9,6 +9,7 @@ import { MESSAGE_MAX } from '../../../shared/messages';
 import type { AgentInfo, OutboxMessage, Provider } from '../../../shared/types';
 import {
   canSend,
+  composerHint,
   composerMode,
   composerTip,
   enterSends,
@@ -26,6 +27,7 @@ import {
 import type { UiContext } from './context';
 import { DictationButton, dictationAvailable, insertDictation } from './dictation';
 import { h, setAttr, setHidden, setText, setTitle } from './dom';
+import { providerOf } from './provider';
 import { access } from '../net/access';
 import { tr } from '../../../shared/i18n';
 
@@ -152,7 +154,7 @@ export class MessageComposer {
     this.mode = mode;
     const ready = mode.kind === 'ready';
     const term = this.variant === 'terminal';
-    this.provider = agent?.provider === 'codex' ? 'codex' : 'claude';
+    this.provider = providerOf(agent);
 
     // Troca de agente (ou a caixa passou a valer/deixou de valer): o conteúdo vem do rascunho guardado.
     const shown = `${key}|${ready}`;
@@ -166,8 +168,7 @@ export class MessageComposer {
       if (ready) requestAnimationFrame(() => this.resize());
     }
     this.box.disabled = !ready;
-    const canInstall = mode.kind === 'hint' && this.provider === 'claude' && !!this.ctx.canInstallPlugins?.();
-    const hintText = mode.kind === 'ready' ? '' : canInstall ? tr('Para mandar mensagens daqui, instale o plugin habblaud-mensagens.') : mode.text;
+    const { text: hintText, canInstall } = composerHint(mode, this.provider, !!this.ctx.canInstallPlugins?.());
     const name = agent?.name ?? tr('o agente');
     const placeholder = ready ? (term ? tr('Mensagem para {0} (Enter manda, Shift+Enter quebra a linha)', [name]) : tr('Mensagem para {0}…', [name])) : hintText;
     setAttr(this.box, 'placeholder', placeholder);
