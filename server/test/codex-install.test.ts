@@ -13,8 +13,11 @@ import {
   handlerFor,
   HOOK_SCRIPT,
   hookCommand,
+  hookPathProblem,
+  hookShellProbe,
   installState,
   isOurHandler,
+  nodeCandidates,
   nodeMajor,
   parseArgs,
   planInstall,
@@ -148,6 +151,149 @@ describe('codex-install.ts (funções puras)', () => {
     expect(hookCommand('/repo/mod/habblaud-codex/hook.mjs', '/opt/homebrew/bin/node')).toBe('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"');
     expect(scriptPathOf('"/opt/homebrew/bin/node" "/repo/mod/habblaud-codex/hook.mjs"')).toBe('/repo/mod/habblaud-codex/hook.mjs');
   });
+});
+
+// Adaptado de https://github.com/marmottajr/habblaud/pull/245 (Wilson / itwlp): no Windows o Codex roda o hook pelo
+// cmd.exe (`%COMSPEC% /Q /D /C "<comando>"`), em que aspas simples não são aspas.
+describe('codex-install.ts no Windows (caminho com espaço)', () => {
+  const B = '\\';
+  const win = (...parts: string[]) => parts.join(B);
+  const SPACED = win('C:', 'Users', 'Ana Maria', 'habblaud', 'mod', 'habblaud-codex', 'hook.mjs');
+  const PLAIN = win('C:', 'Users', 'dev', 'habblaud', 'mod', 'habblaud-codex', 'hook.mjs');
+
+  it('aspas duplas só com espaço; sem espaço, o mesmo comando da 1.2.0 (o hash da confiança não muda)', () => {
+    expect(hookCommand(SPACED, undefined, 'win32')).toBe('node "C:/Users/Ana Maria/habblaud/mod/habblaud-codex/hook.mjs"');
+    expect(hookCommand(PLAIN, undefined, 'win32')).toBe('node C:/Users/dev/habblaud/mod/habblaud-codex/hook.mjs');
+    // O Node vem do PATH: um executável entre aspas não roda no PowerShell sem `&` (e mudaria o comando da 1.2.0).
+    expect(hookCommand(SPACED, 'C:\\Program Files\\nodejs\\node.exe', 'win32')).toBe(hookCommand(SPACED, undefined, 'win32'));
+    expect(hookCommand(PLAIN, 'C:\\Program Files\\nodejs\\node.exe', 'win32')).toBe('node C:/Users/dev/habblaud/mod/habblaud-codex/hook.mjs');
+    expect(hookCommand(win('C:', 'Program Files (x86)', 'R&D', 'habblaud-codex', 'hook.mjs'), undefined, 'win32')).toBe('node "C:/Program Files (x86)/R&D/habblaud-codex/hook.mjs"');
+    for (const p of [SPACED, PLAIN]) {
+      const c = hookCommand(p, undefined, 'win32');
+      expect(isOurHandler({ command: c })).toBe(true);
+      expect(scriptPathOf(c)).toBe(p.replace(/\\/g, '/'));
+      expect(hookPathProblem(p, 'win32')).toBeUndefined();
+    }
+    // Fora do Windows nada muda.
+    expect(hookCommand('/home/ana maria/mod/habblaud-codex/hook.mjs', undefined, 'linux')).toBe('node "/home/ana maria/mod/habblaud-codex/hook.mjs"');
+    expect(hookCommand('/a/$b/habblaud-codex/hook.mjs', undefined, 'darwin')).toBe("node '/a/$b/habblaud-codex/hook.mjs'");
+    expect(hookCommand(SPACED, undefined, 'linux')).toBe(`node '${SPACED}'`);
+  });
+
+  it('caminho com espaço e %, $ ou crase não tem forma segura (seriam trocados entre aspas): recusado só no Windows', () => {
+    for (const bad of ['%USERNAME%', '$env', 'cr`ase']) {
+      const p = win('C:', 'Users', 'Ana Maria', bad, 'mod', 'habblaud-codex', 'hook.mjs');
+      expect(hookPathProblem(p, 'win32')).toContain(p);
+      expect(hookPathProblem(p, 'linux')).toBeUndefined();
+    }
+    // Sem espaço, a forma da 1.2.0 continua (nada de aspas a acrescentar).
+    expect(hookPathProblem(win('C:', 'R%x', 'mod', 'habblaud-codex', 'hook.mjs'), 'win32')).toBeUndefined();
+  });
+
+  it('o Node é sondado pelo shell que roda os hooks: cmd.exe no Windows, $SHELL -lc fora; no Windows sem candidatos', () => {
+    expect(hookShellProbe('win32', { ComSpec: 'C:\\Windows\\System32\\cmd.exe' })).toEqual({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/c', 'node --version'] });
+    expect(hookShellProbe('win32', { COMSPEC: 'D:\\cmd.exe' })).toEqual({ file: 'D:\\cmd.exe', args: ['/d', '/c', 'node --version'] });
+    expect(hookShellProbe('win32', {})).toEqual({ file: 'cmd.exe', args: ['/d', '/c', 'node --version'] });
+    expect(hookShellProbe('linux', { SHELL: '/bin/zsh' })).toEqual({ file: '/bin/zsh', args: ['-lc', 'node --version'] });
+    expect(hookShellProbe('darwin', {})).toEqual({ file: '/bin/sh', args: ['-lc', 'node --version'] });
+    expect(nodeCandidates('win32', 'C:\\Program Files\\nodejs\\node.exe')).toEqual([]);
+    expect(nodeCandidates('darwin', '/x/node')).toEqual(['/opt/homebrew/bin/node', '/usr/local/bin/node', '/x/node']);
+  });
+
+  describe('run() simulando o Windows (HOME falso)', () => {
+    let tmp: ReturnType<typeof tempDir>;
+    let home: string;
+    let out: string[];
+    beforeEach(() => {
+      tmp = tempDir();
+      home = join(tmp.dir, 'home');
+      out = [];
+      mkdirSync(join(home, '.codex', 'thread-writer-locks'), { recursive: true });
+    });
+    afterEach(() => tmp.cleanup());
+    const exec = (command: RunOptions['command'], hookPath: string, probe?: (bin: string | undefined) => string | undefined, extra: Partial<RunOptions> = {}) =>
+      run(
+        { command, dryRun: false, port: 4747, waitS: DEFAULT_WAIT_S, ...extra },
+        { env: { HOME: home }, home, now: new Date(2026, 11, 1, 9, 0, 0), hookPath, out: (l) => out.push(l), health: async () => undefined, nodeProbe: probe, nodeCandidates: [], platform: 'win32' },
+      );
+    const hooksFile = () => join(home, '.codex', 'hooks.json');
+    const commands = () => (JSON.parse(readFileSync(hooksFile(), 'utf8')).hooks.SessionStart as Array<{ hooks: Array<{ command: string }> }>).map((g) => g.hooks[0].command);
+
+    it('quem já instalou a 1.2.0 sem espaço: reinstalar não muda nada (nada a aprovar de novo em /hooks)', async () => {
+      const v120 = 'node C:/Users/dev/habblaud/mod/habblaud-codex/hook.mjs';
+      writeFileSync(hooksFile(), JSON.stringify({ hooks: Object.fromEntries(EVENTS.map((e) => [e, [{ hooks: [handlerFor(e, v120, DEFAULT_WAIT_S)] }]])) }));
+      const before = readFileSync(hooksFile(), 'utf8');
+      expect(await exec('install', PLAIN, () => 'v24.22.3')).toBe(0);
+      expect(readFileSync(hooksFile(), 'utf8')).toBe(before);
+      expect(out.join('\n')).toMatch(/já instalado|nada a fazer|= \.codex/);
+      expect(out.join('\n')).not.toMatch(/aprov/i);
+    });
+
+    it('com espaço: troca o comando antigo de aspas simples no mesmo lugar; status reconhece', async () => {
+      const old = `node '${SPACED}'`;
+      writeFileSync(hooksFile(), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'outro-app' }] }, { hooks: [handlerFor('SessionStart', old, DEFAULT_WAIT_S)] }] } }));
+      expect(await exec('install', SPACED, () => 'v24.22.3')).toBe(0);
+      expect(commands()).toEqual(['outro-app', 'node "C:/Users/Ana Maria/habblaud/mod/habblaud-codex/hook.mjs"']);
+      out = [];
+      expect(await exec('status', SPACED)).toBe(0);
+      expect(out.join('\n')).toContain(`instalado em ${EVENTS.length} de ${EVENTS.length} eventos`);
+      expect(out.join('\n')).not.toMatch(/diferente do esperado/);
+    });
+
+    it('caminho sem forma segura: install recusa sem gravar; uninstall continua funcionando', async () => {
+      const bad = win('C:', 'Users', 'Ana Maria', '%TEMP%', 'mod', 'habblaud-codex', 'hook.mjs');
+      expect(await exec('install', bad, () => 'v24.22.3')).toBe(1);
+      expect(out.join('\n')).toContain(`✗ o caminho ${bad}`);
+      expect(existsSync(hooksFile())).toBe(false);
+      writeFileSync(hooksFile(), JSON.stringify({ hooks: { SessionStart: [{ hooks: [handlerFor('SessionStart', `node '${bad}'`, DEFAULT_WAIT_S)] }] } }));
+      expect(await exec('uninstall', bad)).toBe(0);
+      expect(JSON.parse(readFileSync(hooksFile(), 'utf8')).hooks?.SessionStart ?? []).toEqual([]);
+    });
+
+    it('aviso do Node: fala do cmd.exe e do PATH (nada de shell de login nem de "vai usar" outro Node)', async () => {
+      expect(await exec('install', PLAIN, () => undefined)).toBe(0);
+      expect(out.join('\n')).toContain('! O cmd.exe (onde o Codex roda os hooks no Windows) tem nenhum Node: os hooks precisam de um Node 22+ no PATH.');
+      out = [];
+      expect(await exec('install', PLAIN, () => 'v18.20.0')).toBe(0);
+      expect(out.join('\n')).toContain('tem Node v18.20.0: os hooks precisam de um Node 22+ no PATH.');
+      out = [];
+      expect(await exec('install', PLAIN, () => 'v24.22.3', { node: 'C:\\Program Files\\nodejs\\node.exe' })).toBe(0);
+      expect(out.join('\n')).toContain('--node não muda o comando');
+      expect(out.join('\n')).not.toMatch(/shell de login|vai usar/);
+      expect(commands()).toEqual(['node C:/Users/dev/habblaud/mod/habblaud-codex/hook.mjs']);
+    });
+  });
+
+  it.runIf(process.platform === 'win32')(
+    'Windows de verdade: o comando roda pelo cmd.exe como o Codex chama, pelo PowerShell e pelo Git Bash (com e sem espaço)',
+    () => {
+      const t = tempDir();
+      try {
+        const shells: Array<[string, (c: string) => ReturnType<typeof spawnSync>]> = [
+          // O Codex passa o comando inteiro entre um par de aspas, cru (sem escapar as de dentro).
+          ['cmd', (c) => spawnSync(process.env.ComSpec || 'cmd.exe', ['/Q', '/D', '/C', `"${c}"`], { windowsVerbatimArguments: true, encoding: 'utf8', input: '{}' })],
+          ['powershell', (c) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(c, 'utf16le').toString('base64')], { encoding: 'utf8', input: '{}' })],
+        ];
+        const pwsh = spawnSync('pwsh.exe', ['-NoProfile', '-Command', 'exit 0']);
+        if (pwsh.status === 0) shells.push(['pwsh', (c) => spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(c, 'utf16le').toString('base64')], { encoding: 'utf8', input: '{}' })]);
+        const bash = join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'bash.exe');
+        if (existsSync(bash)) shells.push(['git bash', (c) => spawnSync(bash, ['-c', c], { encoding: 'utf8', input: '{}' })]);
+        for (const folder of ['sem-espaco', 'pasta com espaço', 'R&D (x86)']) {
+          const dir = join(t.dir, folder, 'mod', 'habblaud-codex');
+          mkdirSync(dir, { recursive: true });
+          const script = join(dir, 'hook.mjs');
+          writeFileSync(script, "process.stdout.write('ok');\n");
+          const command = hookCommand(script);
+          for (const [name, runIn] of shells) expect(`${folder} / ${name}: ${String(runIn(command).stdout).trim()}`).toBe(`${folder} / ${name}: ok`);
+          // A forma antiga (aspas simples) é a que falhava no cmd: ele as entrega ao Node como parte do nome do arquivo.
+          if (folder !== 'sem-espaco') expect(shells[0][1](`node '${script}'`).status).not.toBe(0);
+        }
+      } finally {
+        t.cleanup();
+      }
+    },
+    60_000,
+  );
 });
 
 describe('codex-install.ts (arquivos, HOME falso)', () => {

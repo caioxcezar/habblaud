@@ -21,7 +21,7 @@ Verifique o resultado com um teste focado ou repetindo os passos da issue pelo p
 
 Após concluir e commitar as alterações da issue, e antes de abrir ou atualizar o PR, atualize a referência da branch de destino com `git fetch <remoto>` e verifique se há conflitos de merge com `<remoto>/<base>`. Se a base tiver avançado ou houver conflitos, atualize a branch (com `git merge <remoto>/<base>` ou `git rebase <remoto>/<base>`), resolva todos os conflitos preservando as mudanças de ambos os lados e rode novamente as verificações (incluindo `npm run i18n:check` se textos tiverem sido tocados) antes de publicar.
 
-Publique a branch e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md). Entregue o link do PR com a referência à issue, as verificações feitas e eventuais pendências. Informe ao revisor a branch e o caminho local da worktree e libere-a para limpeza após o merge.
+Antes de publicar, confirme o repositório da branch de origem do PR (se já existir), o tracking e o remoto de push. Se o usuário tem escrita direta no destino, não use nem recrie um fork pessoal; use a branch remota do PR mesmo que o nome local seja diferente. Publique a branch e abra ou atualize o PR conforme a [skill de pull requests](../habblaud-open-pr/SKILL.md). Entregue o link do PR com a referência à issue, as verificações feitas e eventuais pendências. Informe ao revisor a branch e o caminho local da worktree e libere-a para limpeza após o merge.
 
 ## AVISO — Habblaud World: dados verdadeiros
 

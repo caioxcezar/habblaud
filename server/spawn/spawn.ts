@@ -18,8 +18,9 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
 
 /** Tamanho máximo do pedido (o link inteiro vai pela linha de comando do `open`). */
@@ -130,7 +131,13 @@ export function cliArgs(req: SpawnRequest): string[] {
 export function createCliRunner(bin: string, timeoutMs = CLI_TIMEOUT_MS): CliRunner {
   return (req) =>
     new Promise((ok) => {
-      const child = execFile(bin, cliArgs(req), { cwd: req.folder, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, out, stderr) => {
+      let launch: ClaudeLaunch;
+      try {
+        launch = resolveClaudeLaunch(bin, cliArgs(req), process.env, req.folder);
+      } catch (err) {
+        return ok({ ok: false, error: (err as Error).message.slice(0, ERROR_MAX) });
+      }
+      const child = execFile(launch.file, launch.args, { cwd: req.folder, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, out, stderr) => {
         const id = /backgrounded\s*·\s*([\w-]+)/.exec(out ?? '')?.[1];
         if (!err && id) return ok({ ok: true, id });
         const line = [stderr, out, err?.message].map((t) => (t ?? '').split('\n').map((l) => l.trim()).find(Boolean)).find(Boolean);
@@ -169,12 +176,19 @@ export function folderProblem(folder: string, stat: (p: string) => { isDirectory
   }
 }
 
-/** `open`/`xdg-open`/`start` sem shell. */
+/** Abre a URL pelo sistema. No Windows, a URL é dado do ambiente para um script fixo. */
 export function createOpener(platform: NodeJS.Platform = process.platform, timeoutMs = OPEN_TIMEOUT_MS): Opener {
-  const [bin, pre] = platform === 'darwin' ? ['open', []] : platform === 'win32' ? ['cmd', ['/c', 'start', '""']] : ['xdg-open', []];
+  const windows = platform === 'win32';
+  const bin = windows
+    ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : platform === 'darwin' ? 'open' : 'xdg-open';
   return (url) =>
     new Promise((ok) => {
-      execFile(bin, [...pre, url], { timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, _out, stderr) => {
+      const args = windows
+        ? ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:HABBLAUD_SPAWN_URL -ErrorAction Stop']
+        : [url];
+      const env = windows ? { ...process.env, HABBLAUD_SPAWN_URL: url } : undefined;
+      execFile(bin, args, { env, timeout: timeoutMs, windowsHide: true, encoding: 'utf8' }, (err, _out, stderr) => {
         if (!err) return ok({ ok: true });
         const line = (stderr || err.message || '').split('\n').find((l) => l.trim()) ?? tr('falhou');
         ok({ ok: false, error: `${bin}: ${line.trim()}`.slice(0, ERROR_MAX) });
