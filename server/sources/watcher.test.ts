@@ -140,6 +140,9 @@ describe('ClaudeWatcher', () => {
     c.openSession(100, 'sess-a', { status: 'busy' });
     c.poll();
     c.openSession(100, 'sess-a', { status: 'idle' });
+    // busy e idle têm o mesmo tamanho. Garanta um mtime distinto para invalidar o cache do registro.
+    const mtime = new Date(c.now() - 1000);
+    utimesSync(join(c.dir, 'sessions', '100.json'), mtime, mtime);
     c.poll();
     const a = c.agent(id)!;
     expect(a.status).toBe('idle');

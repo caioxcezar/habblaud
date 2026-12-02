@@ -40,6 +40,10 @@ npm test
 npm run build
 ```
 
+A CI executa essas verificações e `npm run i18n:check` no Ubuntu e no Windows, com Node.js 22.12.
+Ela roda `npm run desktop:check` e `npm run desktop:test` para o app Tauri nos dois sistemas. O job
+`plugins` valida os plugins e hooks de `mod/` no Ubuntu. macOS ainda aguarda validação na matriz.
+
 Se a mudança alterar um plugin do Claude Code, valide também o plugin afetado:
 
 ```sh

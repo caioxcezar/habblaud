@@ -92,6 +92,10 @@ class ManualClock {
     return id;
   }
 
+  hasTimeoutIn(ms: number): boolean {
+    return [...this.pending.values()].some((timer) => timer.every === undefined && timer.at === this.t + ms);
+  }
+
   /** Avança `ms`: cada timer vencido dispara no seu instante (`now()` vale o instante dele), na ordem. */
   advance(ms: number): void {
     const end = this.t + ms;
@@ -416,6 +420,8 @@ describe('BuildingUplink: conexão e remessas', () => {
     clock.advance(1);
     await waitFor(() => h.world.ws.open.length === 0, 'fechou no prazo do welcome');
     expect(h.world.ws.connections).toHaveLength(1);
+    // O servidor pode ver o fechamento antes de o cliente agendar a reconexão.
+    await waitFor(() => clock.hasTimeoutIn(FAST.backoffMinMs!), 'reconexão agendada pelo cliente');
     clock.advance(FAST.backoffMaxMs!);
     await waitFor(() => h.world.ws.connections.length === 2, 'segunda tentativa');
     expect(h.world.ws.uplinks).toHaveLength(0);
