@@ -1,4 +1,4 @@
-﻿# Contribuições do upstream
+# Contribuições do upstream
 
 Este fork (`caioxcezar/habblaud`) aproveita contribuições do projeto original,
 [`marmottajr/habblaud`](https://github.com/marmottajr/habblaud) (o "upstream"). Esta pasta registra o que foi analisado,
