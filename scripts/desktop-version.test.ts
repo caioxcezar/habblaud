@@ -24,6 +24,6 @@ describe('versão do app desktop', () => {
   it('o Cargo.toml não tem uma versão escrita à mão que possa ficar para trás', () => {
     expect(packageVersion(resolve(TAURI, 'Cargo.toml'))).toBe('0.0.0');
     const lock = readFileSync(resolve(TAURI, 'Cargo.lock'), 'utf8');
-    expect(lock).toMatch(/name = "habblaud-desktop"\nversion = "0\.0\.0"/);
+    expect(lock).toMatch(/name = "habblaud-desktop"\r?\nversion = "0\.0\.0"/);
   });
 });
