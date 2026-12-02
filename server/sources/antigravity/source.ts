@@ -537,12 +537,6 @@ export class AntigravitySource implements AgentSource, HookLive {
     }
   }
 
-  /**
-   * Conversa do Antigravity CLI que comprovadamente nenhum `agy` mantém aberta agora, fora os `agy -p` do próprio
-   * Habblaud (`isOwn`): só nela dá para mandar mensagem por `agy --conversation <id> -p` sem bifurcar o histórico
-   * (messages/antigravity.ts). Na dúvida, não: no Docker, no App, com a trava ou o PID de outro `agy`, com um evento
-   * de hook recente que não é do Habblaud, ou sem trava legível nem PID conhecido. Devolve o id e a pasta da conversa.
-   */
   /** Pasta da conta do Antigravity CLI (`~/.gemini/antigravity-cli`), onde o `agy` grava as conversas. */
   cliConfigDir(): string | undefined {
     return this.accounts.find((a) => basename(a.configDir).toLowerCase() === 'antigravity-cli')?.configDir;
@@ -555,6 +549,12 @@ export class AntigravitySource implements AgentSource, HookLive {
     return out;
   }
 
+  /**
+   * Conversa do Antigravity CLI que comprovadamente nenhum `agy` mantém aberta agora, fora os `agy -p` do próprio
+   * Habblaud (`isOwn`): só nela dá para mandar mensagem por `agy --conversation <id> -p` sem bifurcar o histórico
+   * (messages/antigravity.ts). Na dúvida, não: no Docker, no App, com a trava ou o PID de outro `agy`, com um evento
+   * de hook recente que não é do Habblaud, ou sem trava legível nem PID conhecido. Devolve o id e a pasta da conversa.
+   */
   closedConversation(agentId: string, isOwn: (pid: number) => boolean): { conversationId: string; cwd: string } | undefined {
     const t = this.tracked.get(agentId);
     if (!t || !t.entered || !t.cwd || this.inDocker) return undefined;
