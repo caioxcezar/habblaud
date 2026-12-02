@@ -10,6 +10,13 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
+  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
+
+## [1.6.0] - 2026-12-01
+
 ### Adicionado
 
 - **Novo agente: escolher a ferramenta e começar agentes do Codex pelo escritório.** O painel **Novo agente** ganha a
@@ -32,8 +39,6 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Entregas: o filtro de segredos reconhece nomes em português, espanhol e inglês**, inclusive quando o arquivo tem
-  uma extensão de visualização depois do nome sensível. Adaptado da [contribuição de André Almeida](https://github.com/marmottajr/habblaud/pull/242). (#48)
 - **Entregas: o cache dos arquivos deixou de expulsar tudo depois de algumas leituras.** Duas leituras do mesmo
   arquivo ao mesmo tempo (duas abas, ou a mesma imagem em dois lugares) somavam os bytes dele duas vezes no total do
   cache, sem devolver os da entrada substituída. O total passava do teto de 80 MB sem o cache ter 80 MB e, a partir
@@ -766,7 +771,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.5.0...HEAD
+[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/caioxcezar/habblaud/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/caioxcezar/habblaud/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/caioxcezar/habblaud/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/caioxcezar/habblaud/compare/v1.3.0...v1.3.1
