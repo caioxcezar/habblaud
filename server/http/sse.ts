@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { OfficeSnapshot } from '../../shared/types';
 import type { Office } from '../model/office';
 import { isLoopbackHost } from './guard';
+import { redactSnapshot } from './privacy';
 
 /** Cliente lento demais (buffer acumulado acima disto) é desconectado; o EventSource reconecta. */
 const MAX_BUFFERED = 8 * 1024 * 1024;
@@ -13,6 +14,8 @@ export class Hub {
   private clients = new Set<ServerResponse>();
   /** Clientes que abriram a página por um Host local (os únicos que podem responder pedidos de permissão). */
   private local = new WeakSet<ServerResponse>();
+  /** Clientes que não são do próprio computador: recebem o snapshot sem e-mail, organização e caminhos (privacy.ts). */
+  private redacted = new WeakSet<ServerResponse>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pinger: ReturnType<typeof setInterval> | null = null;
   private lastFlush = 0;
@@ -22,14 +25,27 @@ export class Hub {
   private readonly pingMs: number;
   /** Quem pode responder pelo escritório; padrão: Host local. A porta remota (http/remote.ts) troca a regra. */
   private readonly canAnswer: (req: IncomingMessage) => boolean;
+  /** Quem recebe o snapshot completo; padrão: todos (o servidor passa a regra de http/privacy.ts). */
+  private readonly fullView: (req: IncomingMessage) => boolean;
 
   constructor(
     private readonly office: Office,
-    opts: { throttleMs?: number; pingMs?: number; canAnswer?: (req: IncomingMessage) => boolean } = {},
+    opts: {
+      throttleMs?: number;
+      pingMs?: number;
+      canAnswer?: (req: IncomingMessage) => boolean;
+      fullView?: (req: IncomingMessage) => boolean;
+    } = {},
   ) {
     this.throttleMs = opts.throttleMs ?? 200;
     this.pingMs = opts.pingMs ?? 15_000;
     this.canAnswer = opts.canAnswer ?? ((req) => isLoopbackHost(req.headers.host));
+    this.fullView = opts.fullView ?? (() => true);
+  }
+
+  /** O snapshot como este cliente pode vê-lo: completo para quem é local, reduzido para o resto (privacy.ts). */
+  viewFor(req: IncomingMessage, snap: OfficeSnapshot): OfficeSnapshot {
+    return this.fullView(req) ? snap : redactSnapshot(snap);
   }
 
   start(): void {
@@ -76,11 +92,13 @@ export class Hub {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    const full = this.fullView(req);
     const snapshot = this.current();
     res.write('retry: 2000\n\n');
-    res.write(frame('snapshot', snapshot));
+    res.write(frame('snapshot', full ? snapshot : redactSnapshot(snapshot)));
     res.write(frame('feed', this.office.recentFeed(50)));
     this.clients.add(res);
+    if (!full) this.redacted.add(res);
     if (this.canAnswer(req)) this.local.add(res);
     const drop = () => this.clients.delete(res);
     req.on('close', drop);
@@ -95,7 +113,9 @@ export class Hub {
     this.lastFlush = Date.now();
     const r = this.office.commit();
     if (r.changed) {
-      this.writeAll(frame('snapshot', r.snapshot));
+      const snap = r.snapshot;
+      let reduced: string | undefined;
+      this.writeAll(frame('snapshot', snap), () => (reduced ??= frame('snapshot', redactSnapshot(snap))));
       for (const cb of this.snapshotCbs) {
         try {
           cb(r.snapshot);
@@ -124,7 +144,8 @@ export class Hub {
     this.timer.unref?.();
   }
 
-  private writeAll(chunk: string): void {
+  /** Manda `chunk` a todos; quem recebe a versão reduzida leva `redactedChunk()` (calculado uma vez, se preciso). */
+  private writeAll(chunk: string, redactedChunk?: () => string): void {
     for (const c of this.clients) {
       if (c.destroyed || c.writableEnded) {
         this.clients.delete(c);
@@ -135,7 +156,7 @@ export class Hub {
         c.destroy();
         continue;
       }
-      c.write(chunk);
+      c.write(redactedChunk && this.redacted.has(c) ? redactedChunk() : chunk);
     }
   }
 }

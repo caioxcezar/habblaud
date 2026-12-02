@@ -6,9 +6,11 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
 import { AccountsService } from './accounts/service';
-import { isTruthy, loadConfig, messagesOffReason, terminalOffReason, worldSocketUrl } from './config';
+import { isLoopbackBind, isTruthy, loadConfig, messagesOffReason, terminalOffReason, worldSocketUrl } from './config';
 import { createApiHandler, sendJson } from './http/app';
 import { createRequestGuard, isLoopbackHost } from './http/guard';
+import { createRemoteFallback } from './http/fallback';
+import { createLocalViewer } from './http/privacy';
 import { createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
 import { Hub } from './http/sse';
 import { createStaticHandler } from './http/static';
@@ -219,9 +221,13 @@ const agyUsage = agyBin && agyPollS > 0 ? new AgyUsagePoller({ bin: agyBin, file
 const codexLive: CodexLive | undefined = codex;
 late.office = office;
 late.agents = agents;
+// Quem vê e-mail, organização e caminhos das contas e fontes (http/privacy.ts): conexão do loopback no Node; no Docker,
+// a porta publicada só no próprio computador; nunca a porta remota. O cabeçalho Host não entra nessa conta.
+const fullView = createLocalViewer({ inDocker: config.inDocker, dockerBindLoopback: isLoopbackBind(process.env.HABBLAUD_BIND), isRemote: isRemoteRequest });
 // Página que pode responder pelo escritório: Host local na porta local; na remota, só com permissions liberado.
 const hub = new Hub(office, {
   canAnswer: (req) => (isRemoteRequest(req) ? !!config.remote?.allow.has('permissions') : isLoopbackHost(req.headers.host)),
+  fullView,
 });
 // "Meu dia": amostra o escritório a cada segundo e persiste em <dataDir>/stats/ (ver history/daystats.ts).
 const stats = new DayStatsService({ dir: join(config.dataDir, 'stats'), snapshot: () => hub.current() });
@@ -542,6 +548,7 @@ const api = createApiHandler({
   stats,
   updates,
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
+  fullView,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
   modInstall: modService ? createModRoutes(modService) : undefined,
 });
@@ -608,6 +615,16 @@ if (config.remote) {
     secure: !!remote.tls,
     caFile: remote.tls?.caFile,
   });
+  // No dev, o Vite (código-fonte) só vale na porta remota com HABBLAUD_DEV_EXPOSE; sem ela, só o build de produção.
+  const remoteFallback = createRemoteFallback({
+    dev: config.dev,
+    devExpose: config.devExpose,
+    local: fallback,
+    distDir: join(config.rootDir, 'dist', 'client'),
+  });
+  if (config.dev && !config.devExpose) {
+    log.info(tr('   Acesso remoto (dev): a porta remota serve só o build de produção (dist/client), sem o Vite; HABBLAUD_DEV_EXPOSE=1 libera.'));
+  }
   remoteListener = startRemoteListener(
     remote,
     (req, res) => {
@@ -615,7 +632,7 @@ if (config.remote) {
       try {
         if (guard(req, res)) return;
         if (gate(req, res, url)) return;
-        if (!api(req, res, url)) fallback(req, res, url);
+        if (!api(req, res, url)) remoteFallback(req, res, url);
       } catch (err) {
         log.warn(tr('Erro ao responder (remoto) {0} {1}: {2}', [req.method, url.pathname, errMsg(err)]));
         if (!res.headersSent) sendJson(res, 500, { error: tr('erro interno') });
@@ -635,6 +652,7 @@ if (config.remote) {
 } else if (config.remoteWarning) {
   log.warn(`   ${config.remoteWarning}.`);
 }
+if (config.devWarning) log.warn(`   ${config.devWarning}.`);
 
 server.listen(config.port, config.host, () => {
   const host = config.host === '0.0.0.0' || config.host === '::' ? 'localhost' : config.host;

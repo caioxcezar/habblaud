@@ -15,6 +15,11 @@ export interface ServerConfig {
   host: string;
   /** `--dev`: Vite em middleware mode (HMR) no mesmo servidor. */
   dev: boolean;
+  /**
+   * HABBLAUD_DEV_EXPOSE ligada no modo dev: o Vite (código-fonte e HMR) pode ser servido para a rede, na porta principal
+   * fora do loopback e na porta remota (http/fallback.ts). Fora do dev, sempre false.
+   */
+  devExpose: boolean;
   /** Liga o simulador de demonstração ao iniciar. */
   demo: boolean;
   /** Rodando dentro de um container (PIDs do registro são do host: não dá para checá-los). */
@@ -58,6 +63,8 @@ export interface ServerConfig {
   remote?: RemoteConfig;
   /** Por que o acesso remoto ficou desligado quando as variáveis estão incompletas. */
   remoteWarning?: string;
+  /** Aviso do modo dev sobre o endereço de escuta (ver devListenHost); ausente = nada a dizer. */
+  devWarning?: string;
   /** Habblaud World (server/world/): conta, personagem e, nas próximas fases, o prédio no mundo. */
   world: WorldConfig;
 }
@@ -174,6 +181,23 @@ export function messagesOffReason(env: NodeJS.ProcessEnv, host: string, inDocker
 }
 
 /**
+ * Endereço de escuta efetivo. No modo dev (`--dev`) o Vite entra no mesmo servidor e serve o código-fonte do projeto
+ * e o WebSocket do HMR, que não passa pela guarda das requisições: com HABBLAUD_HOST fora do loopback, o dev continua
+ * em 127.0.0.1 (com aviso) a menos que HABBLAUD_DEV_EXPOSE ligue a exposição de propósito. `npm start` e o Docker
+ * (que sempre escuta em 0.0.0.0 dentro do container) não mudam.
+ */
+export function devListenHost(env: NodeJS.ProcessEnv, host: string, dev: boolean, inDocker: boolean): { host: string; warning?: string } {
+  if (!dev || inDocker || isLoopbackBind(host)) return { host };
+  if (isTruthy(env.HABBLAUD_DEV_EXPOSE)) {
+    return { host, warning: tr('modo dev aberto na rede (HABBLAUD_DEV_EXPOSE): o código-fonte e o HMR do Vite ficam visíveis para quem alcançar {0}', [host]) };
+  }
+  return {
+    host: '127.0.0.1',
+    warning: tr('modo dev ignora HABBLAUD_HOST={0} e escuta só em 127.0.0.1 (o Vite serviria o código-fonte para a rede); use HABBLAUD_DEV_EXPOSE=1 para abrir de propósito ou npm start para o celular', [host]),
+  };
+}
+
+/**
  * O servidor do Habblaud World quando HABBLAUD_WORLD_URL está ausente ou vazia: o World vem ligado por padrão, mas nada
  * sai do computador antes de a pessoa criar a conta e entrar (server/world/service.ts). HABBLAUD_WORLD=0 desliga tudo.
  */
@@ -229,13 +253,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
   const inDocker = detectDocker(env);
   const port = Number.parseInt(env.HABBLAUD_PORT ?? '', 10);
   const rootDir = findRoot(dirname(fileURLToPath(import.meta.url)));
-  const host = env.HABBLAUD_HOST?.trim() || '127.0.0.1';
+  const dev = argv.includes('--dev');
+  const listen = devListenHost(env, env.HABBLAUD_HOST?.trim() || '127.0.0.1', dev, inDocker);
+  const host = listen.host;
   const pkg = readPackage(rootDir);
   const remote = parseRemoteConfig(env, inDocker);
   return {
     port: Number.isFinite(port) && port > 0 && port < 65536 ? port : 4747,
     host,
-    dev: argv.includes('--dev'),
+    dev,
+    devExpose: dev && isTruthy(env.HABBLAUD_DEV_EXPOSE),
     demo: isTruthy(env.HABBLAUD_DEMO),
     inDocker,
     home,
@@ -254,6 +281,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     antigravity: !env.HABBLAUD_ANTIGRAVITY?.trim() || isTruthy(env.HABBLAUD_ANTIGRAVITY),
     remote: remote.config,
     remoteWarning: remote.warning,
+    ...(listen.warning ? { devWarning: listen.warning } : {}),
     world: parseWorldConfig(env, argv),
   };
 }

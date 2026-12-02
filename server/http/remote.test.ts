@@ -25,6 +25,7 @@ import {
   SESSION_MS,
   type RemoteFeature,
 } from './remote';
+import { createRemoteFallback, type Fallback } from './fallback';
 import { Hub } from './sse';
 import { hashPassword, parsePasswordHash } from '../remote/password';
 import { SpawnService } from '../spawn/spawn';
@@ -733,5 +734,88 @@ describe('cookie Secure e download da CA', () => {
     expect(ca.status).toBe(200);
     expect(ca.headers['content-type']).toBe('application/x-x509-ca-cert');
     expect((await request(base, '/login')).body).toContain('/remote/ca.crt');
+  });
+});
+
+/**
+ * Modo dev com acesso remoto: a porta local usa o Vite (aqui um falso, que responde a qualquer caminho com um módulo de
+ * desenvolvimento); a porta remota, depois do login, só reaproveita esse fallback com HABBLAUD_DEV_EXPOSE. Mesma
+ * montagem do server/index.ts: guard → gate → API → createRemoteFallback.
+ */
+describe('porta remota no modo dev (código-fonte do Vite)', () => {
+  const VITE_BODY = 'export const VITE_DEV_MODULE = true;';
+  const fakeVite: Fallback = (_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' });
+    res.end(VITE_BODY);
+  };
+
+  async function startDev(opts: { devExpose: boolean; withBuild: boolean }): Promise<string> {
+    const tmp = tempDir();
+    const dist = join(tmp.dir, 'dist', 'client');
+    mkdirSync(join(dist, 'bundle'), { recursive: true });
+    if (opts.withBuild) writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Habblaud build</title>');
+    const accounts = new AccountsService({ dirs: [], home: tmp.dir, env: {}, onChange: () => {} });
+    const office = new Office({ names: new NameStore(null), version: '9.9.9', startedAt: Date.now(), accounts: () => [], sources: () => [], accountName: () => undefined });
+    const hub = new Hub(office, { throttleMs: 10 });
+    hub.start();
+    const api = createApiHandler({ office, hub, accounts, sources: () => [], version: '9.9.9', inDocker: false, remote: { is: isRemoteRequest, allows: () => false } });
+    const guard = createRequestGuard();
+    const gate = createRemoteGate({ config: CFG, sessions: new RemoteSessions(SECRET, CFG), secure: false });
+    const remoteFallback = createRemoteFallback({ dev: true, devExpose: opts.devExpose, local: fakeVite, distDir: dist });
+    const remote = http.createServer((req, res) => {
+      if (guard(req, res)) return;
+      const url = new URL(req.url ?? '/', 'http://x');
+      if (gate(req, res, url)) return;
+      if (!api(req, res, url)) remoteFallback(req, res, url);
+    });
+    await new Promise<void>((ok) => remote.listen(0, '127.0.0.1', ok));
+    closers.push(async () => {
+      hub.stop();
+      remote.closeAllConnections();
+      await new Promise<void>((ok) => remote.close(() => ok()));
+      tmp.cleanup();
+    });
+    return `http://127.0.0.1:${(remote.address() as AddressInfo).port}`;
+  }
+
+  const DEV_PATHS = ['/@vite/client', '/src/main.ts', '/@fs/projeto/server/http/guard.ts', '/node_modules/.vite/deps/x.js'];
+
+  it('sem HABBLAUD_DEV_EXPOSE, com login: não serve módulos de desenvolvimento (usa o build de produção)', async () => {
+    const base = await startDev({ devExpose: false, withBuild: true });
+    const cookie = await login(base);
+    for (const path of DEV_PATHS) {
+      const r = await request(base, path, { headers: { Cookie: cookie } });
+      expect(r.body, path).not.toContain('VITE_DEV_MODULE');
+    }
+    const page = await request(base, '/', { headers: { Cookie: cookie } });
+    expect(page.status).toBe(200);
+    expect(page.body).toContain('Habblaud build');
+  });
+
+  it('sem HABBLAUD_DEV_EXPOSE e sem build: 503 explicando, nunca o Vite', async () => {
+    const base = await startDev({ devExpose: false, withBuild: false });
+    const cookie = await login(base);
+    for (const path of ['/', ...DEV_PATHS]) {
+      const r = await request(base, path, { headers: { Cookie: cookie } });
+      expect(r.status, path).toBe(503);
+      expect(r.body).toContain('HABBLAUD_DEV_EXPOSE');
+      expect(r.body).not.toContain('VITE_DEV_MODULE');
+    }
+  });
+
+  it('com HABBLAUD_DEV_EXPOSE: a porta remota reaproveita o Vite (opção explícita)', async () => {
+    const base = await startDev({ devExpose: true, withBuild: true });
+    const cookie = await login(base);
+    expect((await request(base, '/@vite/client', { headers: { Cookie: cookie } })).body).toContain('VITE_DEV_MODULE');
+  });
+
+  it('sem login, nada passa do gate (nem com HABBLAUD_DEV_EXPOSE)', async () => {
+    const base = await startDev({ devExpose: true, withBuild: true });
+    const r = await request(base, '/@vite/client');
+    expect(r.body).not.toContain('VITE_DEV_MODULE');
+  });
+
+  it('fora do modo dev, a porta remota usa o mesmo fallback da local (produção)', () => {
+    expect(createRemoteFallback({ dev: false, devExpose: false, local: fakeVite, distDir: '/nao-existe' })).toBe(fakeVite);
   });
 });

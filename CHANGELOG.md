@@ -1,7 +1,7 @@
 # Novidades
 
 O que entrou em cada versão do Habblaud. Cada versão tem a sua seção aqui, e o texto dela vira as notas da
-[release no GitHub](https://github.com/marmottajr/habblaud/releases) (`npm run release`), que o Habblaud abre em
+[release no GitHub](https://github.com/caioxcezar/habblaud/releases) (`npm run release`), que o Habblaud abre em
 **Configurações › Sobre › Ver o que mudou**.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e os números seguem o
@@ -15,12 +15,27 @@ do meio (0.**3**.0).
 - **Novo agente do Codex no Docker.** Com `HABBLAUD_PTY=1` e `npm run codex:bridge` rodando no host, o escritório
   oferece o Codex no acesso local. A caixa de mensagens envia a próxima instrução ao mesmo thread. (#36)
 
+### Alterado
+
+- **Identidade do fork:** o aviso de versão nova, o `package.json` (`repository`, `homepage`, `bugs`), o `CONTRIBUTING.md`,
+  o cabeçalho do `CHANGELOG.md` e os `README`s nos quatro idiomas agora apontam para o repositório do fork
+  (`caioxcezar/habblaud`) e suas releases e issues, com seção de créditos ao projeto original (`marmottajr/habblaud`) e
+  preservação da licença MIT e das referências históricas. (#44)
+
 ### Corrigido
 
 - **Aprovações no Novo agente do Codex.** O Habblaud bloqueia ações que exigem aprovação e mostra a recusa na atividade
   do agente, tanto no modo Node quanto no Docker. (#36)
 - **Mensagens ao Novo agente do Codex.** Se sobrar um arquivo de lock depois que o Codex fechar, a próxima instrução
   retoma o mesmo thread. A fila só é usada quando o Codex confirma que há um escritor ativo. (#36)
+- **Segurança e privacidade:** quem abre o escritório pela rede (`HABBLAUD_HOST`/`HABBLAUD_BIND` abertos ou a porta do
+  celular) não recebe mais o e-mail nem a organização das contas, e as pastas das contas e das fontes aparecem só com o
+  nome da última pasta, sem o caminho com o nome do usuário. No próprio computador nada muda. (#52; a partir de
+  [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71), relatada por `alexanderbraga`)
+- **Modo dev:** `npm run dev` com `HABBLAUD_HOST` fora do loopback continua em `127.0.0.1` e avisa no log, porque o Vite
+  serviria o código-fonte e o HMR para a rede. Com o acesso remoto ligado, a porta do celular no modo dev serve só o
+  build de produção (ou avisa para rodar `npm run build`), nunca o Vite. `HABBLAUD_DEV_EXPOSE=1` abre as duas de
+  propósito. `npm start` e o Docker não mudam. (#52; a partir de [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71))
 - **Checkouts com CRLF no Windows:** a checagem de traduções reconhece textos de várias linhas, e os testes do
   desktop e do Docker Compose aceitam os mesmos arquivos em LF ou CRLF. (#27, com contribuições de
   [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163) e [Wilson](https://github.com/marmottajr/habblaud/pull/247))

@@ -12,6 +12,7 @@ import type { HookLive } from '../sources/live';
 import type { SessionLookup } from '../sources/source';
 import { isJsonContentType, isLoopbackHost } from './guard';
 import type { RemoteFeature } from './remote';
+import { redactSources } from './privacy';
 import { handleSessionsRoute } from './sessions';
 import type { Hub } from './sse';
 import { handleStatsRoute } from './stats';
@@ -31,6 +32,11 @@ export interface ApiDeps {
   hub: Hub;
   accounts: AccountsService;
   sources: () => SourceInfo[];
+  /**
+   * Quem vê os caminhos das fontes no /api/health; o snapshot segue a regra do Hub (Hub.viewFor). Ver http/privacy.ts.
+   * Ausente = todos.
+   */
+  fullView?: (req: IncomingMessage) => boolean;
   version: string;
   inDocker: boolean;
   /** Terminal ligado (ServerConfig.terminal: só com bind local). */
@@ -378,7 +384,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
     }
     if (path === '/api/snapshot') {
       if (!isRead) methodNotAllowed(res, 'GET');
-      else sendJson(res, 200, hub.current());
+      else sendJson(res, 200, hub.viewFor(req, hub.current()));
       return true;
     }
     if (path === '/api/health') {
@@ -401,7 +407,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           codexEvents: !!deps.codexLive,
           antigravityEvents: !!deps.antigravityLive,
           updates: updatesSummary(deps.updates?.status()),
-          sources: deps.sources(),
+          sources: !deps.fullView || deps.fullView(req) ? deps.sources() : redactSources(deps.sources()),
           accounts: accounts.allEntries().map((a) =>
             a.provider === 'claude'
               ? { id: a.id, usageStatus: accounts.usageView(a.id).status }
