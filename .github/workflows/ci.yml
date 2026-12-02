@@ -30,7 +30,8 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # Limita processos em paralelo nos runners, em especial os que verificam ACL via PowerShell.
+      - run: npm test -- --maxWorkers=2
       - run: npm run build
       - run: npm run i18n:check
 
