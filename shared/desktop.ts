@@ -24,6 +24,8 @@ export function desktopStrings(): Record<string, string> {
     dialogInteractiveTerminalConfirm: tr('Ligar e reiniciar'),
     dialogInteractiveTerminalCancel: tr('Cancelar'),
     logInteractiveTerminalUnavailable: tr('Terminal interativo indisponível: {0}'),
+    logWebviewReloading: tr('A visualização do escritório encerrou inesperadamente ({0}); recarregando…'),
+    logWebviewCrashLimit: tr('A visualização do escritório encerrou várias vezes seguidas ({0}); recarga automática pausada.'),
     menuRestart: tr('Reiniciar servidor'),
     menuQuit: tr('Sair do Habblaud'),
     statusServerDown: tr('Servidor fora do ar'),
