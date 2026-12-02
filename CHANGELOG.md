@@ -20,6 +20,9 @@ do meio (0.**3**.0).
   serviria o código-fonte e o HMR para a rede. Com o acesso remoto ligado, a porta do celular no modo dev serve só o
   build de produção (ou avisa para rodar `npm run build`), nunca o Vite. `HABBLAUD_DEV_EXPOSE=1` abre as duas de
   propósito. `npm start` e o Docker não mudam. (#52; a partir de [marmottajr/habblaud#71](https://github.com/marmottajr/habblaud/issues/71))
+- **Checkouts com CRLF no Windows:** a checagem de traduções reconhece textos de várias linhas, e os testes do
+  desktop e do Docker Compose aceitam os mesmos arquivos em LF ou CRLF. (#27, com contribuições de
+  [Diego Timóteo](https://github.com/marmottajr/habblaud/pull/163) e [Wilson](https://github.com/marmottajr/habblaud/pull/247))
 - **Segurança:** pedidos que mudam o escritório (mensagens, novo agente, permissões) só são aceitos da própria
   página do Habblaud; uma página aberta em outra porta do computador não passa mais. (#50; portado de
   [marmottajr/habblaud#187](https://github.com/marmottajr/habblaud/pull/187), por `andersonrfsilva`)
