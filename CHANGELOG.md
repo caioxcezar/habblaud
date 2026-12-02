@@ -16,6 +16,11 @@ do meio (0.**3**.0).
   valor em uso, se ele veio da variável ou do padrão, uma descrição e um botão para copiar a linha da variável. Só
   aparece na página do próprio computador. Segredos, como o hash da senha do celular, aparecem só como "definido (valor
   oculto)". Por enquanto tudo é somente leitura: as opções continuam sendo mudadas no ambiente ou no `.env`. (#117)
+- **Aprovações no escritório para o Novo agente do Codex.** Quando um agente do Codex começado pelo Habblaud (ou uma
+  mensagem mandada a ele pela caixa) precisa rodar um comando, alterar arquivos ou ganhar mais permissões, o pedido
+  aparece no agente para aprovar (uma vez ou para a sessão) ou recusar, em vez de ser recusado sozinho. Sem resposta
+  em 5 min, a ação é recusada e o turno segue. Com o terminal interativo desligado, no Docker e para formulários de
+  ferramentas MCP, o Habblaud continua recusando sozinho. (#116)
 
 ### Alterado
 
@@ -25,6 +30,15 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Aplicativo desktop no Linux (WebKitGTK):** evita a tela cinza ao perder e recuperar o foco da janela (especialmente
+  no Wayland/Hyprland com GPU NVIDIA) desabilitando o renderizador DMA-BUF do WebKitGTK quando o driver NVIDIA está
+  presente (sem sobrescrever `WEBKIT_DISABLE_DMABUF_RENDERER` se o usuário já o definiu), recarregando automaticamente a
+  WebView com limite anti-loop quando o processo web encerra inesperadamente (`web-process-terminated`) e forçando a
+  repintura da janela ao recuperar o foco ou reabrir da bandeja. (#120)
+- **Segurança no modo Node (`/api/world/*` e `/api/access`):** requisições pela porta local não aceitam mais o cabeçalho
+  `Host: 127.0.0.1` sozinho quando o servidor escuta na rede (`HABBLAUD_HOST=0.0.0.0`); agora o endereço do peer TCP
+  também precisa ser loopback, evitando a leitura de `/api/world/status` e `/api/world/last-uplink` por outros aparelhos
+  da rede. O uso local normal em `http://localhost` e o modo Docker não mudam. (#100)
 - **Eventos do Antigravity.** O hook preserva o formato dos caminhos de dados do Windows e do Linux ao identificar
   a conta do App ou da CLI. A leitura de travas de presença do Linux usa caminhos POSIX. (#24)
 

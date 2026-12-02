@@ -8,6 +8,9 @@ mod i18n;
 mod server;
 mod settings;
 mod tray;
+mod webview;
+
+pub use webview::apply_linux_env_workarounds;
 
 use server::{ManagedServer, ServerPaths};
 use settings::DesktopSettings;
@@ -17,6 +20,7 @@ use std::thread;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+use webview::RecoveryHandle;
 
 fn splash_error_script(err: &str) -> Option<String> {
     let msg = serde_json::to_string(err).ok()?;
@@ -70,7 +74,7 @@ pub fn run() {
                 .ok_or_else(|| std::io::Error::other("tauri.conf.json sem a janela \"main\""))?;
             let startup_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
             let startup_error_on_load = startup_error.clone();
-            WebviewWindowBuilder::from_config(app.handle(), &win_config)?
+            let main_window = WebviewWindowBuilder::from_config(app.handle(), &win_config)?
                 .initialization_script(i18n::splash_script(&i18n::tr()))
                 .on_page_load(move |window, payload| {
                     if matches!(payload.event(), PageLoadEvent::Finished)
@@ -92,6 +96,10 @@ pub fn run() {
                 .map_err(|msg| std::io::Error::new(std::io::ErrorKind::NotFound, msg))?;
             let server = ManagedServer::new(paths, desktop_settings.interactive_terminal);
 
+            let recovery = RecoveryHandle::new(server.app_url(), Arc::new(AtomicBool::new(false)));
+            recovery.attach(&main_window);
+            app.manage(recovery.clone());
+
             if let Ok(mut guard) = managed_holder.lock() {
                 *guard = Some(server.clone());
             }
@@ -101,6 +109,7 @@ pub fn run() {
 
             // Sobe o servidor em segundo plano e redireciona a WebView assim que `/api/health` responder.
             let handle = app.handle().clone();
+            let recovery_on_start = recovery;
             thread::spawn(move || {
                 match server.ensure_started() {
                     Ok(()) => {
@@ -109,7 +118,9 @@ pub fn run() {
                         }
                         if let Some(win) = handle.get_webview_window("main") {
                             if let Ok(url) = server.app_url().parse::<tauri::Url>() {
-                                let _ = win.navigate(url);
+                                if win.navigate(url).is_ok() {
+                                    recovery_on_start.mark_server_ready();
+                                }
                             }
                         }
                     }
@@ -128,12 +139,23 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Fechar a janela esconde para a bandeja, mantendo o servidor e os hooks ativos em segundo plano.
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // Ao recuperar foco no Linux (Wayland/Hyprland/X11), força repintura da WebView.
+            WindowEvent::Focused(true) => {
+                let app = window.app_handle();
+                if let (Some(wv), Some(recovery)) = (
+                    app.get_webview_window(window.label()),
+                    app.try_state::<RecoveryHandle>(),
+                ) {
+                    recovery.on_focus(&wv);
+                }
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| panic!("{}: {e}", i18n::tr().get("errorInit")));

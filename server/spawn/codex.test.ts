@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
-import { createCodexExecRunner, createCodexLauncher, type CodexExecJob } from './codex';
+import { approvalPrompt, createCodexExecRunner, createCodexLauncher, patchOf, type CodexApprovalHandler, type CodexApprovalPrompt, type CodexExecJob } from './codex';
 import { HeadlessHost, HOLD_MS } from './headless';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
@@ -50,6 +50,15 @@ read.on('line', (line) => {
       out({ id: 13, method: 'item/permissions/requestApproval', params: { threadId: thread } });
       out({ id: 14, method: 'mcpServer/elicitation/request', params: { threadId: thread } });
       out({ id: 15, method: 'newTool/requestApproval', params: { threadId: thread } });
+    } else if (text === 'pede') {
+      approvals = new Set([11, 12, 13, 14]);
+      out({ method: 'item/started', params: { threadId: thread, item: { type: 'fileChange', id: 'item-2', changes: [{ path: 'src/a.ts', kind: { type: 'update' }, diff: '-a\\n+b' }] } } });
+      out({ id: 11, method: 'item/commandExecution/requestApproval', params: { threadId: thread, itemId: 'item-1', command: 'npm publish', reason: 'publicar o pacote' } });
+      out({ id: 12, method: 'item/fileChange/requestApproval', params: { threadId: thread, itemId: 'item-2' } });
+      out({ id: 13, method: 'item/permissions/requestApproval', params: { threadId: thread, itemId: 'item-3', cwd: '/p', permissions: { network: { enabled: true } } } });
+      out({ id: 14, method: 'mcpServer/elicitation/request', params: { threadId: thread, serverName: 'x' } });
+    } else if (text === 'pede e trava') {
+      out({ id: 11, method: 'item/commandExecution/requestApproval', params: { threadId: thread, itemId: 'item-1', command: 'npm publish' } });
     } else if (text !== 'lento') {
       complete('completed');
     }
@@ -76,7 +85,7 @@ beforeEach(() => {
 afterEach(() => tmp.cleanup());
 
 const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
-const runner = (opts: { startTimeoutMs?: number; timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}) =>
+const runner = (opts: { startTimeoutMs?: number; timeoutMs?: number; env?: NodeJS.ProcessEnv; requestApproval?: CodexApprovalHandler } = {}) =>
   createCodexExecRunner(bin, { ...opts, env: { PATH: process.env.PATH, FAKE_CODEX_LOG: log, ...opts.env } });
 const job = (over: Partial<CodexExecJob> = {}): CodexExecJob => ({ codexHome: join(tmp.dir, 'home'), cwd: tmp.dir, text: 'faça X', ...over });
 
@@ -140,6 +149,52 @@ describe('app-server do Codex (binário de teste)', () => {
     ]);
   });
 
+  it.runIf(FAKE_RUNS)('com o escritório: comando, arquivos e permissões esperam a decisão; o formulário MCP é recusado', async () => {
+    const asked: CodexApprovalPrompt[] = [];
+    const requestApproval: CodexApprovalHandler = async (req) => {
+      asked.push(req);
+      if (req.tool === 'Bash') return { decision: 'allow', forSession: true };
+      if (req.tool === 'apply_patch') return { decision: 'allow' };
+      return { decision: 'deny' };
+    };
+    const r = runner({ requestApproval })(job({ text: 'pede' }));
+    const done = await r.finished;
+    expect(done.ok).toBe(true);
+    expect([...done.denied].sort()).toEqual(['Ferramenta MCP', 'Permissões']);
+    expect(asked).toEqual([
+      { thread: NEW, codexHome: join(tmp.dir, 'home'), cwd: tmp.dir, tool: 'Bash', input: { command: 'npm publish', description: 'publicar o pacote' } },
+      { thread: NEW, codexHome: join(tmp.dir, 'home'), cwd: tmp.dir, tool: 'apply_patch', input: { command: '*** Begin Patch\n*** Update File: src/a.ts\n-a\n+b\n*** End Patch' } },
+      { thread: NEW, codexHome: join(tmp.dir, 'home'), cwd: tmp.dir, tool: 'request_permissions', input: { permissions: { network: { enabled: true } } } },
+    ]);
+    const replies = calls().filter((c) => [11, 12, 13, 14].includes(c.id) && !c.method);
+    expect(replies).toEqual(expect.arrayContaining([
+      { id: 11, result: { decision: 'acceptForSession' } },
+      { id: 12, result: { decision: 'accept' } },
+      { id: 13, result: { permissions: {}, scope: 'turn' } },
+      { id: 14, result: { action: 'decline' } },
+    ]));
+    expect(replies).toHaveLength(4);
+  });
+
+  it.runIf(FAKE_RUNS)('com o escritório: aprovar permissões devolve as pedidas; recusa ou falha da ponte recusa com ⛔', async () => {
+    const allow = runner({ requestApproval: async (req) => (req.tool === 'request_permissions' ? { decision: 'allow', forSession: true } : { decision: 'deny' }) })(job({ text: 'pede' }));
+    const allowed = await allow.finished;
+    expect(allowed.ok).toBe(true);
+    expect([...allowed.denied].sort()).toEqual(['Alteração de arquivos', 'Comando', 'Ferramenta MCP']);
+    expect(calls()).toContainEqual({ id: 13, result: { permissions: { network: { enabled: true } }, scope: 'session' } });
+
+    const broken = runner({ requestApproval: () => Promise.reject(new Error('falhou')) })(job({ text: 'pede' }));
+    expect([...(await broken.finished).denied].sort()).toEqual(['Alteração de arquivos', 'Comando', 'Ferramenta MCP', 'Permissões']);
+  });
+
+  it.runIf(FAKE_RUNS)('turno que acaba com o pedido aberto descarta o pedido sem responder', async () => {
+    let signal: AbortSignal | undefined;
+    const r = runner({ timeoutMs: 600, requestApproval: (_req, s) => { signal = s; return new Promise(() => {}); } })(job({ text: 'pede e trava' }));
+    expect(await r.finished).toMatchObject({ ok: false, error: 'o codex não terminou o turno em 0 min' });
+    expect(signal?.aborted).toBe(true);
+    expect(calls()).not.toContainEqual(expect.objectContaining({ id: 11, result: expect.anything() }));
+  });
+
   it.runIf(FAKE_RUNS)('não abre um turno se o servidor não desativar a revisão automática', async () => {
     const r = runner({ env: { REVIEWER: 'auto_review' } })(job({ thread: OLD, text: 'aprovação' }));
     expect(await r.started).toEqual({ ok: false, error: 'o Codex não confirmou que as aprovações serão encaminhadas ao Habblaud' });
@@ -168,6 +223,24 @@ describe('app-server do Codex (binário de teste)', () => {
     const missing = createCodexExecRunner(join(tmp.dir, 'nao-existe'))(job());
     expect(await missing.started).toEqual({ ok: false, error: `não consegui rodar o codex (${join(tmp.dir, 'nao-existe')})` });
     expect(calls()).toEqual([]);
+  });
+});
+
+describe('pedidos de aprovação do app-server no formato do hook', () => {
+  const none = new Map<string, unknown>();
+  it('comando, acesso à rede, patch, pasta inteira e permissões; o resto fica de fora', () => {
+    expect(approvalPrompt('item/commandExecution/requestApproval', { command: 'ls' }, none)).toEqual({ tool: 'Bash', input: { command: 'ls' } });
+    expect(approvalPrompt('item/commandExecution/requestApproval', { command: 'curl x', networkApprovalContext: { host: 'example.com', protocol: 'https' } }, none))
+      .toEqual({ tool: 'Bash', input: { command: 'curl x', description: 'network-access example.com' } });
+    const changes = new Map<string, unknown>([['i', [{ path: 'novo.ts', kind: { type: 'add' }, diff: '+x\n' }, { path: 'velho.ts', kind: { type: 'delete' }, diff: '' }]]]);
+    expect(approvalPrompt('item/fileChange/requestApproval', { itemId: 'i' }, changes))
+      .toEqual({ tool: 'apply_patch', input: { command: '*** Begin Patch\n*** Add File: novo.ts\n+x\n*** Delete File: velho.ts\n*** End Patch' } });
+    expect(approvalPrompt('item/fileChange/requestApproval', { itemId: 'desconhecido' }, changes)).toEqual({ tool: 'apply_patch', input: { command: '' } });
+    expect(approvalPrompt('item/fileChange/requestApproval', { itemId: 'i', grantRoot: '/p', reason: 'gerar build' }, changes))
+      .toEqual({ tool: 'request_permissions', input: { reason: 'gerar build', permissions: { fileSystem: { write: ['/p'] } } } });
+    expect(approvalPrompt('mcpServer/elicitation/request', {}, none)).toBeUndefined();
+    expect(approvalPrompt('newTool/requestApproval', {}, none)).toBeUndefined();
+    expect(patchOf('x')).toBe('');
   });
 });
 

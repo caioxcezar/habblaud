@@ -152,6 +152,9 @@ pub fn show_main_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        if let Some(recovery) = app.try_state::<crate::webview::RecoveryHandle>() {
+            recovery.on_focus(&window);
+        }
     }
 }
 

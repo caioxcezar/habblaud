@@ -30,6 +30,7 @@ import { openMainAgent, SessionHistory } from './sources/history';
 import { HistorySet, SourceSet } from './sources/source';
 import { createPermissionRoutes } from './permissions/http';
 import { createAgyPermissionBridge } from './permissions/antigravity';
+import { createCodexPermissionBridge } from './permissions/codex-turn';
 import { PermissionRegistry } from './permissions/registry';
 import { codexAccountOf } from './codex/http';
 import { createAgyPromptRunner, type AgyPromptJob } from './messages/antigravity';
@@ -354,8 +355,12 @@ const spawnOn = config.messages && ptyOptIn;
 const attachments = spawnOn ? new AttachmentStore() : undefined;
 const spawnBin = config.inDocker ? undefined : runnableClaudeBin(process.env);
 // Codex no Novo agente (issue #36): app-server neste computador, na conta principal do Codex (a primeira pasta
-// achada: CODEX_HOME ou ~/.codex). Precisa da fonte do Codex e de um binário local ou no auxiliar do host.
-const codexExec: CodexExecRunner | undefined = spawnOn && codexBin && codex ? createCodexExecRunner(codexBin) : undefined;
+// achada: CODEX_HOME ou ~/.codex). Precisa da fonte do Codex e de um binário local ou no auxiliar do host. Com as
+// permissões ligadas (o terminal interativo), os pedidos de aprovação vão ao escritório (issue #116); sem elas, e no
+// auxiliar do host (Docker), o Habblaud continua recusando sozinho.
+const codexRequestApproval = permissions && codex ? createCodexPermissionBridge({ permissions, refresh: () => codex.poll() }) : undefined;
+const codexExec: CodexExecRunner | undefined =
+  spawnOn && codexBin && codex ? createCodexExecRunner(codexBin, { requestApproval: codexRequestApproval }) : undefined;
 const codexExecBridge = spawnOn && config.inDocker && codex ? new CodexExecBridge() : undefined;
 const runHostCodex = codexExecBridge?.run.bind(codexExecBridge);
 const runCodex = codexExec ?? runHostCodex;

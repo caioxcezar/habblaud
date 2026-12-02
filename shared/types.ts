@@ -662,6 +662,11 @@ export interface PermissionRequestInfo {
   questions?: AskQuestion[];
   /** Outros pedidos do mesmo agente esperando depois deste. */
   queued?: number;
+  /**
+   * Pedido de um agente sem terminal começado pelo Habblaud (ex.: Novo agente do Codex pelo app-server): sem
+   * "Responder no terminal" nem motivo na recusa; sem resposta até o prazo, a ação é recusada.
+   */
+  headless?: boolean;
   createdAt: number;
   /** Quando o hook desiste de esperar e o pedido passa a valer só no terminal. */
   expiresAt: number;

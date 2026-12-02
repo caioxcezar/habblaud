@@ -298,6 +298,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
   const terminals = deps.terminal ? deps.terminals : undefined;
 
   const isRemote = (req: IncomingMessage): boolean => !!deps.remote?.is(req);
+  const localPeer = (req: IncomingMessage): boolean => deps.inDocker || isLoopbackAddress(req.socket?.remoteAddress);
   /**
    * A trava "pelo próprio computador": na porta local, o Host precisa ser loopback (como antes); na porta remota, só o
    * que HABBLAUD_REMOTE_ALLOW liberar (`feature` ausente = nunca pela porta remota).
@@ -373,11 +374,12 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
     }
     if (path === '/api/world' || path.startsWith('/api/world/')) {
       // A conta do Habblaud World age em seu nome: só o próprio computador, como o terminal. O Host local sozinho não
-      // basta (o Tailscale chega pelo loopback e o Host se imita): a porta remota nunca passa, nem com login.
+      // basta (o Tailscale chega pelo loopback e o Host se imita): a porta remota nunca passa, nem com login, e no
+      // modo Node a conexão também precisa vir do loopback (no Docker o peer é o gateway da rede).
       if (!deps.world) {
         req.resume();
         sendJson(res, 404, { error: tr('rota desconhecida') });
-      } else if (isRemote(req) || !isLoopbackHost(req.headers.host)) {
+      } else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req)) {
         req.resume();
         sendJson(res, 403, { error: { code: 'local_only', message: tr('o Habblaud World só é usado pelo próprio computador (http://localhost)') } });
       } else deps.world(req, res, url);
@@ -427,14 +429,15 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       if (!isRead) methodNotAllowed(res, 'GET');
       else {
         const remote = isRemote(req);
+        const local = !remote && isLoopbackHost(req.headers.host) && localPeer(req);
         const access: AccessInfo = {
           remote,
-          local: !remote && isLoopbackHost(req.headers.host),
+          local,
           permissions: !!deps.permissions && trusted(req, 'permissions'),
           messages: !!deps.messages && trusted(req, 'messages'),
           terminal: !!terminals && trusted(req, 'terminal'),
           spawn: !!deps.spawn && trusted(req, 'spawn'),
-          world: !!deps.world && !!deps.terminal && !remote && isLoopbackHost(req.headers.host),
+          world: !!deps.world && !!deps.terminal && local,
         };
         sendJson(res, 200, access);
       }
