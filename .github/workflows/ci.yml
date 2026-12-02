@@ -30,8 +30,11 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
-      # Limita processos em paralelo nos runners, em especial os que verificam ACL via PowerShell.
-      - run: npm test -- --maxWorkers=2
+      - if: runner.os == 'Linux'
+        run: npm test
+      # No Windows, verificações de ACL e fluxos de ponta a ponta iniciam subprocessos do PowerShell.
+      - if: runner.os == 'Windows'
+        run: npm test -- --maxWorkers=2 --testTimeout=15000
       - run: npm run build
       - run: npm run i18n:check
 
