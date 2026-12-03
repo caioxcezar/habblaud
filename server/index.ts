@@ -75,6 +75,7 @@ import { OwnerSocial } from './world/social';
 import { BuildingTokens } from './world/tokens';
 import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
+import { serverSettingsView } from './settings/view';
 
 const config = loadConfig();
 const startedAt = Date.now();
@@ -566,6 +567,7 @@ const api = createApiHandler({
   fullView,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
   modInstall: modService ? createModRoutes(modService) : undefined,
+  serverSettings: () => serverSettingsView(config),
 });
 
 const server = http.createServer();

@@ -71,6 +71,10 @@ export interface UiContext {
   openPlugins?(focus?: ModPluginName): void;
   /** true quando o servidor permite instalar os plugins do Claude Code pela interface (desktop/Node local, fora do Docker). */
   canInstallPlugins?(): boolean;
+  /** Abre Configurações › Servidor (as variáveis HABBLAUD_* em uso; ui/server-settings.ts). */
+  openServerSettings?(): void;
+  /** true na página local (fora do demo e do timelapse): só ela recebe as configurações do servidor. */
+  canSeeServerSettings?(): boolean;
   toggleSettings(): void;
   /** Abre/fecha a janela do Habblaud World (o botão da barra do topo; ui/world/world-dialog.ts). */
   toggleWorld(): void;

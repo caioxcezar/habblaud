@@ -565,6 +565,7 @@ describe('segurança de /api/world e /api/access no modo Node (peer loopback, #1
       inDocker: opts.inDocker,
       terminal: opts.terminal,
       world: createWorldRoutes(service),
+      serverSettings: () => ({ docker: opts.inDocker, settings: [] }),
     });
     const call = (method: string, path: string, headers: Record<string, string>, remoteAddress: string | undefined) =>
       new Promise<{ status: number; body: Record<string, unknown> }>((resolve) => {
@@ -638,6 +639,10 @@ describe('segurança de /api/world e /api/access no modo Node (peer loopback, #1
         const acc = await h.call('GET', '/api/access', { host: '127.0.0.1:4747' }, addr);
         expect(acc.status).toBe(200);
         expect(acc.body).toMatchObject({ local: false, world: false });
+
+        const srv = await h.call('GET', '/api/server-settings', { host: '127.0.0.1:4747' }, addr);
+        expect(srv.status).toBe(403);
+        expect(srv.body).toMatchObject({ error: { code: 'local_only' } });
       }
     } finally {
       h.cleanup();
@@ -659,6 +664,10 @@ describe('segurança de /api/world e /api/access no modo Node (peer loopback, #1
         const acc = await h.call('GET', '/api/access', { host: 'localhost:4747' }, addr);
         expect(acc.status).toBe(200);
         expect(acc.body).toMatchObject({ local: true, world: true });
+
+        const srv = await h.call('GET', '/api/server-settings', { host: 'localhost:4747' }, addr);
+        expect(srv.status).toBe(200);
+        expect(srv.body).toMatchObject({ docker: false, settings: [] });
       }
     } finally {
       h.cleanup();
@@ -675,6 +684,10 @@ describe('segurança de /api/world e /api/access no modo Node (peer loopback, #1
       const acc = await h.call('GET', '/api/access', { host: '127.0.0.1:4747' }, '172.18.0.1');
       expect(acc.status).toBe(200);
       expect(acc.body).toMatchObject({ local: true, world: false });
+
+      const srv = await h.call('GET', '/api/server-settings', { host: '127.0.0.1:4747' }, '172.18.0.1');
+      expect(srv.status).toBe(200);
+      expect(srv.body).toMatchObject({ docker: true, settings: [] });
     } finally {
       h.cleanup();
     }

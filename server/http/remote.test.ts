@@ -336,6 +336,7 @@ async function start(allow: RemoteFeature[] = ['permissions'], hostCodex = false
       worldCalls.push(`${req.method} ${url.pathname}`);
       sendJson(res, 200, { ok: true });
     },
+    serverSettings: () => ({ docker: false, settings: [{ name: 'HABBLAUD_PORT', source: 'default', value: '4747' }] }),
   });
   const guard = createRequestGuard();
   const gate = createRemoteGate({ config: CFG, sessions: new RemoteSessions(SECRET, CFG), secure: false });
@@ -489,6 +490,19 @@ describe('porta remota', () => {
     expect((await request(s.localBase, '/api/world/status', { headers: { Host: '192.168.0.10:4747' } })).status).toBe(403);
     expect(s.worldCalls).toEqual(['GET /api/world/status']);
     expect(JSON.parse((await request(s.localBase, '/api/access')).body).world).toBe(true);
+  });
+
+  it('configurações do servidor: só a página local, nem pelo celular logado com tudo liberado', async () => {
+    const s = await start(['permissions', 'messages', 'terminal', 'spawn']);
+    const cookie = await login(s.remoteBase);
+    const r = await request(s.remoteBase, '/api/server-settings', { headers: { Cookie: cookie, Host: 'localhost' } });
+    expect(r.status).toBe(403);
+    expect(JSON.parse(r.body).error.code).toBe('local_only');
+    const local = await request(s.localBase, '/api/server-settings');
+    expect(local.status).toBe(200);
+    expect(JSON.parse(local.body).settings[0]).toEqual({ name: 'HABBLAUD_PORT', source: 'default', value: '4747' });
+    expect((await request(s.localBase, '/api/server-settings', { headers: { Host: '192.168.0.10:4747' } })).status).toBe(403);
+    expect((await request(s.localBase, '/api/server-settings', { method: 'POST', body: {} })).status).toBe(405);
   });
 
   it('novo agente: só com spawn liberado no celular; o auxiliar do host nunca pela porta remota', async () => {

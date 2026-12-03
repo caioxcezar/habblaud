@@ -775,7 +775,8 @@ desde a coleta aparece como **—** até chegarem números novos.
 
 ## Configuração
 
-Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambiente:
+Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambiente. **Configurações › Servidor** mostra
+cada uma com o valor em uso e de onde ele veio (só no próprio computador, em `localhost`):
 
 | Variável | Padrão | Para quê |
 | --- | --- | --- |

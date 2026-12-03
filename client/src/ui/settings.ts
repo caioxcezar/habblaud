@@ -95,6 +95,8 @@ export class SettingsPopover implements UiComponent {
   private demoGroup: HTMLElement;
   /** Só na página do celular (porta remota com login): sair deste aparelho. */
   private remoteGroup: HTMLElement;
+  /** Só na página local: abre o modal com as variáveis do servidor (ui/server-settings.ts). */
+  private serverGroup: HTMLElement;
   private logoutBtn: HTMLButtonElement;
   private about: AboutGroup;
   private demoBusy = false;
@@ -218,6 +220,33 @@ export class SettingsPopover implements UiComponent {
       ),
     );
 
+    this.serverGroup = h(
+      'div',
+      { class: 'ui-set-group', hidden: true },
+      h('h3', { text: tr('Servidor') }),
+      h(
+        'div',
+        { class: 'ui-set' },
+        h(
+          'div',
+          { class: 'ui-set__text' },
+          h('span', { class: 'ui-set__label', text: tr('Configurações do servidor') }),
+          h('span', { class: 'ui-set__hint', text: tr('As variáveis HABBLAUD_* em uso neste computador, com o valor e de onde ele veio.') }),
+        ),
+        h('button', {
+          class: 'ui-btn',
+          type: 'button',
+          text: tr('Abrir'),
+          on: {
+            click: () => {
+              this.hide();
+              ctx.openServerSettings?.();
+            },
+          },
+        }),
+      ),
+    );
+
     const close = iconButton(ICONS.close, tr('Fechar configurações'), () => this.hide(), 'ui-icon-btn--sm');
     this.el = h(
       'div',
@@ -242,6 +271,7 @@ export class SettingsPopover implements UiComponent {
       this.soundGroup.el,
       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Idioma') }), this.language.row),
       this.pluginsGroup,
+      this.serverGroup,
       this.demoGroup,
       this.remoteGroup,
       this.about.el,
@@ -316,6 +346,7 @@ export class SettingsPopover implements UiComponent {
     this.language.set(savedLanguage());
     this.soundGroup.render();
     setHidden(this.pluginsGroup, !this.ctx.canInstallPlugins?.());
+    setHidden(this.serverGroup, !this.ctx.canSeeServerSettings?.());
     setHidden(this.demoGroup, this.ctx.store.mock || access().remote);
     setHidden(this.remoteGroup, !access().remote);
     this.about.render();

@@ -19,6 +19,7 @@ import { handleStatsRoute } from './stats';
 import type { TerminalStreams } from './terminal';
 import { tr } from '../../shared/i18n';
 import { parseProvider, type SpawnService } from '../spawn/spawn';
+import type { ServerSettingsResponse } from '../../shared/server-settings';
 import type { CodexExecBridge } from '../spawn/codex-bridge';
 import { ATTACHMENT_BODY_MAX, parseAttachment, type AttachmentStore } from '../spawn/attachments';
 import type { SpawnFolder } from '../spawn/folders';
@@ -116,6 +117,11 @@ export interface ApiDeps {
    * server/mod/http.ts). Ausente = desligado (Docker, sem bind local ou sem plugins empacotados).
    */
   modInstall?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  /**
+   * Configurações › Servidor (GET /api/server-settings, settings/view.ts): as variáveis HABBLAUD_* em uso. Só pela porta
+   * local com Host local: os valores mostram caminhos e nomes do computador.
+   */
+  serverSettings?: () => ServerSettingsResponse;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -435,6 +441,15 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
         };
         sendJson(res, 200, access);
       }
+      return true;
+    }
+    if (path === '/api/server-settings') {
+      req.resume();
+      if (!deps.serverSettings) sendJson(res, 404, { error: tr('rota desconhecida') });
+      else if (!isRead) methodNotAllowed(res, 'GET');
+      else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req)) {
+        sendJson(res, 403, { error: { code: 'local_only', message: tr('as configurações do servidor só aparecem no próprio computador (http://localhost)') } });
+      } else sendJson(res, 200, deps.serverSettings());
       return true;
     }
     if (path === '/api/mod/summary') {

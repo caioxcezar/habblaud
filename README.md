@@ -779,7 +779,8 @@ since the numbers were collected shows up as **—** until new numbers arrive.
 
 ## Configuration
 
-Everything works without configuring anything. If you need to adjust something, use environment variables:
+Everything works without configuring anything. If you need to adjust something, use environment variables. **Settings ›
+Server** shows each one with the value in use and where it came from (only on the computer itself, at `localhost`):
 
 | Variable | Default | What for |
 | --- | --- | --- |

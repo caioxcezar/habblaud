@@ -12,6 +12,10 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Configurações › Servidor.** Um modal mostra as variáveis `HABBLAUD_*` que o servidor usa, agrupadas por área, com o
+  valor em uso, se ele veio da variável ou do padrão, uma descrição e um botão para copiar a linha da variável. Só
+  aparece na página do próprio computador. Segredos, como o hash da senha do celular, aparecem só como "definido (valor
+  oculto)". Por enquanto tudo é somente leitura: as opções continuam sendo mudadas no ambiente ou no `.env`. (#117)
 - **Aprovações no escritório para o Novo agente do Codex.** Quando um agente do Codex começado pelo Habblaud (ou uma
   mensagem mandada a ele pela caixa) precisa rodar um comando, alterar arquivos ou ganhar mais permissões, o pedido
   aparece no agente para aprovar (uma vez ou para a sessão) ou recusar, em vez de ser recusado sozinho. Sem resposta
