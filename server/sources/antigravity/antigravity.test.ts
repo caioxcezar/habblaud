@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AccountsService } from '../../accounts/service';
 import { NameStore } from '../../model/names';
@@ -21,6 +21,26 @@ function makeTmp(): string {
   const d = mkdtempSync(join(tmpdir(), 'habblaud-agy-'));
   tmpDirs.push(d);
   return d;
+}
+
+function makeOffice(root: string, startedAt = Date.now()): { accounts: AccountsService; office: Office } {
+  const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+  const office = new Office({
+    names: new NameStore(join(root, 'names.json')),
+    version: '1.0.0',
+    startedAt,
+    accounts: (s) => accounts.list(s),
+    sources: () => [],
+    accountName: (id) => accounts.find(id)?.detected.name,
+  });
+  return { accounts, office };
+}
+
+function writeTranscript(agyDir: string, id: string, steps: object[]): string {
+  const transcript = transcriptFileOf(agyDir, id);
+  mkdirSync(dirname(transcript), { recursive: true });
+  writeFileSync(transcript, `${steps.map((step) => JSON.stringify(step)).join('\n')}\n`);
+  return transcript;
 }
 
 afterEach(() => {
@@ -184,16 +204,7 @@ describe('AntigravitySource & AntigravityHistory', () => {
       })}\n`,
     );
 
-    const names = new NameStore(join(root, 'names.json'));
-    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
-    const office = new Office({
-      names,
-      version: '1.0.0',
-      startedAt: Date.now(),
-      accounts: (s) => accounts.list(s),
-      sources: () => [],
-      accountName: (id) => accounts.find(id)?.detected.name,
-    });
+    const { accounts, office } = makeOffice(root);
 
     const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000 });
     source.start();
@@ -254,22 +265,12 @@ describe('AntigravitySource & AntigravityHistory', () => {
     const agyDir = join(root, '.gemini', 'antigravity');
     const repo = join(root, 'repo');
     mkdirSync(join(repo, '.git'), { recursive: true });
-    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
-    writeFileSync(
-      transcriptFileOf(agyDir, CONV_ID),
-      `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: '<USER_REQUEST>\nOi\n</USER_REQUEST>' })}\n`,
-    );
+    writeTranscript(agyDir, CONV_ID, [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: '<USER_REQUEST>\nOi\n</USER_REQUEST>' },
+    ]);
 
     let now = Date.now();
-    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
-    const office = new Office({
-      names: new NameStore(join(root, 'names.json')),
-      version: '1.0.0',
-      startedAt: now,
-      accounts: (s) => accounts.list(s),
-      sources: () => [],
-      accountName: (id) => accounts.find(id)?.detected.name,
-    });
+    const { accounts, office } = makeOffice(root, now);
     const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000, now: () => now });
     source.applyHookEvent('antigravity', { hookEventName: 'PreInvocation', conversationId: CONV_ID, cwd: repo });
     const agentId = `antigravity:${CONV_ID}`;
@@ -295,42 +296,32 @@ describe('AntigravitySource & AntigravityHistory', () => {
     mkdirSync(join(repo, 'src'), { recursive: true });
     writeFileSync(repoFile, 'console.log("oi");\n');
 
-    const transcript = transcriptFileOf(agyDir, CONV_ID);
-    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
-    // Um pedido do usuário + uma chamada de ferramenta que revela a pasta do workspace (entrou pelo disco, sem hook nem held).
-    writeFileSync(
-      transcript,
-      `${JSON.stringify({
+    // O pedido e a chamada de ferramenta permitem descobrir a conversa e o workspace pelo disco.
+    const transcript = writeTranscript(agyDir, CONV_ID, [
+      {
         step_index: 0,
         source: 'USER_EXPLICIT',
         type: 'USER_INPUT',
         status: 'DONE',
         created_at: new Date().toISOString(),
         content: '<USER_REQUEST>\nOi\n</USER_REQUEST>',
-      })}\n${JSON.stringify({
+      },
+      {
         step_index: 1,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
         created_at: new Date().toISOString(),
         tool_calls: [{ name: 'read_file', args: { Path: JSON.stringify(repoFile) } }],
-      })}\n`,
-    );
+      },
+    ]);
 
     // O transcript foi escrito 25 min antes do boot; por isso a conversa já estava fechada.
     const boot = Date.now();
     utimesSync(transcript, new Date(boot - 25 * 60_000), new Date(boot - 25 * 60_000));
 
     let now = boot;
-    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
-    const office = new Office({
-      names: new NameStore(join(root, 'names.json')),
-      version: '1.0.0',
-      startedAt: now,
-      accounts: (s) => accounts.list(s),
-      sources: () => [],
-      accountName: (id) => accounts.find(id)?.detected.name,
-    });
+    const { accounts, office } = makeOffice(root, now);
     const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000, now: () => now });
 
     // Boot: a conversa é descoberta pelo disco. Com a correção, lastSeenAt = mtime (25 min atrás), não o boot.
@@ -358,26 +349,23 @@ describe('AntigravitySource & AntigravityHistory', () => {
     mkdirSync(join(repo, '.git'), { recursive: true });
     const repoFile = join(repo, 'src', 'index.ts');
 
-    const transcript = transcriptFileOf(agyDir, CONV_ID);
-    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
-
     const now = Date.now();
     const t0 = new Date(now - 120_000).toISOString();
     const t1 = new Date(now - 110_000).toISOString();
     const t2 = new Date(now - 100_000).toISOString();
     const t3 = new Date(now - 5_000).toISOString();
 
-    const initialLines = [
+    const initialSteps = [
       // Prefixo (fora da janela tailBytes)
-      JSON.stringify({
+      {
         step_index: 0,
         source: 'USER_EXPLICIT',
         type: 'USER_INPUT',
         status: 'DONE',
         created_at: t0,
         content: '<USER_REQUEST>\nSessão longa de teste\n</USER_REQUEST>',
-      }),
-      JSON.stringify({
+      },
+      {
         step_index: 1,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
@@ -396,18 +384,18 @@ describe('AntigravitySource & AntigravityHistory', () => {
             args: { steps: JSON.stringify([{ title: 'Passo inicial', status: 'done' }]) },
           },
         ],
-      }),
+      },
       // Resultado GENERIC grande para empurrar os passos 0 e 1 para fora da janela tailBytes
-      JSON.stringify({
+      {
         step_index: 2,
         source: 'MODEL',
         type: 'GENERIC',
         status: 'DONE',
         created_at: t2,
         content: 'x'.repeat(2_000),
-      }),
+      },
       // Janela final (dentro de tailBytes)
-      JSON.stringify({
+      {
         step_index: 3,
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
@@ -418,19 +406,11 @@ describe('AntigravitySource & AntigravityHistory', () => {
         cache_read_tokens: 700,
         output_tokens: 150,
         content: 'Resposta final',
-      }),
+      },
     ];
-    writeFileSync(transcript, `${initialLines.join('\n')}\n`);
+    const transcript = writeTranscript(agyDir, CONV_ID, initialSteps);
 
-    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
-    const office = new Office({
-      names: new NameStore(join(root, 'names.json')),
-      version: '1.0.0',
-      startedAt: now,
-      accounts: (s) => accounts.list(s),
-      sources: () => [],
-      accountName: (id) => accounts.find(id)?.detected.name,
-    });
+    const { accounts, office } = makeOffice(root, now);
 
     const source = new AntigravitySource({
       accounts,
@@ -515,15 +495,7 @@ describe('AntigravitySource & AntigravityHistory', () => {
       })}\n`,
     );
 
-    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
-    const office = new Office({
-      names: new NameStore(join(root, 'names.json')),
-      version: '1.0.0',
-      startedAt: now,
-      accounts: (s) => accounts.list(s),
-      sources: () => [],
-      accountName: (id) => accounts.find(id)?.detected.name,
-    });
+    const { accounts, office } = makeOffice(root, now);
 
     const source = new AntigravitySource({
       accounts,
