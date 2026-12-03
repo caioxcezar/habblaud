@@ -7,7 +7,7 @@ import { NameStore } from '../../model/names';
 import { Office } from '../../model/office';
 import { detectAntigravityAccounts, discoverAntigravityDirs, isAntigravityDir } from './accounts';
 import { AntigravityHistory } from './history';
-import { AntigravitySource } from './source';
+import { AntigravitySource, WORKING_QUIET_MS } from './source';
 import {
   createAntigravityState,
   createAntigravityTerminalParser,
@@ -214,7 +214,6 @@ describe('AntigravitySource & AntigravityHistory', () => {
     expect(office.get(agentId)?.status).toBe('working');
     expect(source.transcriptPathOf(agentId)).toBe(transcript);
 
-    // Stop com fullyIdle: false -> 'shell'; depois fullyIdle: true -> 'idle'
     expect(source.applyHookEvent('antigravity-cli', { hookEventName: 'Stop', conversationId: CONV_ID, cwd: repo, fullyIdle: false })).toBe(true);
     expect(office.get(agentId)?.status).toBe('shell');
     expect(source.applyHookEvent('antigravity-cli', { hookEventName: 'Stop', conversationId: CONV_ID, cwd: repo, fullyIdle: true })).toBe(true);
@@ -246,6 +245,41 @@ describe('AntigravitySource & AntigravityHistory', () => {
       activity: { kind: 'prompt', text: 'Teste com Bearer *** agora' },
     });
 
+    source.stop();
+  });
+
+  it('mantém a espera pelo segundo plano após o limite de inatividade se não chegar outro Stop', () => {
+    const root = makeTmp();
+    const agyDir = join(root, '.gemini', 'antigravity');
+    const repo = join(root, 'repo');
+    mkdirSync(join(agyDir, 'brain'), { recursive: true });
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    let now = Date.now();
+    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(join(root, 'names.json')),
+      version: '1.0.0',
+      startedAt: now,
+      accounts: (s) => accounts.list(s),
+      sources: () => [],
+      accountName: (id) => accounts.find(id)?.detected.name,
+      now: () => now,
+    });
+    const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000, now: () => now });
+    const agentId = `antigravity:${CONV_ID}`;
+    source.applyHookEvent('antigravity', { hookEventName: 'PreInvocation', conversationId: CONV_ID, cwd: repo });
+    expect(office.get(agentId)?.status).toBe('working');
+    office.commit();
+
+    now += 60_000;
+    const stoppedAt = now;
+    source.applyHookEvent('antigravity', { hookEventName: 'Stop', conversationId: CONV_ID, cwd: repo, fullyIdle: false });
+    expect(office.get(agentId)).toMatchObject({ status: 'shell', statusSince: stoppedAt });
+
+    now += WORKING_QUIET_MS + 60_000;
+    source.poll();
+    expect(office.get(agentId)).toMatchObject({ status: 'shell', statusSince: stoppedAt });
+    expect(office.commit().notices.map((notice) => notice.level)).toEqual(['info']);
     source.stop();
   });
 

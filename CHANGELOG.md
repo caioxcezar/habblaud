@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
+  o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)
+
 ## [1.8.0] - 2026-12-02
 
 ### Adicionado
