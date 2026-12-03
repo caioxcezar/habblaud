@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -282,6 +282,71 @@ describe('AntigravitySource & AntigravityHistory', () => {
     now += 20 * 60_000;
     source.poll();
     expect(source.sources()[0].sessions).toBe(0);
+    expect(['offline', 'done', undefined]).toContain(office.get(agentId)?.status);
+    source.stop();
+  });
+
+  it('tira do escritório ~5 min após o boot a conversa descoberta pelo disco com transcript de 25 min atrás (não 30 min depois)', () => {
+    const root = makeTmp();
+    const agyDir = join(root, '.gemini', 'antigravity');
+    const repo = join(root, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const repoFile = join(repo, 'src', 'index.ts');
+    mkdirSync(join(repo, 'src'), { recursive: true });
+    writeFileSync(repoFile, 'console.log("oi");\n');
+
+    const transcript = transcriptFileOf(agyDir, CONV_ID);
+    mkdirSync(join(agyDir, 'brain', CONV_ID, '.system_generated', 'logs'), { recursive: true });
+    // Um pedido do usuário + uma chamada de ferramenta que revela a pasta do workspace (entrou pelo disco, sem hook nem held).
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: new Date().toISOString(),
+        content: '<USER_REQUEST>\nOi\n</USER_REQUEST>',
+      })}\n${JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: new Date().toISOString(),
+        tool_calls: [{ name: 'read_file', args: { Path: JSON.stringify(repoFile) } }],
+      })}\n`,
+    );
+
+    // O transcript foi escrito 25 min antes do boot; por isso a conversa já estava fechada.
+    const boot = Date.now();
+    utimesSync(transcript, new Date(boot - 25 * 60_000), new Date(boot - 25 * 60_000));
+
+    let now = boot;
+    const accounts = new AccountsService({ dirs: [], home: root, env: {}, onChange: () => {} });
+    const office = new Office({
+      names: new NameStore(join(root, 'names.json')),
+      version: '1.0.0',
+      startedAt: now,
+      accounts: (s) => accounts.list(s),
+      sources: () => [],
+      accountName: (id) => accounts.find(id)?.detected.name,
+    });
+    const source = new AntigravitySource({ accounts, office, dirs: [agyDir], env: {}, home: root, pollMs: 60_000, now: () => now });
+
+    // Boot: a conversa é descoberta pelo disco. Com a correção, lastSeenAt = mtime (25 min atrás), não o boot.
+    source.poll(true);
+    expect(source.sources()[0].sessions).toBe(1);
+
+    // 4 min após o boot: ainda no escritório (25 + 4 = 29 min < 30 min).
+    now += 4 * 60_000;
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(1);
+
+    // 6 min após o boot: expirou (25 + 6 = 31 min > 30 min).
+    now += 2 * 60_000;
+    source.poll();
+    expect(source.sources()[0].sessions).toBe(0);
+    const agentId = `antigravity:${CONV_ID}`;
     expect(['offline', 'done', undefined]).toContain(office.get(agentId)?.status);
     source.stop();
   });
