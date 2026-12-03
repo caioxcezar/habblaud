@@ -296,6 +296,9 @@ describe('AntigravitySource & AntigravityHistory', () => {
     mkdirSync(join(repo, 'src'), { recursive: true });
     writeFileSync(repoFile, 'console.log("oi");\n');
 
+    // O transcript foi escrito 25 min antes do boot; por isso a conversa já estava fechada.
+    const boot = Date.now();
+    const lastWrite = new Date(boot - 25 * 60_000);
     // O pedido e a chamada de ferramenta permitem descobrir a conversa e o workspace pelo disco.
     const transcript = writeTranscript(agyDir, CONV_ID, [
       {
@@ -303,7 +306,7 @@ describe('AntigravitySource & AntigravityHistory', () => {
         source: 'USER_EXPLICIT',
         type: 'USER_INPUT',
         status: 'DONE',
-        created_at: new Date().toISOString(),
+        created_at: new Date(lastWrite.getTime() - 60_000).toISOString(),
         content: '<USER_REQUEST>\nOi\n</USER_REQUEST>',
       },
       {
@@ -311,14 +314,12 @@ describe('AntigravitySource & AntigravityHistory', () => {
         source: 'MODEL',
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
-        created_at: new Date().toISOString(),
+        created_at: lastWrite.toISOString(),
         tool_calls: [{ name: 'read_file', args: { Path: JSON.stringify(repoFile) } }],
       },
     ]);
 
-    // O transcript foi escrito 25 min antes do boot; por isso a conversa já estava fechada.
-    const boot = Date.now();
-    utimesSync(transcript, new Date(boot - 25 * 60_000), new Date(boot - 25 * 60_000));
+    utimesSync(transcript, lastWrite, lastWrite);
 
     let now = boot;
     const { accounts, office } = makeOffice(root, now);
@@ -337,8 +338,7 @@ describe('AntigravitySource & AntigravityHistory', () => {
     now += 2 * 60_000;
     source.poll();
     expect(source.sources()[0].sessions).toBe(0);
-    const agentId = `antigravity:${CONV_ID}`;
-    expect(['offline', 'done', undefined]).toContain(office.get(agentId)?.status);
+    expect(office.get(`antigravity:${CONV_ID}`)?.status).toBe('offline');
     source.stop();
   });
 
