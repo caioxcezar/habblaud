@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Antigravity: expiração de sessões.** Depois de reiniciar o Habblaud, uma conversa do Antigravity já encerrada
+  sai do escritório 30 min após a última escrita do transcript. Antes, o prazo recomeçava a cada reinício e a conversa
+  podia ficar no escritório por até 30 min a mais. (#32)
+
 ## [1.8.0] - 2026-12-02
 
 ### Adicionado
