@@ -10,10 +10,26 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Alterado
+
+- **Escritório mais leve.** O ritmo de desenho acompanha o movimento e o foco da janela, e a opção **Economia de energia**
+  reduz a resolução do cenário e o ritmo de desenho. O terminal em tela cheia pausa o escritório em telas pequenas.
+  Móveis e objetos estáticos reutilizam camadas pré-pintadas. Contribuições de @andersonrfsilva
+  ([#189](https://github.com/marmottajr/habblaud/pull/189), [#191](https://github.com/marmottajr/habblaud/pull/191),
+  [#192](https://github.com/marmottajr/habblaud/pull/192), [#199](https://github.com/marmottajr/habblaud/pull/199),
+  [#204](https://github.com/marmottajr/habblaud/pull/204)).
+
 ### Corrigido
 
 - **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
   o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)
+
+- **Cache de sprites.** Ao atingir o limite, o cache descarta só os sprites mais antigos para evitar engasgos ao
+  redesenhar o escritório. Contribuição de @andersonrfsilva ([#205](https://github.com/marmottajr/habblaud/pull/205)).
+
+- **Antigravity: expiração de sessões.** Depois de reiniciar o Habblaud, uma conversa do Antigravity já encerrada
+  sai do escritório 30 min após a última escrita do transcript. Antes, o prazo recomeçava a cada reinício e a conversa
+  podia ficar no escritório por até 30 min a mais. (#32)
 
 ## [1.8.0] - 2026-12-02
 

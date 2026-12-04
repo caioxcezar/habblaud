@@ -481,11 +481,9 @@ export class AntigravitySource implements AgentSource, HookLive {
 
         // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
-        const t = existing ?? this.ensureTracked(acc, ent.name, now);
+        const t = existing ?? this.ensureTracked(acc, ent.name, st.mtimeMs);
         // A pasta em que o Habblaud começou a conversa vale mais que a adivinhada pelo primeiro arquivo.
         if (heldCwd !== undefined && !t.entered) t.cwd = heldCwd;
-        t.transcriptMtimeMs = Math.max(t.transcriptMtimeMs ?? 0, st.mtimeMs);
-        if (st.mtimeMs > t.lastSeenAt) t.lastSeenAt = st.mtimeMs;
         if (locked) {
           t.hadLock = true;
           t.pid = lockPid;
@@ -616,7 +614,7 @@ export class AntigravitySource implements AgentSource, HookLive {
     return this.accounts.length === 1 ? this.accounts[0] : undefined;
   }
 
-  private ensureTracked(account: AntigravityAccount, conversationId: string, now: number): TrackedConversation {
+  private ensureTracked(account: AntigravityAccount, conversationId: string, lastSeenAt: number): TrackedConversation {
     const agentId = `${account.id}:${conversationId}`;
     let t = this.tracked.get(agentId);
     if (t) return t;
@@ -628,7 +626,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       transcriptPath,
       state: createAntigravityState(),
       entered: false,
-      lastSeenAt: now,
+      lastSeenAt,
       lastHookAt: 0,
       lastStatusAt: 0,
       hookSeq: 0,
