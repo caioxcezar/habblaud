@@ -17,6 +17,8 @@ export class ServerSettingsDialog {
   private refreshId = 0;
   private saving = false;
   private refreshAfterSave = false;
+  private holdDraft = false;
+  private holdForm = this.createHoldEditor();
   private data: ServerSettingsResponse | null = null;
 
   constructor(private ctx: UiContext) {
@@ -46,7 +48,11 @@ export class ServerSettingsDialog {
   }
 
   open(): void {
-    if (!this.el.open) this.el.showModal();
+    if (!this.el.open) {
+      this.holdDraft = false;
+      this.renderList();
+      this.el.showModal();
+    }
     this.refreshIfOpen();
   }
 
@@ -86,8 +92,9 @@ export class ServerSettingsDialog {
     } catch (err) {
       if (id !== this.refreshId) return;
       this.showError(err);
+      return;
     }
-    this.renderList();
+    this.renderList(true);
   }
 
   private async save(value: number | null, form: HTMLFieldSetElement): Promise<void> {
@@ -102,7 +109,8 @@ export class ServerSettingsDialog {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value }),
       });
-      this.renderList();
+      this.holdDraft = false;
+      this.renderList(true);
       this.ctx.announce(tr('Configuração do servidor salva.'));
     } catch (err) {
       this.showError(err);
@@ -116,30 +124,32 @@ export class ServerSettingsDialog {
     }
   }
 
-  private holdEditor(r: ServerSettingRow): HTMLElement {
+  private createHoldEditor() {
     const input = h('input', {
       class: 'ui-srv__search ui-srv__minutes',
       type: 'number',
-      attrs: { min: HOLD_SETTING.min, max: HOLD_SETTING.max, step: 1, required: true, value: r.value, 'aria-label': tr('Tempo de ociosidade em minutos') },
+      attrs: { min: HOLD_SETTING.min, max: HOLD_SETTING.max, step: 1, required: true, 'aria-label': tr('Tempo de ociosidade em minutos') },
+    });
+    input.addEventListener('input', () => { this.holdDraft = true; });
+    const reset = h('button', {
+      class: 'ui-btn ui-btn--sm',
+      type: 'button',
+      text: tr('Voltar ao padrão'),
+      on: { click: () => void this.save(null, fields) },
     });
     const fields = h('fieldset', { class: 'ui-srv__edit' },
       input,
       h('button', { class: 'ui-btn ui-btn--sm ui-btn--primary', type: 'submit', text: tr('Salvar') }),
-      h('button', {
-        class: 'ui-btn ui-btn--sm',
-        type: 'button',
-        text: tr('Voltar ao padrão'),
-        attrs: { disabled: r.source !== 'saved' },
-        on: { click: () => void this.save(null, fields) },
-      }),
+      reset,
     );
-    return h('form', { on: { submit: (event) => {
+    const form = h('form', { on: { submit: (event) => {
       event.preventDefault();
       void this.save(input.valueAsNumber, fields);
     } } }, fields);
+    return { input, reset, form };
   }
 
-  private renderList(): void {
+  private renderList(keepEditor = false): void {
     const data = this.data;
     setText(this.intro, data ? serverSettingsIntro(data.docker) : '');
     setHidden(this.intro, !data);
@@ -148,7 +158,11 @@ export class ServerSettingsDialog {
       this.list.replaceChildren();
       return;
     }
-    const sections = serverSettingSections(data, this.search.value);
+    const { form } = this.holdForm;
+    const active = document.activeElement;
+    const focusedControl = active instanceof HTMLElement && form.contains(active) ? active : null;
+    const keepHold = keepEditor && this.list.contains(form) && (this.holdDraft || focusedControl !== null);
+    const sections = serverSettingSections(data, this.search.value, keepHold);
     if (!sections.length) {
       this.list.replaceChildren(h('p', { class: 'ui-srv__empty', text: tr('Nenhuma configuração com esse filtro.') }));
       return;
@@ -156,12 +170,18 @@ export class ServerSettingsDialog {
     this.list.replaceChildren(
       ...sections.map((s) => h('section', { class: 'ui-srv__group' }, h('h3', { text: s.title }), ...s.rows.map((r) => this.row(r)))),
     );
+    if (focusedControl && this.list.contains(focusedControl)) focusedControl.focus({ preventScroll: true });
   }
 
   private row(r: ServerSettingRow): HTMLElement {
     const copy = iconButton(ICONS.copy, tr('Copiar a linha de {0}', [r.name]), () => {
       void copyText(r.line).then((ok) => this.ctx.announce(ok ? tr('Copiado: {0}', [r.line]) : tr('Não foi possível copiar.')));
     }, 'ui-icon-btn--sm');
+    const { input, reset, form } = this.holdForm;
+    if (r.editable) {
+      if (!this.holdDraft) input.value = r.value;
+      reset.disabled = r.source !== 'saved';
+    }
     const source = r.source === 'saved' ? tr('salvo pelo escritório') : r.source === 'env' ? tr('definida') : tr('padrão');
     const sourceTitle = r.source === 'saved' ? source : r.source === 'env'
       ? tr('Valor da variável de ambiente') : tr('A variável não está definida: vale o padrão');
@@ -178,9 +198,12 @@ export class ServerSettingsDialog {
           h('span', { class: 'ui-srv__src', text: r.editable ? tr('Vale na hora') : tr('Após reiniciar') }),
           h('span', { class: `ui-srv__src is-${r.source}`, text: source, attrs: { title: sourceTitle } }),
         ),
-        r.editable ? null : h('span', { class: `ui-srv__value${r.literal ? ' is-literal' : ''}${r.secret ? ' is-secret' : ''}`, text: r.value }),
+        h('span', {
+          class: `ui-srv__value${r.literal && !r.editable ? ' is-literal' : ''}${r.secret ? ' is-secret' : ''}`,
+          text: r.editable ? tr('Valor em uso: {0}', [r.value]) : r.value,
+        }),
         h('span', { class: 'ui-srv__desc', text: r.desc }),
-        r.editable ? this.holdEditor(r) : null,
+        r.editable ? form : null,
       ),
       r.editable ? null : copy,
     );

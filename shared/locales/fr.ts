@@ -3592,6 +3592,7 @@ export const FR: Readonly<Record<string, string>> = {
   "Falha ao atualizar as conversas do Novo agente ({0}).": "Impossible d’actualiser les conversations de Nouvel agent ({0}).",
   "Configuração do servidor salva.": "Paramètre du serveur enregistré.",
   "Tempo de ociosidade em minutos": "Délai d’inactivité en minutes",
+  "Valor em uso: {0}": "Valeur utilisée : {0}",
   "Voltar ao padrão": "Rétablir la valeur par défaut",
   "salvo pelo escritório": "enregistré par le bureau",
   "Vale na hora": "S’applique immédiatement",

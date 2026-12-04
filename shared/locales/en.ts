@@ -3575,6 +3575,7 @@ export const EN: Readonly<Record<string, string>> = {
   "Falha ao atualizar as conversas do Novo agente ({0}).": "Could not refresh New Agent conversations ({0}).",
   "Configuração do servidor salva.": "Server setting saved.",
   "Tempo de ociosidade em minutos": "Idle timeout in minutes",
+  "Valor em uso: {0}": "Current value: {0}",
   "Voltar ao padrão": "Reset to default",
   "salvo pelo escritório": "saved by the office",
   "Vale na hora": "Applies immediately",

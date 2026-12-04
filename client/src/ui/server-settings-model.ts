@@ -29,7 +29,7 @@ export interface ServerSettingSection {
   rows: ServerSettingRow[];
 }
 
-export function serverSettingSections(resp: ServerSettingsResponse, filter = ''): ServerSettingSection[] {
+export function serverSettingSections(resp: ServerSettingsResponse, filter = '', keepEditable = false): ServerSettingSection[] {
   const q = filter.trim().toLowerCase();
   const rows = new Map<ServerSettingGroup, ServerSettingRow[]>();
   for (const v of resp.settings) {
@@ -49,7 +49,7 @@ export function serverSettingSections(resp: ServerSettingsResponse, filter = '')
       ...(def.editable ? { editable: true } : {}),
       line: `${def.name}=${secret || v.value === undefined ? '' : v.value}`,
     };
-    if (q && !`${row.name} ${row.desc} ${row.value}`.toLowerCase().includes(q)) continue;
+    if (q && !(keepEditable && row.editable) && !`${row.name} ${row.desc} ${row.value}`.toLowerCase().includes(q)) continue;
     const list = rows.get(def.group) ?? [];
     list.push(row);
     rows.set(def.group, list);
