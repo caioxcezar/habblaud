@@ -315,8 +315,35 @@ export class AntigravitySource implements AgentSource, HookLive {
     }));
   }
 
+  // As fontes continuam indexadas pelo ID do provedor. O escritório mantém o ID do personagem.
+  private readonly replacements = new Map<string, string>();
+  private readonly retired = new Map<string, string>();
+
+  replaceConversation(account: string, agentId: string, previous: string, next: string, cwd: string): void {
+    const oldKey = `${account}:${previous}`;
+    this.tracked.delete(oldKey);
+    this.replacements.set(oldKey, `${oldKey}:resumed:${next}`);
+    this.retired.set(oldKey, cwd);
+    this.replacements.set(`${account}:${next}`, agentId);
+    const acc = this.accounts.find((a) => a.id === account);
+    if (acc) {
+      const t = this.ensureTracked(acc, next, this.now());
+      t.cwd = cwd;
+      t.entered = true;
+    }
+  }
+
+  private officeId(key: string): string {
+    return this.replacements.get(key) ?? key;
+  }
+
+  private trackerKey(agentId: string): string {
+    for (const [key, id] of this.replacements) if (id === agentId) return key;
+    return agentId;
+  }
+
   transcriptPathOf(agentId: string): string | undefined {
-    const t = this.tracked.get(agentId);
+    const t = this.tracked.get(this.trackerKey(agentId));
     if (!t) return undefined;
     try {
       return statSync(t.transcriptPath).isFile() ? t.transcriptPath : undefined;
@@ -326,7 +353,7 @@ export class AntigravitySource implements AgentSource, HookLive {
   }
 
   terminalParser(agentId: string): TerminalParser | undefined {
-    return this.tracked.has(agentId) ? createAntigravityTerminalParser() : undefined;
+    return this.tracked.has(this.trackerKey(agentId)) ? createAntigravityTerminalParser() : undefined;
   }
 
   // ------------------------------------------------------------------ eventos ao vivo dos hooks
@@ -339,6 +366,12 @@ export class AntigravitySource implements AgentSource, HookLive {
 
     const acc = this.resolveAccount(account, str(input.transcriptPath));
     if (!acc) return false;
+    const key = `${acc.id}:${conversationId}`;
+    const retiredCwd = this.retired.get(key);
+    if (retiredCwd !== undefined) {
+      if (eventName === 'Stop') return false;
+      this.retired.delete(key);
+    }
 
     const now = this.now();
     this.closedAtMtime.delete(`${acc.id}:${conversationId}`);
@@ -359,7 +392,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       t.pid = pid;
     }
 
-    const cwd = cwdFromHook(input);
+    const cwd = cwdFromHook(input) ?? retiredCwd;
     if (cwd && !t.cwd) t.cwd = cwd;
     const model = str(input.modelName);
     if (model && model !== 'auto') t.state.model = model;
@@ -414,8 +447,8 @@ export class AntigravitySource implements AgentSource, HookLive {
     if (t.entered) {
       t.lastStatusAt = now;
       t.state.status = status;
-      this.opts.office.setStatus(t.agentId, status);
-      for (const act of acts) this.opts.office.addActivity(t.agentId, act, true);
+      this.opts.office.setStatus(this.officeId(t.agentId), status);
+      for (const act of acts) this.opts.office.addActivity(this.officeId(t.agentId), act, true);
       this.syncSummary(t);
     }
     return true;
@@ -463,6 +496,8 @@ export class AntigravitySource implements AgentSource, HookLive {
         const existing = this.tracked.get(agentId);
         const lockPid = accLocks?.get(ent.name);
         const locked = lockPid !== undefined;
+        const retiredCwd = this.retired.get(agentId);
+        if (retiredCwd !== undefined && !locked) continue;
         const recent = now - st.mtimeMs <= this.timeoutMs;
         const heldCwd = held.get(ent.name);
         if (!locked && !recent && !existing && heldCwd === undefined) continue;
@@ -482,6 +517,10 @@ export class AntigravitySource implements AgentSource, HookLive {
         // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
         const t = existing ?? this.ensureTracked(acc, ent.name, st.mtimeMs);
+        if (retiredCwd !== undefined) {
+          t.cwd ??= retiredCwd;
+          this.retired.delete(agentId);
+        }
         // A pasta em que o Habblaud começou a conversa vale mais que a adivinhada pelo primeiro arquivo.
         if (heldCwd !== undefined && !t.entered) t.cwd = heldCwd;
         if (locked) {
@@ -532,7 +571,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       if (t.entered && t.state.status === 'working' && now - lastActivity > WORKING_QUIET_MS) {
         t.state.status = 'idle';
         t.lastStatusAt = now;
-        this.opts.office.setStatus(id, 'idle');
+        this.opts.office.setStatus(this.officeId(id), 'idle');
       }
     }
   }
@@ -554,7 +593,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       if (t.entered && t.state.status === 'working') {
         t.state.status = 'idle';
         t.lastStatusAt = now;
-        this.opts.office.setStatus(id, 'idle');
+        this.opts.office.setStatus(this.officeId(id), 'idle');
       }
     }
   }
@@ -573,7 +612,7 @@ export class AntigravitySource implements AgentSource, HookLive {
    * de hook recente que não é do Habblaud, ou sem trava legível nem PID conhecido. Devolve o id e a pasta da conversa.
    */
   closedConversation(agentId: string, isOwn: (pid: number) => boolean): { conversationId: string; cwd: string } | undefined {
-    const t = this.tracked.get(agentId);
+    const t = this.tracked.get(this.trackerKey(agentId));
     if (!t || !t.entered || !t.cwd || this.inDocker) return undefined;
     // O `agy` só retoma conversas da pasta dele (~/.gemini/antigravity-cli); as do App ficam de fora.
     if (basename(t.account.configDir).toLowerCase() !== 'antigravity-cli') return undefined;
@@ -599,7 +638,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       const oldest = this.closedAtMtime.keys().next().value;
       if (oldest !== undefined) this.closedAtMtime.delete(oldest);
     }
-    if (t.entered) this.opts.office.closeMain(t.agentId);
+    if (t.entered) this.opts.office.closeMain(this.officeId(t.agentId));
     this.tracked.delete(t.agentId);
   }
 
@@ -684,12 +723,12 @@ export class AntigravitySource implements AgentSource, HookLive {
       this.ensureEntered(t, initialStatus);
       if (t.entered) {
         for (let i = 0; i < activities.length; i++) {
-          this.opts.office.addActivity(t.agentId, activities[i], i === activities.length - 1);
+          this.opts.office.addActivity(this.officeId(t.agentId), activities[i], i === activities.length - 1);
         }
         if (latestStatus && latestStatusAt >= t.lastStatusAt) {
           t.lastStatusAt = latestStatusAt;
           t.state.status = latestStatus;
-          this.opts.office.setStatus(t.agentId, latestStatus);
+          this.opts.office.setStatus(this.officeId(t.agentId), latestStatus);
         }
         this.syncSummary(t);
       }
@@ -765,7 +804,7 @@ export class AntigravitySource implements AgentSource, HookLive {
     t.cwd = cwd;
     t.entered = true;
     this.opts.office.addMain({
-      id: t.agentId,
+      id: this.officeId(t.agentId),
       provider: 'antigravity',
       account: t.account.id,
       sessionId: t.conversationId,
@@ -786,6 +825,6 @@ export class AntigravitySource implements AgentSource, HookLive {
       firstAt: t.state.firstAt,
       lastAt: t.state.lastAt,
     };
-    this.opts.office.applyTranscript(t.agentId, summary);
+    this.opts.office.applyTranscript(this.officeId(t.agentId), summary);
   }
 }

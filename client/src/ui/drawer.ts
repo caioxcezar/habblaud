@@ -248,6 +248,11 @@ class AgentView {
   /** Mandar mensagem ao agente principal pelo Habblaud (plugin habblaud-mensagens). */
   private composer: MessageComposer;
   private msgSec: ReturnType<typeof section>;
+  private freshButton: HTMLButtonElement;
+  private previousConversation: HTMLButtonElement;
+  private freshStatus: HTMLElement;
+  private freshRequests = new Set<string>();
+  private freshErrors = new Map<string, string>();
   private tasksSec: ReturnType<typeof section>;
   private tasksBar: HTMLElement;
   private tasks: KeyedList<TaskItem>;
@@ -267,6 +272,25 @@ class AgentView {
   private linesPlus: HTMLElement;
   private linesMinus: HTMLElement;
   private termRo: HTMLElement;
+
+  private async startFresh(): Promise<void> {
+    const a = this.last;
+    if (!a?.canStartFresh || a.freshQueued || this.freshRequests.has(a.id)) return;
+    this.freshRequests.add(a.id);
+    this.freshErrors.delete(a.id);
+    this.ctx.invalidate();
+    try {
+      const response = await fetch('/api/messages/start-fresh', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentId: a.id, sessionId: a.sessionId }),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      this.freshErrors.set(a.id, tr('Não foi possível agendar uma nova conversa.'));
+    } finally {
+      this.freshRequests.delete(a.id);
+      this.ctx.invalidate();
+    }
+  }
 
   constructor(
     private ctx: UiContext,
@@ -367,7 +391,24 @@ class AgentView {
     this.actDetails = h('details', { class: 'ui-now__details' }, h('summary', { text: tr('Detalhes') }), this.actDetail);
     const nowSec = section(tr('Agora'), h('div', { class: 'ui-now' }, this.actIcon, h('div', { class: 'ui-now__body' }, this.actText, this.actTime)), this.actDetails);
     this.composer = new MessageComposer(ctx, 'drawer');
-    this.msgSec = section(tr('Mandar mensagem'), this.composer.el);
+    this.freshButton = h('button', {
+      class: 'ui-btn', type: 'button', text: tr('Começar do zero'), hidden: true,
+      on: { click: () => void this.startFresh() },
+    });
+    this.previousConversation = h('button', {
+      class: 'ui-btn', type: 'button', text: tr('Ver conversa anterior'), hidden: true,
+      on: { click: () => {
+        const a = this.last;
+        if (!a?.previousSession) return;
+        this.terminal.openSession({
+          ...a.previousSession, account: a.account, provider: a.provider,
+          project: this.ctx.store.room(a.roomId)?.path, projectDir: '', size: 0, open: false,
+        }, this.previousConversation);
+      } },
+    });
+    this.freshStatus = h('p', { class: 'ui-msg__status', role: 'status', hidden: true });
+    this.msgSec = section(tr('Mandar mensagem'), this.composer.el, this.freshStatus);
+    this.msgSec.extra.append(h('span', { class: 'ui-fresh-actions' }, this.freshButton, this.previousConversation));
     // No celular a caixa fica presa no rodapé da gaveta enquanto a conversa rola (styles.css, .ui-sec--msg).
     this.msgSec.el.classList.add('ui-sec--msg');
     this.social = new SocialSection(ctx);
@@ -638,7 +679,18 @@ class AgentView {
     setText(this.actDetail, detail);
 
     // Mandar mensagem: só para principais presentes (com o recurso ligado e a página local; sem o plugin, a dica).
-    setHidden(this.msgSec.el, this.composer.render(live, this.id) === 'off');
+    const messages = this.composer.render(live, this.id);
+    const canReset = !!live?.canStartFresh && access().messages;
+    const canReadPrevious = !!live?.previousSession && !!this.ctx.store.snapshot?.meta.terminal && access().terminal;
+    setHidden(this.msgSec.el, messages === 'off' && !canReadPrevious && !canReset);
+    setHidden(this.freshButton, !canReset);
+    setHidden(this.previousConversation, !canReadPrevious);
+    this.freshButton.disabled = !!live?.freshQueued || this.freshRequests.has(a.id);
+    const freshStatus = canReset && live?.freshQueued
+      ? tr('A próxima mensagem iniciará uma nova conversa.')
+      : this.freshErrors.get(a.id) ?? '';
+    setText(this.freshStatus, freshStatus);
+    setHidden(this.freshStatus, !freshStatus);
 
     // Vida social (personalidade, carteira, rodas): só de quem está no escritório.
     if (live) this.social.render(a.id, now);

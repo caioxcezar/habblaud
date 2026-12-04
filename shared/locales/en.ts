@@ -3643,4 +3643,11 @@ export const EN: Readonly<Record<string, string>> = {
 
   // server/http/app.ts (Configurações › Servidor)
   "as configurações do servidor só aparecem no próprio computador (http://localhost)": "server settings are only shown on the computer itself (http://localhost)",
+  "Começar do zero": "Start fresh",
+  "Ver conversa anterior": "View previous conversation",
+  "A próxima mensagem iniciará uma nova conversa.": "The next message will start a new conversation.",
+  "Não foi possível agendar uma nova conversa.": "Could not queue a new conversation.",
+  "Este agente não pode iniciar uma nova conversa agora.": "This agent cannot start a new conversation right now.",
+  "Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.": "Could not start a new conversation. Try sending the message again.",
+  "Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.": "Could not start a new conversation: {0}. Try sending the message again.",
 };

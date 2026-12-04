@@ -3,6 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
+import type { AgentInfo } from '../shared/types';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
 import { AccountsService } from './accounts/service';
@@ -154,6 +155,7 @@ const office = new Office({
   terminal: config.terminal,
   modInstall: !!modService,
   permissions: () => late.permissions?.snapshot() ?? new Map(),
+  fresh: (a) => late.messages?.freshState(a) ?? {},
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
@@ -371,9 +373,12 @@ const codexLauncher = runCodex
 // Antigravity no Novo agente (issue #37 / ACP, issue #111): `agy acp` neste computador, numa conversa nova do
 // Antigravity CLI, com aprovações encaminhadas ao escritório.
 const agyCliDir = antigravity?.cliConfigDir();
+const agyStart = spawnOn && agyBin && agyPrompt && agyCliDir
+  ? createAgyStartRunner(agyBin, { requestPermission: agyRequestPermission })
+  : undefined;
 const agyLauncher =
-  spawnOn && agyBin && agyPrompt && agyCliDir
-    ? createAgyLauncher({ run: createAgyStartRunner(agyBin, { requestPermission: agyRequestPermission }), home: () => antigravity?.cliConfigDir(), host: headless })
+  agyStart
+    ? createAgyLauncher({ run: agyStart, home: () => antigravity?.cliConfigDir(), host: headless })
     : undefined;
 const spawn = spawnOn
   ? new SpawnService(
@@ -397,24 +402,57 @@ const whisper = config.messages && !config.inDocker ? findWhisper() : undefined;
 const dictation = config.messages
   ? new DictationService(whisper && !('missing' in whisper) ? { transcriber: createWhisperTranscriber(whisper) } : {})
   : undefined;
+function heldAgent(a: AgentInfo): Readonly<HeldConversation> | undefined {
+  if (a.provider !== 'codex' && a.provider !== 'antigravity') return undefined;
+  const held = headless.get(a.provider, a.sessionId);
+  const home = accounts.entriesOf(a.provider).find((e) => e.id === a.account)?.detected.configDir;
+  return held && held.home === home ? held : undefined;
+}
+
 const messages = config.messages
   ? new MessageRegistry({
       office,
       demoAgent: (id) => office.demoAgent(id),
       demoDeliver: (id, text) => office.deliverDemoMessage(id, text),
+      fresh: {
+        available: (a) => {
+          const held = heldAgent(a);
+          if (!held) return false;
+          return held.provider === 'codex'
+            ? !!runCodex && (!codexExecBridge || codexExecBridge.available())
+            : !!agyStart && (held.running || !!antigravity?.closedConversation(a.id, (pid) => headless.isOwnPid(pid) || !!agyPrompt?.isOwn(pid)));
+        },
+        busy: (a) => !!heldAgent(a)?.running ||
+          (a.provider === 'codex' && a.status !== 'idle' && !!codex?.threadOf(a.id)?.locked),
+        run: (a, text) => {
+          const held = heldAgent(a)!;
+          return held.provider === 'codex'
+            ? runCodex!({ cwd: held.cwd, codexHome: held.home, text })
+            : agyStart!({ cwd: held.cwd, prompt: text });
+        },
+        commit: (a, run, next) => {
+          const held = heldAgent(a);
+          if (!held || office.get(a.id)?.sessionId !== a.sessionId) throw new Error(tr('a conversa do agente mudou (/clear ou /resume) antes da entrega'));
+          const provider = held.provider;
+          if (provider === 'codex') codex!.replaceThread(a.account, a.id, a.sessionId, next);
+          else antigravity!.replaceConversation(a.account, a.id, a.sessionId, next, held.cwd);
+          headless.track(provider, next, held, run, 'message');
+          headless.release(provider, a.sessionId);
+          office.replaceSession(a.id, next, `${a.account}:${next}`);
+        },
+      },
       codex: {
         run: codexBin ? createCodexQueueRunner(codexBin) : undefined,
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
         exec: runCodex
           ? {
               target: (agentId) => {
-                const t = codex?.threadOf(agentId);
-                if (!t || !headless.holds('codex', t.threadId, t.configDir)) return undefined;
-                if (headless.busy('codex', t.threadId)) return 'busy';
-                const held = headless.get('codex', t.threadId);
-                if (!held) return undefined;
+                const a = office.get(agentId);
+                const held = a && heldAgent(a);
+                if (held?.provider !== 'codex') return undefined;
+                if (held.running) return 'busy';
                 if (codexExecBridge && !codexExecBridge.available()) return 'unavailable';
-                return { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
+                return { thread: held.id, cwd: held.cwd, codexHome: held.home };
               },
               run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, runCodex(job), 'message'),
             }

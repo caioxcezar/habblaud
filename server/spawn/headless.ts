@@ -119,6 +119,10 @@ export class HeadlessHost {
     return false;
   }
 
+  release(provider: HeadlessProvider, id: string): void {
+    this.held.delete(key(provider, id));
+  }
+
   /** Um turno rodado daqui ainda não terminou. */
   busy(provider: HeadlessProvider, id: string): boolean {
     return !!this.held.get(key(provider, id))?.running;

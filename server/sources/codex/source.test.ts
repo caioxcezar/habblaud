@@ -1,5 +1,5 @@
 // Integração da fonte do Codex: um CODEX_HOME temporário (rollouts e locks sintéticos), o AccountsService e o Office.
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -675,4 +675,43 @@ describe('scanPrefix do Codex', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it.each(['hook', 'lock'])('acompanha o novo thread e detecta retomada do anterior por %s', (via) => {
+  let held = T;
+  const ctx = setup({ held: () => [held] });
+  const old = ctx.home.rollout(T, [R.meta(T, { at: ctx.now(), cwd: '/projetos/loja' })]);
+  const next = ctx.home.rollout(C, [
+    R.meta(C, { at: ctx.now(), cwd: '/projetos/loja' }),
+    R.taskStarted('fresh', ctx.now()),
+    R.user(C, 'fresh', 'u', 'Primeira mensagem', ctx.now()),
+  ]);
+  ctx.poll();
+  const original = ctx.agent()!;
+  expect(original.sessionId).toBe(T);
+
+  held = C;
+  ctx.source.replaceThread('.codex', KEY, T, C);
+  ctx.office.replaceSession(KEY, C, `.codex:${C}`);
+  ctx.poll();
+
+  expect(ctx.agents()).toHaveLength(1);
+  expect(ctx.agent()).toMatchObject({ id: KEY, sessionId: C, name: original.name, title: 'Primeira mensagem' });
+  expect(ctx.source.transcriptPathOf(KEY)).toBe(next);
+  expect(ctx.source.threadOf(KEY)?.threadId).toBe(C);
+  expect(ctx.hook({ hook_event_name: 'SessionEnd', session_id: T })).toBe(false);
+  expect(ctx.agent()?.status).toBe('working');
+  expect(existsSync(old)).toBe(true);
+  if (via === 'hook') {
+    expect(ctx.hook({ hook_event_name: 'SessionStart', session_id: T, cwd: '/projetos/loja' })).toBe(true);
+  } else {
+    ctx.home.lock(T, ctx.now());
+    ctx.advance(60_000);
+  }
+  ctx.poll();
+  const resumed = ctx.agents().find((a) => a.sessionId === T)!;
+  expect(resumed.id).not.toBe(KEY);
+  expect(ctx.source.threadOf(resumed.id)?.threadId).toBe(T);
+  expect(ctx.source.transcriptPathOf(resumed.id)).toBe(old);
+  expect(ctx.agent()?.sessionId).toBe(C);
 });

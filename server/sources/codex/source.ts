@@ -276,8 +276,32 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   transcriptPathOf(agentId: string): string | undefined {
-    const t = this.threads.get(agentId);
+    const t = this.threads.get(this.trackerKey(agentId));
     return t?.inOffice ? t.rolloutPath : undefined;
+  }
+
+  // As fontes continuam indexadas pelo ID do provedor. O escritório mantém o ID do personagem.
+  private readonly replacements = new Map<string, string>();
+  private readonly retired = new Set<string>();
+
+  replaceThread(account: string, agentId: string, previous: string, next: string): void {
+    const oldKey = `${account}:${previous}`;
+    const newKey = `${account}:${next}`;
+    const old = this.threads.get(oldKey);
+    if (old) this.unwatch(old);
+    this.threads.delete(oldKey);
+    this.replacements.set(oldKey, `${oldKey}:resumed:${next}`);
+    this.retired.add(oldKey);
+    this.replacements.set(newKey, agentId);
+  }
+
+  private officeId(key: string): string {
+    return this.replacements.get(key) ?? key;
+  }
+
+  private trackerKey(agentId: string): string {
+    for (const [key, id] of this.replacements) if (id === agentId) return key;
+    return agentId;
   }
 
   /**
@@ -285,7 +309,7 @@ export class CodexSource implements AgentSource, CodexLive {
    * O app-server precisa confirmar se há um escritor ativo antes de mandar pela fila.
    */
   threadOf(agentId: string): { threadId: string; configDir: string; cwd?: string; locked: boolean } | undefined {
-    const t = this.threads.get(agentId);
+    const t = this.threads.get(this.trackerKey(agentId));
     if (!t?.inOffice || t.kind !== 'main') return undefined;
     const cwd = this.cwdOf(t);
     return { threadId: t.threadId, configDir: t.acc.configDir, ...(cwd ? { cwd } : {}), locked: !!t.acc.locks?.has(t.threadId) };
@@ -296,7 +320,8 @@ export class CodexSource implements AgentSource, CodexLive {
   }
 
   terminalParser(agentId: string): TerminalParser | undefined {
-    return this.threads.has(agentId) ? createCodexTerminalParser() : undefined;
+    const key = this.trackerKey(agentId);
+    return this.threads.has(key) || this.replacements.has(key) ? createCodexTerminalParser() : undefined;
   }
 
   /** Espera as leituras do começo dos rollouts (testes). */
@@ -331,6 +356,10 @@ export class CodexSource implements AgentSource, CodexLive {
       const present = this.presentThreads(acc, now);
       for (const [threadId, via] of present) {
         const key = `${acc.id}:${threadId}`;
+        if (this.retired.has(key)) {
+          if (via !== 'lock') continue;
+          this.retired.delete(key);
+        }
         let t = this.threads.get(key);
         if (!t) {
           t = this.newTracker(acc, threadId);
@@ -413,12 +442,12 @@ export class CodexSource implements AgentSource, CodexLive {
   /** Um ciclo de um thread presente: acha/lê o rollout e decide se ele está (ou continua) no escritório. */
   private syncThread(t: ThreadTracker, via: Presence, now: number, boot: boolean): void {
     delete t.missingSince;
-    if (t.inOffice && !this.opts.office.has(t.key)) t.inOffice = false; // saiu do escritório (graça encerrada)
+    if (t.inOffice && !this.opts.office.has(this.officeId(t.key))) t.inOffice = false; // saiu do escritório (graça encerrada)
     this.pump(t, boot);
     this.reconcile(t, now, via);
     if (t.inOffice && t.kind === 'main') {
       this.quietCheck(t, now);
-      this.opts.office.fillWorkingActivity(t.key);
+      this.opts.office.fillWorkingActivity(this.officeId(t.key));
     }
   }
 
@@ -465,7 +494,7 @@ export class CodexSource implements AgentSource, CodexLive {
   private parentKey(t: ThreadTracker): string | undefined {
     if (!t.parentThreadId) return undefined;
     const direct = `${t.acc.id}:${t.parentThreadId}`;
-    return direct;
+    return this.retired.has(direct) ? undefined : this.officeId(direct);
   }
 
   /** Projeto conhecido do thread (session_meta ou hook). */
@@ -478,7 +507,7 @@ export class CodexSource implements AgentSource, CodexLive {
     if (t.kind === 'main') {
       const cwd = this.cwdOf(t)!;
       office.addMain({
-        id: t.key,
+        id: this.officeId(t.key),
         provider: 'codex',
         account: t.acc.id,
         sessionId: t.threadId,
@@ -488,14 +517,14 @@ export class CodexSource implements AgentSource, CodexLive {
         status: t.status,
         waitingFor: t.waitingFor,
       });
-      t.inOffice = office.has(t.key);
+      t.inOffice = office.has(this.officeId(t.key));
       if (!t.inOffice) return;
       // Reaberta dentro do período de graça: o status pode ter mudado enquanto esteve fora.
-      office.setStatus(t.key, t.status, t.waitingFor);
+      office.setStatus(this.officeId(t.key), t.status, t.waitingFor);
     } else {
       const parent = this.parentKey(t)!;
       const added = office.addSub({
-        id: t.key,
+        id: this.officeId(t.key),
         parentId: parent,
         sessionId: t.threadId,
         role: roleOf(t.meta?.agentRole ?? t.hookRole),
@@ -508,7 +537,7 @@ export class CodexSource implements AgentSource, CodexLive {
       t.subDone = false;
       delete t.hookSpawned;
       // addSub começa em 'working': um pedido de aprovação visto antes de ele entrar vale já.
-      if (t.status === 'waiting') office.setStatus(t.key, 'waiting', t.waitingFor);
+      if (t.status === 'waiting') office.setStatus(this.officeId(t.key), 'waiting', t.waitingFor);
     }
     this.flushBacklog(t);
     this.applySummary(t);
@@ -519,9 +548,9 @@ export class CodexSource implements AgentSource, CodexLive {
     if (!t.inOffice) return;
     const office = this.opts.office;
     if (t.kind === 'sub') {
-      if (!t.subDone) office.completeSub(t.key);
+      if (!t.subDone) office.completeSub(this.officeId(t.key));
       t.subDone = true;
-    } else office.closeMain(t.key);
+    } else office.closeMain(this.officeId(t.key));
     t.inOffice = false;
   }
 
@@ -530,20 +559,20 @@ export class CodexSource implements AgentSource, CodexLive {
     if (!t.inOffice) return;
     const office = this.opts.office;
     if (t.kind === 'main') {
-      office.setStatus(t.key, t.status, t.waitingFor);
+      office.setStatus(this.officeId(t.key), t.status, t.waitingFor);
       return;
     }
     if (t.kind !== 'sub') return;
     if (t.status === 'idle') {
-      if (!t.subDone) office.completeSub(t.key);
+      if (!t.subDone) office.completeSub(this.officeId(t.key));
       t.subDone = true;
       return;
     }
     if (t.subDone) {
-      office.reactivateSub(t.key);
-      t.subDone = office.isSubDone(t.key);
+      office.reactivateSub(this.officeId(t.key));
+      t.subDone = office.isSubDone(this.officeId(t.key));
     }
-    if (!t.subDone) office.setStatus(t.key, t.status, t.waitingFor);
+    if (!t.subDone) office.setStatus(this.officeId(t.key), t.status, t.waitingFor);
   }
 
   // ---------------------------------------------------------------- rollout
@@ -625,7 +654,7 @@ export class CodexSource implements AgentSource, CodexLive {
     else if (meta.parentThreadId) {
       if (t.kind === 'main' && t.inOffice) {
         // Aparecia como sessão aberta (sem rollout ainda) e é um subagente: sai e volta como subagente.
-        this.opts.office.closeMain(t.key);
+        this.opts.office.closeMain(this.officeId(t.key));
         t.inOffice = false;
       }
       t.kind = 'sub';
@@ -685,10 +714,10 @@ export class CodexSource implements AgentSource, CodexLive {
 
   private toOffice(t: ThreadTracker, r: CodexLineResult, live: boolean): void {
     const office = this.opts.office;
-    for (const a of r.activities) office.addActivity(t.key, a.activity, a.current, { feed: live });
+    for (const a of r.activities) office.addActivity(this.officeId(t.key), a.activity, a.current, { feed: live });
     for (const sig of r.signals) {
       // Só o que chega ao vivo anima a sala; a carga inicial vai para o histórico.
-      if (sig.type === 'github') office.githubEvent(t.key, sig.event, { key: sig.key, at: r.at, live });
+      if (sig.type === 'github') office.githubEvent(this.officeId(t.key), sig.event, { key: sig.key, at: r.at, live });
     }
   }
 
@@ -728,7 +757,7 @@ export class CodexSource implements AgentSource, CodexLive {
     if (branch) summary.gitBranch = branch;
     if (s.firstAt !== undefined) summary.firstAt = s.firstAt;
     if (s.lastAt !== undefined) summary.lastAt = s.lastAt;
-    this.opts.office.applyTranscript(t.key, summary);
+    this.opts.office.applyTranscript(this.officeId(t.key), summary);
   }
 
   /** Começo de um rollout grande (antes da janela lida): números, título e a linha do tempo longa. */
@@ -746,7 +775,7 @@ export class CodexSource implements AgentSource, CodexLive {
         if (!state.tasks.length && prefix.state.tasks.length) state.tasks = prefix.state.tasks;
         if (prefix.state.firstAt !== undefined && (state.firstAt === undefined || prefix.state.firstAt < state.firstAt)) state.firstAt = prefix.state.firstAt;
         this.applySummary(t);
-        if (t.inOffice) this.opts.office.mergeHistory(t.key, prefix.activities);
+        if (t.inOffice) this.opts.office.mergeHistory(this.officeId(t.key), prefix.activities);
       })
       .catch((err) => log.warnOnce(`codex-prefix:${path}`, tr('Codex: não foi possível ler o início de um rollout ({0}).', [errMsg(err)])));
   }
@@ -842,6 +871,11 @@ export class CodexSource implements AgentSource, CodexLive {
     if (agentType && /guardian/i.test(agentType)) return false;
     const acc = this.accountFor(account, input, target);
     if (!acc) return false;
+    const rootKey = `${acc.id}:${root}`;
+    if (this.retired.has(rootKey)) {
+      if (event === 'SessionEnd') return false;
+      this.retired.delete(rootKey);
+    }
     const now = this.now();
     const cwd = str(input.cwd);
     const office = this.opts.office;
@@ -887,7 +921,7 @@ export class CodexSource implements AgentSource, CodexLive {
         const { desc, tool } = describeCodexTool(toolName, toolInput);
         const id = str(input.tool_use_id);
         const act: Activity = { id: `${t.key}#${id ?? `hook${now.toString(36)}`}`, at: now, ...desc, tool };
-        if (t.inOffice) office.addActivity(t.key, act, true);
+        if (t.inOffice) office.addActivity(this.officeId(t.key), act, true);
         break;
       }
       case 'PermissionRequest':
@@ -921,7 +955,7 @@ export class CodexSource implements AgentSource, CodexLive {
       t.parentThreadId = parent;
     }
     if (agentType) t.hookRole ??= agentType;
-    if (t.inOffice && !this.opts.office.has(t.key)) t.inOffice = false;
+    if (t.inOffice && !this.opts.office.has(this.officeId(t.key))) t.inOffice = false;
     this.pump(t, false);
     return t;
   }
