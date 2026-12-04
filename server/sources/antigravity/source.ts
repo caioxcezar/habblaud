@@ -432,6 +432,8 @@ export class AntigravitySource implements AgentSource, HookLive {
     } else if (eventName === 'PostInvocation') {
       status = 'working';
     } else if (eventName === 'Stop') {
+      // O Stop encerra o turno. Quando fullyIdle é false, ainda há comandos ou tarefas assíncronas em
+      // segundo plano. No Habblaud, 'shell' representa essa espera após o fim do turno. (#5)
       status = input.fullyIdle === false ? 'shell' : 'idle';
     }
 
