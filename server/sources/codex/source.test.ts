@@ -677,7 +677,7 @@ describe('scanPrefix do Codex', () => {
   });
 });
 
-it('acompanha o novo thread pelo mesmo agente e deixa o transcript anterior no histórico', () => {
+it.each(['hook', 'lock'])('acompanha o novo thread e detecta retomada do anterior por %s', (via) => {
   let held = T;
   const ctx = setup({ held: () => [held] });
   const old = ctx.home.rollout(T, [R.meta(T, { at: ctx.now(), cwd: '/projetos/loja' })]);
@@ -702,4 +702,16 @@ it('acompanha o novo thread pelo mesmo agente e deixa o transcript anterior no h
   expect(ctx.hook({ hook_event_name: 'SessionEnd', session_id: T })).toBe(false);
   expect(ctx.agent()?.status).toBe('working');
   expect(existsSync(old)).toBe(true);
+  if (via === 'hook') {
+    expect(ctx.hook({ hook_event_name: 'SessionStart', session_id: T, cwd: '/projetos/loja' })).toBe(true);
+  } else {
+    ctx.home.lock(T, ctx.now());
+    ctx.advance(60_000);
+  }
+  ctx.poll();
+  const resumed = ctx.agents().find((a) => a.sessionId === T)!;
+  expect(resumed.id).not.toBe(KEY);
+  expect(ctx.source.threadOf(resumed.id)?.threadId).toBe(T);
+  expect(ctx.source.transcriptPathOf(resumed.id)).toBe(old);
+  expect(ctx.agent()?.sessionId).toBe(C);
 });

@@ -14,7 +14,8 @@ do meio (0.**3**.0).
 
 - **Começar do zero.** Agentes do Codex e do Antigravity criados pelo Habblaud podem iniciar uma nova conversa com a
   próxima mensagem sem trocar de personagem ou pasta. O turno atual termina normalmente e a gaveta dá acesso à
-  conversa anterior.
+  conversa anterior. Se o início falhar, a fila espera um novo envio. Ao retomar a conversa anterior pelo CLI,
+  ela aparece separadamente no escritório. (#127)
 
 ### Alterado
 

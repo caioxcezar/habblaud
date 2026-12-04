@@ -290,7 +290,7 @@ export class CodexSource implements AgentSource, CodexLive {
     const old = this.threads.get(oldKey);
     if (old) this.unwatch(old);
     this.threads.delete(oldKey);
-    this.replacements.delete(oldKey);
+    this.replacements.set(oldKey, `${oldKey}:resumed:${next}`);
     this.retired.add(oldKey);
     this.replacements.set(newKey, agentId);
   }
@@ -356,7 +356,10 @@ export class CodexSource implements AgentSource, CodexLive {
       const present = this.presentThreads(acc, now);
       for (const [threadId, via] of present) {
         const key = `${acc.id}:${threadId}`;
-        if (this.retired.has(key)) continue;
+        if (this.retired.has(key)) {
+          if (via !== 'lock') continue;
+          this.retired.delete(key);
+        }
         let t = this.threads.get(key);
         if (!t) {
           t = this.newTracker(acc, threadId);
@@ -867,7 +870,12 @@ export class CodexSource implements AgentSource, CodexLive {
     const agentType = str(input.agent_type);
     if (agentType && /guardian/i.test(agentType)) return false;
     const acc = this.accountFor(account, input, target);
-    if (!acc || this.retired.has(`${acc.id}:${root}`)) return false;
+    if (!acc) return false;
+    const rootKey = `${acc.id}:${root}`;
+    if (this.retired.has(rootKey)) {
+      if (event === 'SessionEnd') return false;
+      this.retired.delete(rootKey);
+    }
     const now = this.now();
     const cwd = str(input.cwd);
     const office = this.opts.office;

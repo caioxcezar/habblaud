@@ -383,6 +383,7 @@ describe.each(['codex', 'antigravity'] as const)('Começar do zero: %s', (provid
 
     expect(registry.startFresh({ agentId, sessionId: 'old' })).toBe(true);
     const failed = sent(registry.send({ agentId, text: 'sem contexto anterior' }));
+    const next = sent(registry.send({ agentId, text: 'continue' }));
     clock.advance(QUEUED_TIMEOUT_MS + 1);
     registry.tick();
     expect(starts).toEqual([]);
@@ -393,9 +394,12 @@ describe.each(['codex', 'antigravity'] as const)('Começar do zero: %s', (provid
     expect(registry.get(failed)).toMatchObject({ status: 'failed', fresh: true, error: expect.stringContaining('indisponível') });
     expect(registry.freshState(office.get(agentId)!)).toMatchObject({ freshQueued: true });
 
+    registry.tick();
+    expect(starts).toEqual(['sem contexto anterior']);
+    expect(registry.get(next)?.status).toBe('queued');
     const retry = sent(registry.send({ agentId, text: 'sem contexto anterior' }));
-    const next = sent(registry.send({ agentId, text: 'continue' }));
     await Promise.resolve();
+    expect(starts).toEqual(['sem contexto anterior', 'sem contexto anterior']);
     expect(registry.get(retry)?.status).toBe('delivered');
     expect(registry.startFresh({ agentId, sessionId: 'old' })).toBe(false);
     expect(registry.get(next)?.status).toBe('queued');

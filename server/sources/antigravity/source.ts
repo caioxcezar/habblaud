@@ -317,13 +317,13 @@ export class AntigravitySource implements AgentSource, HookLive {
 
   // As fontes continuam indexadas pelo ID do provedor. O escritório mantém o ID do personagem.
   private readonly replacements = new Map<string, string>();
-  private readonly retired = new Set<string>();
+  private readonly retired = new Map<string, string>();
 
   replaceConversation(account: string, agentId: string, previous: string, next: string, cwd: string): void {
     const oldKey = `${account}:${previous}`;
     this.tracked.delete(oldKey);
-    this.replacements.delete(oldKey);
-    this.retired.add(oldKey);
+    this.replacements.set(oldKey, `${oldKey}:resumed:${next}`);
+    this.retired.set(oldKey, cwd);
     this.replacements.set(`${account}:${next}`, agentId);
     const acc = this.accounts.find((a) => a.id === account);
     if (acc) {
@@ -365,7 +365,13 @@ export class AntigravitySource implements AgentSource, HookLive {
     if (!conversationId || !isConversationId(conversationId)) return false;
 
     const acc = this.resolveAccount(account, str(input.transcriptPath));
-    if (!acc || this.retired.has(`${acc.id}:${conversationId}`)) return false;
+    if (!acc) return false;
+    const key = `${acc.id}:${conversationId}`;
+    const retiredCwd = this.retired.get(key);
+    if (retiredCwd !== undefined) {
+      if (eventName === 'Stop') return false;
+      this.retired.delete(key);
+    }
 
     const now = this.now();
     this.closedAtMtime.delete(`${acc.id}:${conversationId}`);
@@ -386,7 +392,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       t.pid = pid;
     }
 
-    const cwd = cwdFromHook(input);
+    const cwd = cwdFromHook(input) ?? retiredCwd;
     if (cwd && !t.cwd) t.cwd = cwd;
     const model = str(input.modelName);
     if (model && model !== 'auto') t.state.model = model;
@@ -487,10 +493,11 @@ export class AntigravitySource implements AgentSource, HookLive {
         }
         if (!st.isFile()) continue;
         const agentId = `${acc.id}:${ent.name}`;
-        if (this.retired.has(agentId)) continue;
         const existing = this.tracked.get(agentId);
         const lockPid = accLocks?.get(ent.name);
         const locked = lockPid !== undefined;
+        const retiredCwd = this.retired.get(agentId);
+        if (retiredCwd !== undefined && !locked) continue;
         const recent = now - st.mtimeMs <= this.timeoutMs;
         const heldCwd = held.get(ent.name);
         if (!locked && !recent && !existing && heldCwd === undefined) continue;
@@ -510,6 +517,10 @@ export class AntigravitySource implements AgentSource, HookLive {
         // Só escrita recente segura a conversa no fallback: um transcript antigo não a mantém no escritório.
         if (recent) activeFiles.add(agentId);
         const t = existing ?? this.ensureTracked(acc, ent.name, st.mtimeMs);
+        if (retiredCwd !== undefined) {
+          t.cwd ??= retiredCwd;
+          this.retired.delete(agentId);
+        }
         // A pasta em que o Habblaud começou a conversa vale mais que a adivinhada pelo primeiro arquivo.
         if (heldCwd !== undefined && !t.entered) t.cwd = heldCwd;
         if (locked) {

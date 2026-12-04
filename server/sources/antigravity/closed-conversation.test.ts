@@ -138,10 +138,12 @@ describe('AntigravitySource.closedConversation', () => {
   });
 });
 
-it('retoma a nova conversa no mesmo agente e preserva o transcript anterior', () => {
+it.each(['hook', 'lock'])('acompanha a nova conversa e detecta retomada da anterior por %s', (via) => {
   const next = 'a8671c5e-3f85-47f1-b778-6ed13d19a628';
   let held: Array<{ id: string; cwd: string }> = [];
-  const s = setup('antigravity-cli', { readLocks: () => null, held: () => held });
+  const locks = new Map<string, number>();
+  const s = setup('antigravity-cli', { readLocks: () => new Map([[dir, locks]]), held: () => held });
+  const dir = s.dir;
   held = [{ id: CONV, cwd: s.repo }];
   const old = transcriptFileOf(s.dir, CONV);
   const originalText = JSON.stringify({ step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'pedido antigo' }) + '\n';
@@ -160,5 +162,15 @@ it('retoma a nova conversa no mesmo agente e preserva o transcript anterior', ()
   expect(s.source.closedConversation(s.agentId, isOwn)).toEqual({ conversationId: next, cwd: s.repo });
   expect(s.source.applyHookEvent('antigravity-cli', { hookEventName: 'Stop', conversationId: CONV })).toBe(false);
   expect(readFileSync(old, 'utf8')).toBe(originalText);
+  if (via === 'hook') {
+    expect(s.source.applyHookEvent('antigravity-cli', { hookEventName: 'SessionStart', conversationId: CONV, cwd: s.repo })).toBe(true);
+  } else {
+    locks.set(CONV, OTHER);
+    s.source.poll();
+  }
+  const resumed = s.office.list().find((a) => a.sessionId === CONV)!;
+  expect(resumed.id).not.toBe(s.agentId);
+  expect(s.source.transcriptPathOf(resumed.id)).toBe(old);
+  expect(s.office.get(s.agentId)?.sessionId).toBe(next);
   s.source.stop();
 });

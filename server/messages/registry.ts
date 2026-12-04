@@ -242,6 +242,8 @@ export class MessageRegistry {
   /** Agentes do Antigravity com um turno mandado daqui ainda rodando (um por vez por conversa). */
   private agyRunning = new Set<string>();
   private freshQueued = new Map<string, string>();
+  // Após uma falha, só o próximo envio explícito pode iniciar a nova conversa.
+  private freshRetry = new Map<string, Entry | null>();
   private freshRunning = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private seq = 0;
@@ -374,6 +376,7 @@ export class MessageRegistry {
     else if (real?.provider === 'codex') entry.codex = true;
     else if (real?.provider === 'antigravity') entry.agy = true;
     this.messages.set(id, entry);
+    if (fresh && this.freshRetry.get(agentId) === null) this.freshRetry.set(agentId, entry);
     const out = { ...entry.msg };
     if (entry.codex) this.pumpCodex();
     if (entry.agy) this.pumpAgy();
@@ -494,7 +497,10 @@ export class MessageRegistry {
     const now = this.now();
     for (const [id, session] of this.freshQueued) {
       const a = this.opts.office.get(id);
-      if (!this.freshRunning.has(id) && (!present(a) || a.sessionId !== session)) this.freshQueued.delete(id);
+      if (!this.freshRunning.has(id) && (!present(a) || a.sessionId !== session)) {
+        this.freshQueued.delete(id);
+        this.freshRetry.delete(id);
+      }
     }
     for (const [id, e] of this.messages) {
       if (isFinal(e)) {
@@ -606,8 +612,12 @@ export class MessageRegistry {
     if (!fresh || this.freshQueued.get(id) !== e.target) return false;
     const a = this.opts.office.get(id);
     if (!present(a) || a.sessionId !== e.target) return true;
+    const retry = this.freshRetry.get(id);
+    if (retry === null) return true;
+    e = retry ?? e;
     if (fresh.busy(a)) return true;
     if (!fresh.available(a)) {
+      this.freshRetry.set(id, null);
       this.fail(e, now, tr('Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.'));
       return true;
     }
@@ -625,8 +635,11 @@ export class MessageRegistry {
       if (!started.ok) throw new Error(started.error);
       fresh.commit(a, run, started.id);
       this.freshQueued.delete(a.id);
+      this.freshRetry.delete(a.id);
       for (const queued of this.messages.values()) {
-        if (queued.msg.agentId === a.id && queued.msg.status === 'queued' && queued.target === a.sessionId) queued.target = started.id;
+        if (queued.msg.agentId !== a.id || queued.msg.status !== 'queued' || queued.target !== a.sessionId) continue;
+        queued.target = started.id;
+        if (queued !== e) delete queued.msg.fresh;
       }
       this.finish(e, 'delivered', this.now());
       const outcome = await run.finished;
@@ -634,7 +647,10 @@ export class MessageRegistry {
     } catch (err) {
       const error = truncate(errMsg(err), ERROR_MAX);
       if (e.msg.status === 'delivered') this.turnTrouble(a.id, e.msg.id, { ok: false, error, denied: [] }, '');
-      else this.fail(e, this.now(), tr('Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.', [error]));
+      else {
+        this.freshRetry.set(a.id, null);
+        this.fail(e, this.now(), tr('Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.', [error]));
+      }
     } finally {
       this.freshRunning.delete(a.id);
       this.opts.office.markDirty();
