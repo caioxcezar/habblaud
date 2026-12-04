@@ -181,6 +181,81 @@ describe('antigravity transcript & terminal parser', () => {
     expect(entries[4]).toMatchObject({ kind: 'result', toolUseId: entries[2].id });
     expect(entries[6]).toMatchObject({ kind: 'assistant', text: 'All done!' });
   });
+
+  it('descarta resultados que chegam antes de qualquer chamada vista', () => {
+    const parser = createAntigravityTerminalParser();
+    const orphan = JSON.stringify({ step_index: 0, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-11-30T10:00:00Z', content: 'nada ainda' });
+    expect(parser.push(orphan)).toEqual([]);
+  });
+
+  it('limpa a fila entre planejamentos e não associa resultado antigo à nova chamada', () => {
+    const parser = createAntigravityTerminalParser();
+    // Resposta A: duas chamadas.
+    const respA = JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-11-30T10:00:02Z',
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: JSON.stringify('echo a') } },
+        { name: 'read_file', args: { Path: '/repo/app.ts' } },
+      ],
+    });
+    // Só chega o resultado da primeira chamada de A; o segundo fica órfão.
+    const resA1 = JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-11-30T10:00:03Z', content: 'r1' });
+
+    // Resposta B: uma chamada nova.
+    const respB = JSON.stringify({
+      step_index: 4,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-11-30T10:00:05Z',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: JSON.stringify('echo b') } }],
+    });
+    const resB1 = JSON.stringify({ step_index: 5, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-11-30T10:00:06Z', content: 'r2' });
+
+    const entries = [
+      ...parser.push(respA),
+      ...parser.push(resA1),
+      ...parser.push(respB),
+      ...parser.push(resB1),
+    ];
+    // O órfão da resposta A não vira entrada e não é consumido pelo resultado de B.
+    expect(entries.map((e) => e.kind)).toEqual(['tool', 'tool', 'result', 'tool', 'result']);
+    expect(entries[2]).toMatchObject({ kind: 'result', text: 'r1', toolUseId: entries[0].id });
+    expect(entries[4]).toMatchObject({ kind: 'result', text: 'r2', toolUseId: entries[3].id });
+  });
+
+  it('mantém a associação correta em muitas respostas mesmo com resultados faltando', () => {
+    const parser = createAntigravityTerminalParser();
+    const lines: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      // Duas chamadas por resposta.
+      lines.push(JSON.stringify({
+        step_index: i * 2 + 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: `2026-11-30T10:00:${String(i).padStart(2, '0')}Z`,
+        tool_calls: [
+          { name: 'run_command', args: { CommandLine: JSON.stringify(`echo ${i}a`) } },
+          { name: 'read_file', args: { Path: `/repo/f${i}.ts` } },
+        ],
+      }));
+      // Só chega o resultado da primeira chamada; a segunda fica órfã.
+      lines.push(JSON.stringify({ step_index: i * 2 + 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: `2026-11-30T10:00:${String(i).padStart(2, '0')}Z`, content: `r${i}` }));
+    }
+    const entries = lines.flatMap((l) => parser.push(l));
+    // Por resposta: tool, tool, result. Nunca há "result" órfão nem entrada extra.
+    expect(entries.map((e) => e.kind)).toEqual(Array.from({ length: 12 }, () => ['tool', 'tool', 'result']).flat());
+    // Cada resultado volta para a primeira chamada da sua resposta (s<i*2+1>:tc0).
+    const results = entries.filter((e) => e.kind === 'result');
+    for (let i = 0; i < 12; i++) {
+      expect(results[i]).toMatchObject({ text: `r${i}`, toolUseId: `s${i * 2 + 1}:tc0` });
+    }
+  });
 });
 
 describe('AntigravitySource & AntigravityHistory', () => {
