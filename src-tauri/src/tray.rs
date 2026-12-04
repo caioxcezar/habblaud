@@ -375,12 +375,6 @@ pub fn setup_tray(
                 }
             }
             MENU_RESTART => {
-                // Servidor externo respondendo: o app não consegue reiniciá-lo. A guarda vem antes de marcar
-                // `restarting` para não bloquear reinícios futuros. Sem servidor nenhum, o reinício sobe o do app.
-                if !server_for_menu.is_owned() && check_health(server_for_menu.port()) {
-                    return;
-                }
-
                 if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
                     return;
                 }
@@ -390,7 +384,11 @@ pub fn setup_tray(
                 let ctrl = controls_for_menu.clone();
                 ctrl.sync_with_health(&srv, None);
                 thread::spawn(move || {
-                    if srv.restart().is_ok() {
+                    // A sondagem de `/api/health` faz I/O e fica nesta thread, fora do callback da bandeja. Com um
+                    // servidor externo respondendo, o app não consegue reiniciá-lo: só libera `restarting` e
+                    // ressincroniza o menu. Sem servidor nenhum, o reinício sobe o do app.
+                    let external = !srv.is_owned() && check_health(srv.port());
+                    if !external && srv.restart().is_ok() {
                         reload_main_window(&handle, &srv);
                     }
                     ctrl.restarting.store(false, Ordering::SeqCst);
