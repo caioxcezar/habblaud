@@ -361,12 +361,13 @@ pub fn setup_tray(
                 }
             }
             MENU_RESTART => {
-                if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
+                // Servidor externo (não gerenciado): o reinício não faria nada útil, e não devemos marcar
+                // `restarting` antes de saber disso — isso bloquearia reinícios futuros legítimos.
+                if !server_for_menu.is_owned() {
                     return;
                 }
 
-                // Servidor externo (não gerenciado): o reinício não faria nada útil.
-                if !server_for_menu.is_owned() {
+                if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
                     return;
                 }
 
