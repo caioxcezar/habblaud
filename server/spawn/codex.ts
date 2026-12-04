@@ -292,6 +292,16 @@ export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}):
   };
 }
 
+/** Usa a confirmação do app-server enquanto o rollout ainda descreve um turno anterior. */
+export function managedApprovalSnapshot(state: ManagedApproval, observedAt: number | undefined, controlsAvailable: boolean) {
+  const effective = state.effective;
+  return {
+    ...(effective && (observedAt === undefined || observedAt < effective.turnRequestedAt)
+      ? { permissionMode: effective.policy } : {}),
+    ...(controlsAvailable ? { approvalChoice: state.desired, approvalPending: state.desired !== state.applied } : {}),
+  };
+}
+
 /** Congela a escolha deste envio e só a marca como ativa após o app-server aceitar o turno. */
 export function runManagedCodexTurn(
   launch: CodexExecRunner,
@@ -301,6 +311,7 @@ export function runManagedCodexTurn(
 ): HeadlessRun {
   if (!state) return launch(job);
   const selection = state.desired;
+  const turnRequestedAt = Date.now();
   const run = launch({
     ...job,
     ...(selection ? { approvalPolicy: selection } : {}),
@@ -308,7 +319,7 @@ export function runManagedCodexTurn(
   void run.started.then((start) => {
     if (!start.ok || !start.approvalPolicy) return;
     state.applied = selection;
-    state.effective = start.approvalPolicy;
+    state.effective = { policy: start.approvalPolicy, turnRequestedAt };
     onApplied();
   });
   return run;
@@ -323,12 +334,17 @@ export function createCodexLauncher(opts: {
     const home = opts.codexHome();
     if (!home) return { ok: false, error: tr('nenhuma conta do Codex encontrada neste computador') };
     const approvalPolicy = isCodexApprovalPolicy(req.permissionChoice) ? req.permissionChoice : undefined;
+    const turnRequestedAt = Date.now();
     const run = opts.run({ codexHome: home, cwd: req.folder, text: req.prompt, ...(approvalPolicy ? { approvalPolicy } : {}) }, files);
     const start = await run.started;
     if (!start.ok) return start;
     opts.host.track('codex', start.id, {
       cwd: req.folder, home,
-      approval: { desired: approvalPolicy ?? null, applied: approvalPolicy ?? null, effective: start.approvalPolicy },
+      approval: {
+        desired: approvalPolicy ?? null,
+        applied: approvalPolicy ?? null,
+        effective: start.approvalPolicy ? { policy: start.approvalPolicy, turnRequestedAt } : undefined,
+      },
     }, run, 'spawn');
     return { ok: true, how: 'cli' };
   };

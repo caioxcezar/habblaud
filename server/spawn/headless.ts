@@ -30,7 +30,7 @@ export const OWN_PID_MEMORY_MS = 10 * 60_000;
 export interface ManagedApproval {
   desired: CodexApprovalPolicy | null;
   applied: CodexApprovalPolicy | null;
-  effective?: string;
+  effective?: { policy: string; turnRequestedAt: number };
 }
 
 export interface HeldConversation {

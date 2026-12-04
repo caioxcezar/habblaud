@@ -14,7 +14,8 @@ do meio (0.**3**.0).
 
 - **Permissões no Novo agente.** Escolha o modo de permissão do Claude Code pelo CLI ou a política de aprovação do
   Codex. A gaveta mostra a configuração em vigor e permite agendar uma política para o próximo turno do Codex
-  criado pelo Habblaud. (#125, #126)
+  criado pelo Habblaud. Ao retomar a conversa pelo CLI, a gaveta acompanha a política registrada no novo turno.
+  (#125, #126)
 
 - **Começar do zero.** Agentes do Codex e do Antigravity criados pelo Habblaud podem iniciar uma nova conversa com a
   próxima mensagem sem trocar de personagem ou pasta. O turno atual termina normalmente e a gaveta dá acesso à

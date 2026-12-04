@@ -57,7 +57,7 @@ import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
-import { createCodexExecRunner, createCodexLauncher, runManagedCodexTurn, type CodexExecRunner } from './spawn/codex';
+import { createCodexExecRunner, createCodexLauncher, managedApprovalSnapshot, runManagedCodexTurn, type CodexExecRunner } from './spawn/codex';
 import { CodexExecBridge } from './spawn/codex-bridge';
 import { HeadlessHost, type HeldConversation } from './spawn/headless';
 import type { HeadlessOutcome } from './spawn/headless-run';
@@ -432,13 +432,10 @@ function setApprovalPolicy(body: unknown): boolean {
   return true;
 }
 
-function approvalState(a: AgentInfo) {
+function approvalState(a: AgentInfo, observedAt: number | undefined) {
   const state = a.kind === 'main' && a.provider === 'codex' ? heldAgent(a)?.approval : undefined;
   if (!state) return;
-  return {
-    ...(state.effective ? { permissionMode: state.effective } : {}),
-    ...(codexPolicyControlsAvailable() ? { approvalChoice: state.desired, approvalPending: state.desired !== state.applied } : {}),
-  };
+  return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable());
 }
 
 const messages = config.messages

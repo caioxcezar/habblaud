@@ -127,17 +127,17 @@ describe('app-server do Codex (binário de teste)', () => {
   });
 
   it.runIf(FAKE_RUNS)('a mudança durante o turno fica pendente e o próximo turno usa a escolha', async () => {
-    const state: ManagedApproval = { applied: 'untrusted', desired: 'untrusted', effective: 'untrusted' };
+    const state: ManagedApproval = { applied: 'untrusted', desired: 'untrusted' };
     const inFlight = runManagedCodexTurn(runner(), job({ thread: OLD }), state, () => {});
     state.desired = 'on-request';
     expect(await inFlight.started).toMatchObject({ ok: true, approvalPolicy: 'untrusted' });
     expect(await inFlight.finished).toMatchObject({ ok: true });
-    expect(state).toEqual({ applied: 'untrusted', desired: 'on-request', effective: 'untrusted' });
+    expect(state).toEqual({ applied: 'untrusted', desired: 'on-request', effective: { policy: 'untrusted', turnRequestedAt: expect.any(Number) } });
 
     const next = runManagedCodexTurn(runner(), job({ thread: OLD }), state, () => {});
     expect(await next.started).toMatchObject({ ok: true, approvalPolicy: 'on-request' });
     expect(await next.finished).toMatchObject({ ok: true });
-    expect(state).toEqual({ applied: 'on-request', desired: 'on-request', effective: 'on-request' });
+    expect(state).toEqual({ applied: 'on-request', desired: 'on-request', effective: { policy: 'on-request', turnRequestedAt: expect.any(Number) } });
   });
 
   it.runIf(FAKE_RUNS)('se a política for recusada, a instrução não chega ao turno nem à fila', async () => {

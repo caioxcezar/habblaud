@@ -379,6 +379,7 @@ export interface CodexState {
   mode?: HistoryMode;
   model?: string;
   approvalPolicy?: string;
+  approvalPolicyAt?: number;
   gitBranch?: string;
   /** Primeira instrução (título da sessão), já mascarada e cortada. */
   title?: string;
@@ -490,15 +491,17 @@ function firstLine(s: string, max = 140): string | undefined {
 class RolloutLineParser {
   readonly out: CodexLineResult;
   private readonly withActivities: boolean;
+  private readonly at: number;
 
   constructor(
     private readonly s: CodexState,
     private readonly ctx: CodexParseContext,
     private readonly j: Rec,
-    private readonly at: number,
+    private readonly timestamp: number | undefined,
   ) {
     this.withActivities = ctx.activities !== false;
-    this.out = { activities: [], signals: [], changed: false, at };
+    this.at = timestamp ?? ctx.now;
+    this.out = { activities: [], signals: [], changed: false, at: this.at };
   }
 
   /**
@@ -567,8 +570,9 @@ class RolloutLineParser {
   private settings(settings: Record<string, unknown> | undefined): void {
     this.model(settings?.model);
     const approval = codexPolicyName(settings?.approval_policy);
-    if (!approval || approval === this.s.approvalPolicy) return;
+    if (!approval) return;
     this.s.approvalPolicy = approval;
+    this.s.approvalPolicyAt = this.timestamp;
     this.changed();
   }
 
@@ -925,7 +929,7 @@ export function parseRolloutLine(state: CodexState, raw: string, ctx: CodexParse
     if (state.firstAt === undefined || at < state.firstAt) state.firstAt = at;
     if (state.lastAt === undefined || at > state.lastAt) state.lastAt = at;
   }
-  const p = new RolloutLineParser(state, ctx, r, at ?? ctx.now);
+  const p = new RolloutLineParser(state, ctx, r, at);
   try {
     p.run();
   } catch {
