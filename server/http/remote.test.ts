@@ -306,6 +306,7 @@ async function start(allow: RemoteFeature[] = ['permissions'], hostCodex = false
   const spawn = new SpawnService({
     hostCodex: hostCodex ? { available: () => true, launch: async () => ({ ok: true, how: 'cli' }) } : undefined,
   });
+  let holdMin: number | null = null;
   const api = createApiHandler({
     office,
     hub,
@@ -336,7 +337,11 @@ async function start(allow: RemoteFeature[] = ['permissions'], hostCodex = false
       worldCalls.push(`${req.method} ${url.pathname}`);
       sendJson(res, 200, { ok: true });
     },
-    serverSettings: () => ({ docker: false, settings: [{ name: 'HABBLAUD_PORT', source: 'default', value: '4747' }] }),
+    serverSettings: () => ({ docker: false, settings: [
+      { name: 'HABBLAUD_PORT', source: 'default', value: '4747' },
+      { name: 'HABBLAUD_HOLD_MIN', source: holdMin === null ? 'default' : 'saved', value: String(holdMin ?? 120) },
+    ] }),
+    setHoldMin: (value) => { holdMin = value; },
   });
   const guard = createRequestGuard();
   const gate = createRemoteGate({ config: CFG, sessions: new RemoteSessions(SECRET, CFG), secure: false });
@@ -503,6 +508,25 @@ describe('porta remota', () => {
     expect(JSON.parse(local.body).settings[0]).toEqual({ name: 'HABBLAUD_PORT', source: 'default', value: '4747' });
     expect((await request(s.localBase, '/api/server-settings', { headers: { Host: '192.168.0.10:4747' } })).status).toBe(403);
     expect((await request(s.localBase, '/api/server-settings', { method: 'POST', body: {} })).status).toBe(405);
+  });
+
+  it('edita somente o tempo do Novo agente, exige minutos válidos e recusa escrita remota', async () => {
+    const s = await start(['permissions', 'messages', 'terminal', 'spawn']);
+    const cookie = await login(s.remoteBase);
+    const path = '/api/server-settings/HABBLAUD_HOLD_MIN';
+    const put = (value: unknown) => ({ method: 'PUT', body: { value } });
+    expect((await request(s.remoteBase, path, { ...put(5), headers: { Cookie: cookie, Host: 'localhost' } })).status).toBe(403);
+    expect((await request(s.localBase, path, { ...put(5), headers: { Host: '192.168.0.10:4747' } })).status).toBe(403);
+    expect((await request(s.localBase, '/api/server-settings/HABBLAUD_TERMINAL', put(1))).status).toBe(400);
+    for (const invalid of [0, 1441, 5.5, '5', undefined]) {
+      expect((await request(s.localBase, path, put(invalid))).status).toBe(400);
+    }
+    const saved = await request(s.localBase, path, put(5));
+    expect(saved.status).toBe(200);
+    expect(JSON.parse(saved.body).settings[1]).toMatchObject({ source: 'saved', value: '5' });
+    const reset = await request(s.localBase, path, put(null));
+    expect(reset.status).toBe(200);
+    expect(JSON.parse(reset.body).settings[1]).toMatchObject({ source: 'default', value: '120' });
   });
 
   it('novo agente: só com spawn liberado no celular; o auxiliar do host nunca pela porta remota', async () => {

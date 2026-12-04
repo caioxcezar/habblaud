@@ -4,17 +4,18 @@
 // turno e não daria para mandar a instrução seguinte pela caixa de mensagens.
 //
 // O host lembra cada conversa que o Habblaud começou ou retomou:
-// - `holds`: ela continua no escritório (ociosa) por HOLD_MS depois do último turno; a fonte pergunta isso quando o
+// - `holds`: ela continua no escritório (ociosa) pelo tempo configurado depois do último turno; a fonte pergunta isso quando o
 //   lock some;
 // - `busy`: um turno rodado daqui ainda não terminou (um por vez: dois processos escreveriam na mesma conversa);
 // - `isOwnPid`: o PID é de um turno do Habblaud (a trava dele não conta como conversa aberta num `agy` de fora);
 // - `track`: registra um turno (o do pedido inicial ou o de uma mensagem) e avisa no fim (`onFinished`), para o
 //   escritório contar no agente o que a página não vê (erro do turno, ações negadas).
 // Fica só na memória: reiniciar o Habblaud esquece as conversas (elas continuam salvas no Codex e reabrem pelo CLI).
+import { HOLD_SETTING } from '../../shared/server-settings';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
 /** Quanto a conversa fica no escritório depois do último turno rodado daqui. */
-export const HOLD_MS = 2 * 3600_000;
+export const HOLD_MS = HOLD_SETTING.fallback * 60_000;
 /** Teto de conversas lembradas (as mais antigas saem). */
 const MAX_HELD = 50;
 
@@ -36,8 +37,10 @@ export interface HeldConversation {
   home: string;
   /** Turno rodado daqui ainda em andamento. */
   running: boolean;
-  /** Fica no escritório até esta hora (depois do último turno). */
-  until: number;
+  /** Fim do último turno. */
+  finishedAt?: number;
+  /** A conversa já saiu do escritório. Retemos o fim do turno para filtrar sinais antigos. */
+  expired?: true;
 }
 
 /** Por que o turno rodou: o pedido do Novo agente ou uma mensagem da caixa. */
@@ -57,15 +60,29 @@ export class HeadlessHost {
   /** PID → até quando conta como do Habblaud (Infinity = rodando). */
   private readonly pids = new Map<number, number>();
   private readonly now: () => number;
-  private readonly holdMs: number;
+  private holdMs: number;
 
   constructor(private readonly opts: HeadlessHostOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.holdMs = opts.holdMs ?? HOLD_MS;
   }
 
+  setHoldMs(holdMs: number): void {
+    const now = this.now();
+    for (const c of this.held.values()) this.expire(c, now);
+    this.holdMs = holdMs;
+    for (const c of this.held.values()) this.expire(c, now);
+  }
+
+  /** Fim do último turno de uma conversa liberada, para as fontes descartarem sinais antigos de presença. */
+  expiredTurnAt(provider: HeadlessProvider, id: string, home: string): number | undefined {
+    const c = this.held.get(key(provider, id));
+    if (!c || c.home !== home) return undefined;
+    return this.expire(c, this.now()) ? c.finishedAt : undefined;
+  }
+
   /**
-   * Registra um turno de uma conversa (já com o id conhecido): ela fica ocupada até o fim e no escritório por HOLD_MS
+   * Registra um turno de uma conversa (já com o id conhecido): ela fica ocupada até o fim e no escritório pelo tempo configurado
    * depois disso. Devolve o próprio `run`.
    */
   track<R extends TrackedTurn>(provider: HeadlessProvider, id: string, info: { cwd: string; home: string }, run: R, kind: HeadlessTurnKind): R {
@@ -75,10 +92,11 @@ export class HeadlessHost {
       void run.finished.finally(() => this.pids.set(pid, this.now() + OWN_PID_MEMORY_MS));
     }
     const k = key(provider, id);
-    const c: HeldConversation = this.held.get(k) ?? { provider, id, cwd: info.cwd, home: info.home, running: false, until: 0 };
+    const c: HeldConversation = this.held.get(k) ?? { provider, id, cwd: info.cwd, home: info.home, running: false };
     c.cwd = info.cwd;
     c.home = info.home;
     c.running = true;
+    delete c.expired;
     this.held.delete(k);
     this.held.set(k, c);
     this.prune();
@@ -89,13 +107,11 @@ export class HeadlessHost {
     return run;
   }
 
-  /** A conversa é do Habblaud e continua no escritório (rodando ou dentro do HOLD_MS). `home` confere a conta. */
+  /** A conversa é do Habblaud e continua no escritório (rodando ou dentro do prazo). `home` confere a conta. */
   holds(provider: HeadlessProvider, id: string, home?: string): boolean {
     const c = this.held.get(key(provider, id));
     if (!c || (home !== undefined && c.home !== home)) return false;
-    if (c.running || this.now() < c.until) return true;
-    this.held.delete(key(provider, id));
-    return false;
+    return !this.expire(c, this.now());
   }
 
   /** Ids das conversas que o Habblaud segura agora numa conta (`home`). */
@@ -131,16 +147,21 @@ export class HeadlessHost {
 
   private finish(k: string, c: HeldConversation, o: HeadlessOutcome, kind: HeadlessTurnKind): void {
     c.running = false;
-    c.until = this.now() + this.holdMs;
+    c.finishedAt = this.now();
     if (this.held.get(k) !== c) return;
     this.opts.onFinished?.(c, o, kind);
   }
 
+  private expire(c: HeldConversation, now: number): boolean {
+    if (!c.running && c.finishedAt !== undefined && now - c.finishedAt >= this.holdMs) c.expired = true;
+    return c.expired === true;
+  }
+
   private prune(): void {
     const now = this.now();
-    for (const [k, c] of this.held) if (!c.running && now >= c.until && c.until) this.held.delete(k);
     while (this.held.size > MAX_HELD) {
-      const oldest = [...this.held].find(([, c]) => !c.running);
+      const entries = [...this.held];
+      const oldest = entries.find(([, c]) => this.expire(c, now)) ?? entries.find(([, c]) => !c.running);
       if (!oldest) break;
       this.held.delete(oldest[0]);
     }

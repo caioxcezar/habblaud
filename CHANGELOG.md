@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Tempo de ociosidade do Novo agente.** Em **Configurações › Servidor**, ajuste quantos minutos as conversas do
+  Codex e do Antigravity ficam no escritório após o último turno. O valor é salvo no servidor e vale na hora para as
+  conversas já ociosas.
+
 ### Alterado
 
 - **Escritório mais leve.** O ritmo de desenho acompanha o movimento e o foco da janela, e a opção **Economia de energia**

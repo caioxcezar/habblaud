@@ -122,6 +122,22 @@ describe('AntigravitySource.closedConversation', () => {
     s.source.stop();
   });
 
+  it('encerra na hora a conversa liberada mesmo quando o transcript ainda é recente e não há travas', () => {
+    let finishedAt: number | undefined;
+    const s = setup('antigravity-cli', { readLocks: () => null, expiredTurnAt: () => finishedAt });
+    s.source.applyHookEvent('antigravity-cli', { hookEventName: 'PreInvocation', conversationId: CONV, cwd: s.repo });
+    s.source.poll();
+    expect(s.office.get(s.agentId)?.status).toBe('working');
+    s.source.finishTurn(CONV);
+    expect(s.office.get(s.agentId)?.status).toBe('idle');
+    finishedAt = s.advance(1_000);
+    s.advance(60_000);
+    s.source.poll();
+    expect(s.office.get(s.agentId)?.status).toBe('offline');
+    s.source.poll();
+    expect(s.office.get(s.agentId)?.status).toBe('offline');
+  });
+
   it('nunca: conversa do App, Docker ou agente desconhecido', () => {
     const app = setup('antigravity', { readLocks: () => new Map(), isAlive: () => false });
     app.source.applyHookEvent('antigravity', { hookEventName: 'Stop', conversationId: CONV, cwd: app.repo }, { pid: OTHER });

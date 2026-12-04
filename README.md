@@ -780,7 +780,9 @@ since the numbers were collected shows up as **—** until new numbers arrive.
 ## Configuration
 
 Everything works without configuring anything. If you need to adjust something, use environment variables. **Settings ›
-Server** shows each one with the value in use and where it came from (only on the computer itself, at `localhost`):
+Server** shows the values in use and where they came from (only on the computer itself, at `localhost`).
+Under **New Agent**, edit `HABBLAUD_HOLD_MIN` to recalculate how long existing idle conversations stay in the office, measured from their last completed turn.
+The value saved in `<dataDir>/settings.json` takes precedence over the environment variable. **Reset to default** clears the saved value and restores the environment value or 120 minutes.
 
 | Variable | Default | What for |
 | --- | --- | --- |
@@ -804,6 +806,7 @@ Server** shows each one with the value in use and where it came from (only on th
 | `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | on | `0` turns Antigravity off in the office. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | automatic detection | Antigravity folders, comma-separated (instead of `~/.gemini/antigravity*`); one account per folder. |
+| `HABBLAUD_HOLD_MIN` | `120` | How many minutes New Agent conversations from Codex and Antigravity stay in the office after their last turn (1–1440). |
 | `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Inactivity timeout (seconds, minimum 60) for Antigravity sessions when neither presence locks nor host PIDs are visible (e.g. Docker or Antigravity App). |
 | `HABBLAUD_ANTIGRAVITY_MENSAGENS` | on (with messages) | `0` turns off only messages to `agy` conversations (`agy --conversation <id> -p`). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | How often (seconds) the server reads agy's `/usage` (minimum 60); `0` turns it off (the statusline remains). |

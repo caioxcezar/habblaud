@@ -18,6 +18,7 @@ export interface ServerSettingRow {
   literal: boolean;
   source: ServerSettingSource;
   secret: boolean;
+  editable?: true;
   /** A linha para definir a variável, pronta para copiar (segredos saem vazios). */
   line: string;
 }
@@ -45,6 +46,7 @@ export function serverSettingSections(resp: ServerSettingsResponse, filter = '')
       literal,
       source: v.source,
       secret,
+      ...(def.editable ? { editable: true } : {}),
       line: `${def.name}=${secret || v.value === undefined ? '' : v.value}`,
     };
     if (q && !`${row.name} ${row.desc} ${row.value}`.toLowerCase().includes(q)) continue;
@@ -58,6 +60,6 @@ export function serverSettingSections(resp: ServerSettingsResponse, filter = '')
 /** O aviso no topo do modal: como mudar uma variável. */
 export function serverSettingsIntro(docker: boolean): string {
   return docker
-    ? tr('Estas opções são lidas quando o Habblaud inicia. Para mudar uma, edite o .env na pasta do Habblaud e rode npm run docker:up de novo.')
-    : tr('Estas opções são lidas quando o Habblaud inicia. Para mudar uma, defina a variável no ambiente e reinicie o Habblaud.');
+    ? tr('As opções somente leitura são lidas quando o Habblaud inicia. Para mudá-las, edite o .env na pasta do Habblaud e rode npm run docker:up de novo.')
+    : tr('As opções somente leitura são lidas quando o Habblaud inicia. Para mudá-las, defina a variável no ambiente e reinicie o Habblaud.');
 }

@@ -8,9 +8,13 @@ import { discoverClaudeDirs } from './accounts/detect';
 import { parseAllowedHosts } from './http/guard';
 import { parseRemoteConfig, type RemoteConfig } from './http/remote';
 import { parseGithubRepo } from './updates/checker';
+import { HOLD_SETTING, isHoldMinutes } from '../shared/server-settings';
+import { log } from './log';
 import { tr } from '../shared/i18n';
 
 export interface ServerConfig {
+  holdMin: number;
+  holdMinSource: 'env' | 'default';
   port: number;
   host: string;
   /** `--dev`: Vite em middleware mode (HMR) no mesmo servidor. */
@@ -258,7 +262,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
   const host = listen.host;
   const pkg = readPackage(rootDir);
   const remote = parseRemoteConfig(env, inDocker);
+  const rawHoldMin = env.HABBLAUD_HOLD_MIN?.trim();
+  const holdMin = rawHoldMin && /^\d+$/.test(rawHoldMin) ? Number(rawHoldMin) : NaN;
+  const validHoldMin = isHoldMinutes(holdMin);
+  if (rawHoldMin && !validHoldMin) {
+    log.warn(tr('HABBLAUD_HOLD_MIN inválida; usando o padrão de {0} minutos.', [HOLD_SETTING.fallback]));
+  }
   return {
+    holdMin: validHoldMin ? holdMin : HOLD_SETTING.fallback,
+    holdMinSource: validHoldMin ? 'env' : 'default',
     port: Number.isFinite(port) && port > 0 && port < 65536 ? port : 4747,
     host,
     dev,

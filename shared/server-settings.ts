@@ -3,9 +3,15 @@
 // server/settings/view.ts) e para a página (client/src/ui/server-settings.ts); um teste confere que toda variável lida
 // pelo código do servidor está aqui ou em SERVER_INTERNAL_VARS.
 //
-// Nesta versão tudo é somente leitura: as variáveis só valem quando o Habblaud inicia. Descrições e padrões são funções
+// Descrições e padrões são funções
 // para o texto sair no idioma em uso na hora de mostrar (o catálogo é carregado antes do idioma ser escolhido).
 import { tr } from './i18n';
+
+export const HOLD_SETTING = { name: 'HABBLAUD_HOLD_MIN', min: 1, max: 1440, fallback: 120 } as const;
+
+export function isHoldMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= HOLD_SETTING.min && value <= HOLD_SETTING.max;
+}
 
 export type ServerSettingGroup = 'network' | 'sessions' | 'remote' | 'sources' | 'spawn' | 'programs' | 'data' | 'world';
 
@@ -18,6 +24,7 @@ export interface ServerSettingDef {
   def: () => string;
   /** Segredo: o valor nunca sai do servidor; a página só sabe se está definido. */
   secret?: true;
+  editable?: true;
 }
 
 /** Ordem e títulos dos grupos no modal. */
@@ -142,6 +149,13 @@ export const SERVER_SETTINGS: readonly ServerSettingDef[] = [
   },
   // Novo agente
   {
+    name: HOLD_SETTING.name,
+    group: 'spawn',
+    desc: () => tr('Tempo em minutos que as conversas do Novo agente (Codex e Antigravity) ficam no escritório depois do último turno.'),
+    def: () => String(HOLD_SETTING.fallback),
+    editable: true,
+  },
+  {
     name: 'HABBLAUD_ATTACHMENTS_DIR',
     group: 'spawn',
     desc: () => tr('Onde ficam os anexos enviados pelo Novo agente.'),
@@ -224,7 +238,7 @@ export const SERVER_INTERNAL_VARS: readonly string[] = [
 ];
 
 /** De onde veio o valor em uso. */
-export type ServerSettingSource = 'env' | 'default';
+export type ServerSettingSource = 'env' | 'default' | 'saved';
 
 /** Uma variável como o servidor a vê agora (GET /api/server-settings). */
 export interface ServerSettingValue {

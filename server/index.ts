@@ -75,6 +75,7 @@ import { OwnerSocial } from './world/social';
 import { BuildingTokens } from './world/tokens';
 import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
+import { ServerSettingsStore } from './settings/store';
 import { serverSettingsView } from './settings/view';
 
 const config = loadConfig();
@@ -90,6 +91,7 @@ if (!config.inDocker) {
 const legacyEnv = legacyEnvWarning(Object.keys(process.env));
 if (legacyEnv) log.warn(legacyEnv);
 
+const serverSettings = new ServerSettingsStore(join(config.dataDir, 'settings.json'));
 const names = new NameStore(join(config.dataDir, 'names.json'));
 names.load();
 // Nomes de sala escolhidos pelo usuário (botão direito > Renomear).
@@ -170,6 +172,7 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 // registro de mensagens conta). Um turno curto pode terminar antes de a fonte ler o rollout pela primeira vez.
 const spawnNotices = new Map<string, { c: Readonly<HeldConversation>; o: HeadlessOutcome; at: number }>();
 const headless = new HeadlessHost({
+  holdMs: (serverSettings.holdMin ?? config.holdMin) * 60_000,
   onFinished: (c, o, kind) => {
     if (c.provider === 'antigravity') antigravity?.finishTurn(c.id);
     if (kind !== 'spawn') return;
@@ -198,7 +201,15 @@ function publishSpawnNotices(): void {
   }
 }
 const codex = codexDirs.length
-  ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home, held: (configDir) => headless.heldIds('codex', configDir) })
+  ? new CodexSource({
+      accounts,
+      office,
+      dirs: codexDirs,
+      env: process.env,
+      home: config.home,
+      held: (configDir) => headless.heldIds('codex', configDir),
+      expiredTurnAt: (configDir, id) => headless.expiredTurnAt('codex', id, configDir),
+    })
   : undefined;
 if (codex) agents.add(codex);
 const antigravityDirs = config.antigravity ? discoverAntigravityDirs(process.env, config.home) : [];
@@ -213,6 +224,7 @@ const antigravity = antigravityDirs.length
       usageFile: join(config.usageDir, 'antigravity-quota.json'),
       prefixCacheDir: join(config.dataDir, 'antigravity-prefix'),
       held: (configDir) => headless.heldList('antigravity', configDir),
+      expiredTurnAt: (configDir, id) => headless.expiredTurnAt('antigravity', id, configDir),
     })
   : undefined;
 if (antigravity) agents.add(antigravity);
@@ -423,7 +435,7 @@ const messages = config.messages
       antigravity:
         agyPrompt && antigravity
           ? {
-              // Turno numa conversa do Novo agente: o host a segura por mais HOLD_MS depois dele.
+              // Turno numa conversa do Novo agente: o host a segura por mais um prazo de ociosidade depois dele.
               run: Object.assign(
                 (job: AgyPromptJob) => {
                   const run = agyPrompt(job);
@@ -567,7 +579,19 @@ const api = createApiHandler({
   fullView,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
   modInstall: modService ? createModRoutes(modService) : undefined,
-  serverSettings: () => serverSettingsView(config),
+  serverSettings: () => serverSettingsView(config, process.env, serverSettings.holdMin),
+  setHoldMin: (value) => {
+    serverSettings.setHoldMin(value);
+    headless.setHoldMs((serverSettings.holdMin ?? config.holdMin) * 60_000);
+    hub.serverSettingsChanged();
+    for (const source of [codex, antigravity]) {
+      try {
+        source?.poll();
+      } catch (err) {
+        log.warn(tr('Falha ao atualizar as conversas do Novo agente ({0}).', [errMsg(err)]));
+      }
+    }
+  },
 });
 
 const server = http.createServer();

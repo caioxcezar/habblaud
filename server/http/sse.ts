@@ -1,5 +1,5 @@
 // Transmissão em tempo real (Server-Sent Events) em GET /api/stream.
-// Eventos nomeados: snapshot | feed | notice (o `data` é o JSON do protocolo em shared/types.ts).
+// Eventos nomeados: snapshot | feed | notice | server-settings (o `data` é o JSON do protocolo em shared/types.ts).
 // Snapshots saem com throttle (~200 ms); feed e avisos vão em lote logo depois do snapshot.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { OfficeSnapshot } from '../../shared/types';
@@ -134,6 +134,10 @@ export class Hub {
     return { ...this.flush(), serverTime: Date.now() };
   }
 
+  serverSettingsChanged(): void {
+    this.writeAll(frame('server-settings', null), () => '');
+  }
+
   private schedule(): void {
     if (this.timer) return;
     const wait = Math.max(0, this.lastFlush + this.throttleMs - Date.now());
@@ -156,7 +160,8 @@ export class Hub {
         c.destroy();
         continue;
       }
-      c.write(redactedChunk && this.redacted.has(c) ? redactedChunk() : chunk);
+      const data = redactedChunk && this.redacted.has(c) ? redactedChunk() : chunk;
+      if (data) c.write(data);
     }
   }
 }
