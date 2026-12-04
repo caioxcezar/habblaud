@@ -83,6 +83,7 @@ export interface ApiDeps {
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
   codexExecBridge?: CodexExecBridge;
+  setApprovalPolicy?: (body: unknown) => boolean;
   /** Pastas sugeridas no "Novo agente" (GET /api/spawn/folders; spawn/folders.ts): projetos recentes. */
   spawnFolders?: () => Promise<SpawnFolder[]>;
   /** Anexos do "Novo agente" (POST /api/spawn/attachments; spawn/attachments.ts). */
@@ -553,6 +554,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       if (!spawn) sendJson(res, 403, { error: tr('novo agente pelo escritório desligado') });
       else if (!trusted(req, 'spawn')) sendJson(res, 403, { error: denied(req, tr('agentes novos só são abertos pelo próprio computador (http://localhost)')) });
       else if (path === '/api/spawn' && isRead) sendJson(res, 200, {
+        permissionChoices: isRemote(req) ? { claude: spawn.permissionChoices().claude } : spawn.permissionChoices(),
         available: spawn.available(), mode: spawn.mode(), providers: spawn.providers().filter((p) => p !== 'codex' || !isRemote(req)),
       });
       else if (path === '/api/spawn/folders') {
@@ -685,8 +687,9 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else if (path === '/api/host/spawn/poll') {
         readJson(req)
           .then((body) => {
-            const codex = (body as { codex?: unknown } | null)?.codex === true ? deps.codexExecBridge?.poll() : undefined;
-            sendJson(res, 200, { spawns: spawn.poll(), ...(codex ? { codex } : {}) });
+            const caps = body as { codex?: unknown; codexApprovalPolicy?: unknown; claudePermissionMode?: unknown } | null;
+            const codex = caps?.codex === true ? deps.codexExecBridge?.poll(caps.codexApprovalPolicy === true) : undefined;
+            sendJson(res, 200, { spawns: spawn.poll(caps?.claudePermissionMode === true), ...(codex ? { codex } : {}) });
           })
           .catch((err) => fail(res, err));
       } else {
@@ -708,6 +711,13 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
         });
       } else if (!trusted(req, 'messages')) {
         sendJson(res, 403, { error: denied(req, tr('mensagens só são mandadas pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
+      } else if (path === '/api/messages/approval-policy') {
+        if (isRemote(req)) sendJson(res, 403, { error: tr('a política de aprovação só pode ser alterada pelo próprio computador') });
+        else if (method !== 'POST') methodNotAllowed(res, 'POST');
+        else readJson(req).then((body) => {
+          if (deps.setApprovalPolicy?.(body)) sendJson(res, 200, { ok: true });
+          else sendJson(res, 409, { error: tr('a política de aprovação deste agente não pôde ser alterada') });
+        }).catch((err) => fail(res, err));
       } else {
         deps.messages(req, res, path);
       }

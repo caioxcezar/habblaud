@@ -23,6 +23,7 @@ import { isClaudeDir } from '../server/accounts/detect';
 import { createCodexQueueRunner, findCodexBin, THREAD_ID, type CodexQueueResult, type CodexQueueRunner } from '../server/messages/codex';
 import { tr } from '../shared/i18n';
 import { MESSAGE_MAX } from '../shared/messages';
+import { isCodexApprovalPolicy } from '../shared/permission-options';
 import { createCliRunner, createOpener, folderProblem, launch, parseProvider, parseSpawn, type CliRunner, type Opener, type SpawnHow } from '../server/spawn/spawn';
 import { createCodexExecRunner, type CodexExecRunner } from '../server/spawn/codex';
 import { runnableClaudeBin } from '../server/claude-bin';
@@ -229,7 +230,7 @@ export async function spawnRound(
   cli?: CliRunner,
   codex?: { exec: CodexExecRunner; once?: boolean },
 ): Promise<RoundResult> {
-  const polled = await post('/api/host/spawn/poll', codex ? { codex: true } : {});
+  const polled = await post('/api/host/spawn/poll', { ...(codex ? { codex: true, codexApprovalPolicy: true } : {}), ...(cli ? { claudePermissionMode: true } : {}) });
   if (!polled) return { state: 'down' };
   const list = rec(polled.json)?.spawns;
   if (polled.status !== 200 || !Array.isArray(list)) return { state: 'refused', status: polled.status };
@@ -251,7 +252,7 @@ export async function spawnRound(
     let r: { ok: true; how: SpawnHow; note?: string } | { ok: false; error: string };
     try {
       const paths = write(id, files);
-      r = await launch({ folder: req.folder, prompt: promptWithAttachments(req.prompt, paths) }, open, cli);
+      r = await launch({ ...req, prompt: promptWithAttachments(req.prompt, paths) }, open, cli);
     } catch (err) {
       r = { ok: false, error: String((err as Error)?.message ?? err) };
     }
@@ -291,6 +292,8 @@ async function codexTurn(
   // A retomada leva o texto da caixa de mensagens, validado com o limite dela no servidor.
   const req = parseSpawn(turn.thread === undefined ? turn : { folder: turn.folder });
   if ('error' in req) return failStart(req.error);
+  const approvalPolicy = turn.approvalPolicy;
+  if (approvalPolicy !== undefined && !isCodexApprovalPolicy(approvalPolicy)) return failStart(tr('opção de permissão inválida'));
   const { folder } = req;
   const prompt = turn.thread === undefined ? req.prompt : turn.prompt;
   if (typeof prompt !== 'string' || !prompt.trim()) return failStart(tr('o Codex precisa de um pedido'));
@@ -307,10 +310,11 @@ async function codexTurn(
     const badFolder = problem(folder);
     if (badFolder) return failStart(badFolder);
     const text = promptWithAttachments(prompt, files.length ? write(id, files) : []);
-    const run = exec({ codexHome, cwd: folder, text, ...(thread ? { thread } : {}) });
+    const run = exec({ codexHome, cwd: folder, text, ...(thread ? { thread } : {}),
+      ...(approvalPolicy ? { approvalPolicy } : {}) });
     const start = await run.started;
     if (!start.ok) return failStart(start.error);
-    await report({ stage: 'started', ok: true, thread: start.id });
+    await report({ stage: 'started', ok: true, thread: start.id, approvalPolicy: start.approvalPolicy });
     if (!thread) log(spawnedLine(folder, 'cli', files.length));
     const outcome = await run.finished;
     await report({ stage: 'finished', ...outcome });

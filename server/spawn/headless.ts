@@ -11,6 +11,7 @@
 // - `track`: registra um turno (o do pedido inicial ou o de uma mensagem) e avisa no fim (`onFinished`), para o
 //   escritório contar no agente o que a página não vê (erro do turno, ações negadas).
 // Fica só na memória: reiniciar o Habblaud esquece as conversas (elas continuam salvas no Codex e reabrem pelo CLI).
+import type { CodexApprovalPolicy } from '../../shared/permission-options';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
 /** Quanto a conversa fica no escritório depois do último turno rodado daqui. */
@@ -26,6 +27,12 @@ export type TrackedTurn = Pick<HeadlessRun, 'pid'> & { finished: Promise<Headles
 /** PIDs dos turnos que já terminaram continuam reconhecidos como do Habblaud por este tempo (hooks atrasados). */
 export const OWN_PID_MEMORY_MS = 10 * 60_000;
 
+export interface ManagedApproval {
+  desired: CodexApprovalPolicy | null;
+  applied: CodexApprovalPolicy | null;
+  effective?: { policy: string; turnRequestedAt: number };
+}
+
 export interface HeldConversation {
   provider: HeadlessProvider;
   /** Id da conversa (o thread do Codex). */
@@ -36,6 +43,7 @@ export interface HeldConversation {
   home: string;
   /** Turno rodado daqui ainda em andamento. */
   running: boolean;
+  approval?: ManagedApproval;
   /** Fica no escritório até esta hora (depois do último turno). */
   until: number;
 }
@@ -68,7 +76,7 @@ export class HeadlessHost {
    * Registra um turno de uma conversa (já com o id conhecido): ela fica ocupada até o fim e no escritório por HOLD_MS
    * depois disso. Devolve o próprio `run`.
    */
-  track<R extends TrackedTurn>(provider: HeadlessProvider, id: string, info: { cwd: string; home: string }, run: R, kind: HeadlessTurnKind): R {
+  track<R extends TrackedTurn>(provider: HeadlessProvider, id: string, info: { cwd: string; home: string; approval?: ManagedApproval }, run: R, kind: HeadlessTurnKind): R {
     if (run.pid !== undefined) {
       const pid = run.pid;
       this.pids.set(pid, Infinity);
@@ -79,6 +87,7 @@ export class HeadlessHost {
     c.cwd = info.cwd;
     c.home = info.home;
     c.running = true;
+    if (info.approval) c.approval = info.approval;
     this.held.delete(k);
     this.held.set(k, c);
     this.prune();

@@ -1,6 +1,7 @@
 // Leva os turnos do Codex ao auxiliar no host. As duas confirmações mantêm o mesmo contrato do processo local:
 // o thread fica conhecido no começo e ocupado até o fim do turno.
 import { randomUUID } from 'node:crypto';
+import { codexPolicyName, type CodexApprovalPolicy } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { QUEUE_TIMEOUT_MS, THREAD_ID } from '../messages/codex';
 import type { Attachment } from './attachments';
@@ -15,6 +16,7 @@ export interface PolledCodexTurn {
   folder: string;
   prompt: string;
   thread?: string;
+  approvalPolicy?: CodexApprovalPolicy;
   files: Array<{ name: string; type: string; data: string }>;
 }
 
@@ -33,9 +35,14 @@ const record = (v: unknown): Record<string, unknown> | undefined =>
 export class CodexExecBridge {
   private readonly pending = new Map<string, PendingTurn>();
   private seenAt = -Infinity;
+  private supportsPolicy = false;
 
   available(): boolean {
     return Date.now() - this.seenAt < HOST_PRESENCE_MS;
+  }
+
+  supportsPermissionChoice(): boolean {
+    return this.available() && this.supportsPolicy;
   }
 
   run(job: CodexExecJob, files: readonly Attachment[] = []): HeadlessRun {
@@ -45,7 +52,7 @@ export class CodexExecBridge {
     const started = new Promise<HeadlessStart>((resolve) => { start = resolve; });
     const finished = new Promise<HeadlessOutcome>((resolve) => { finish = resolve; });
     const error = tr('o auxiliar do Codex não confirmou a entrega');
-    if (!this.available()) {
+    if (!this.available() || (job.approvalPolicy && !this.supportsPolicy)) {
       start({ ok: false, error });
       finish({ ok: false, error, denied: [] });
       return { started, finished };
@@ -53,6 +60,7 @@ export class CodexExecBridge {
     const request: PolledCodexTurn = {
       id, provider: 'codex', codexHome: job.codexHome, folder: job.cwd, prompt: job.text,
       ...(job.thread ? { thread: job.thread } : {}),
+      ...(job.approvalPolicy ? { approvalPolicy: job.approvalPolicy } : {}),
       files: files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString('base64') })),
     };
     const timeout = setTimeout(() => this.end(id, { ok: false, error, denied: [] }), HOST_PRESENCE_MS).unref();
@@ -60,11 +68,12 @@ export class CodexExecBridge {
     return { started, finished };
   }
 
-  poll(): PolledCodexTurn[] {
+  poll(supportsPolicy = false): PolledCodexTurn[] {
     this.seenAt = Date.now();
+    this.supportsPolicy = supportsPolicy;
     const turns: PolledCodexTurn[] = [];
     for (const [id, entry] of this.pending) {
-      if (!entry.request) continue;
+      if (!entry.request || (!supportsPolicy && entry.request.approvalPolicy)) continue;
       turns.push(entry.request);
       entry.request = undefined;
       clearTimeout(entry.timeout);
@@ -88,7 +97,8 @@ export class CodexExecBridge {
         this.end(id, { ok: false, error, denied: [] });
       } else if (typeof r.thread === 'string' && THREAD_ID.test(r.thread) && (!entry.thread || entry.thread.toLowerCase() === r.thread.toLowerCase())) {
         entry.active = true;
-        entry.started({ ok: true, id: r.thread });
+        const approvalPolicy = codexPolicyName(r.approvalPolicy);
+        entry.started({ ok: true, id: r.thread, ...(approvalPolicy ? { approvalPolicy } : {}) });
         clearTimeout(entry.timeout);
         entry.timeout = setTimeout(() => this.end(id, {
           ok: false, error: tr('o auxiliar do computador não confirmou'), denied: [],

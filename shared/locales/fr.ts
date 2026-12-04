@@ -5,6 +5,25 @@ export const FR: Readonly<Record<string, string>> = {
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Bureau virtuel en pixel art qui montre, en temps réel, ce que font vos agents Claude Code.",
 
+  // Seletores de permissão e aprovação
+  "Não foi possível salvar a política de aprovação: {0}": "Impossible d’enregistrer la politique d’approbation : {0}",
+  "Selecione uma política": "Sélectionnez une politique",
+  "Aplica no próximo turno": "S’applique au prochain tour",
+  "Política de aprovação": "Politique d’approbation",
+  "Modo de permissão": "Mode d’autorisation",
+  "Em vigor: {0}": "En vigueur : {0}",
+  "Usar configurações do provedor": "Utiliser les paramètres du fournisseur",
+  "Pendente: {0}": "En attente : {0}",
+  "Altere o modo de permissão no Claude Code.": "Modifiez le mode d’autorisation dans Claude Code.",
+  "Este modo de abertura usa as configurações do provedor.": "Ce mode de lancement utilise les paramètres du fournisseur.",
+  "O app do Claude usa as próprias configurações se for aberto como alternativa.": "Si l’application Claude s’ouvre en dernier recours, elle utilise ses propres paramètres.",
+  "a política de aprovação só pode ser alterada pelo próprio computador": "la politique d’approbation ne peut être modifiée que depuis cet ordinateur",
+  "a política de aprovação deste agente não pôde ser alterada": "impossible de modifier la politique d’approbation de cet agent",
+  "o Codex não confirmou a política de aprovação escolhida": "Codex n’a pas confirmé la politique d’approbation choisie",
+  "opção de permissão inválida": "option d’autorisation non valide",
+  "o app do Claude não aceita o modo de permissão escolhido na abertura": "l’application Claude ne permet pas d’appliquer le mode d’autorisation choisi au lancement",
+  "este modo de abertura não aceita uma escolha de permissão": "ce mode de lancement ne permet pas de choisir les autorisations",
+
   // client/src/net/store.ts
   "Este pedido já foi respondido.": "Cette demande a déjà reçu une réponse.",
   "Não foi possível responder (erro {0}).": "Impossible de répondre (erreur {0}).",
@@ -275,7 +294,6 @@ export const FR: Readonly<Record<string, string>> = {
   "Sem terminal no timelapse: a conversa é a de agora, não a do momento reproduzido.": "Pas de terminal pendant le timelapse : la conversation est celle de maintenant, pas celle du moment rejoué.",
   "O agente já saiu do escritório.": "L'agent a déjà quitté le bureau.",
   "terminal do Claude Code": "le terminal de Claude Code",
-  "Aprovações": "Validations",
   "Em segundo plano": "En arrière-plan",
   "Renomear sala": "Renommer la salle",
   "Levar a câmera até a sala": "Amener la caméra sur la salle",

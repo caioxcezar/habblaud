@@ -58,8 +58,8 @@ export const R = {
     if (o.threadSource) payload.thread_source = o.threadSource;
     return line('session_meta', payload, o.at ?? Date.now());
   },
-  turnContext(o: { at?: number; cwd?: string; model?: string } = {}): string {
-    return line('turn_context', { cwd: o.cwd ?? '/projetos/loja', model: o.model ?? 'gpt-teste-codex', effort: 'medium', approval_policy: 'on-request' }, o.at ?? Date.now());
+  turnContext(o: { at?: number; cwd?: string; model?: string; approvalPolicy?: string } = {}): string {
+    return line('turn_context', { cwd: o.cwd ?? '/projetos/loja', model: o.model ?? 'gpt-teste-codex', effort: 'medium', approval_policy: o.approvalPolicy ?? 'on-request' }, o.at ?? Date.now());
   },
   taskStarted(turn: string, at = Date.now(), trigger?: string): string {
     const p: Record<string, unknown> = { type: 'task_started', turn_id: turn, started_at: Math.floor(at / 1000), model_context_window: 200_000 };

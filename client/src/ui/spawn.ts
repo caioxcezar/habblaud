@@ -12,6 +12,7 @@ import type { OfficeSnapshot } from '../../../shared/types';
 import type { UiContext } from './context';
 import { DictationButton, dictationAvailable, insertDictation } from './dictation';
 import { h, iconButton, setHidden, setText } from './dom';
+import { permissionChoices } from './permission-options';
 import { ICONS } from './icons';
 
 export const SPAWN_PROMPT_MAX = 8_000;
@@ -172,9 +173,19 @@ export class SpawnPanel {
   private readonly hint: HTMLElement;
   private providers: SpawnProvider[] = ['claude'];
   private provider: SpawnProvider = 'claude';
+  private choices: Partial<Record<SpawnProvider, readonly string[]>> = {};
+  private readonly permissionSelect: HTMLSelectElement;
+  private readonly permissionLabel: HTMLElement;
+  private readonly permissionField: HTMLElement;
+  private readonly permissionHint: HTMLElement;
 
   constructor(private readonly ctx: UiContext) {
     this.providerSeg = h('div', { class: 'ui-seg ui-spawn__providers', role: 'radiogroup', hidden: true, attrs: { 'aria-label': tr('Ferramenta') } });
+    this.permissionSelect = h('select', { class: 'ui-day__select', attrs: { id: 'ui-spawn-permission', 'aria-describedby': 'ui-spawn-permission-hint' } });
+    this.permissionLabel = h('label', { class: 'ui-spawn__label', attrs: { for: 'ui-spawn-permission' }, text: tr('Modo de permissão') });
+    this.permissionHint = h('p', { class: 'ui-rename__hint', attrs: { id: 'ui-spawn-permission-hint' } });
+    this.permissionField = h('div', { class: 'ui-permission-field' }, this.permissionLabel, this.permissionSelect, this.permissionHint);
+    this.renderPermissionChoices();
     this.hint = h('p', { class: 'ui-rename__hint', text: spawnHint('claude') });
     this.folderList = h('div', { class: 'ui-spawn__folders', role: 'radiogroup', attrs: { 'aria-label': tr('Projetos recentes') } });
     this.otherBtn = h('button', { class: 'ui-spawn__other', type: 'button', on: { click: () => this.showOther(true) } }, tr('+ Outra pasta'));
@@ -232,6 +243,7 @@ export class SpawnPanel {
         'div',
         { class: 'ui-set-group ui-spawn__body' },
         this.providerSeg,
+        this.permissionField,
         h('p', { class: 'ui-spawn__label', attrs: { id: 'ui-spawn-folders-label' }, text: tr('Projeto') }),
         this.folderList,
         this.otherBtn,
@@ -265,6 +277,7 @@ export class SpawnPanel {
     // Primeiro com o que o escritório já sabe; a lista do servidor (histórico) chega logo depois.
     if (!this.folders.length) this.setFolders(spawnFolders(this.ctx.store.snapshot).map((path) => ({ path, name: path.split(/[\\/]/).pop() || path, lastAt: 0 })));
     void this.loadFolders();
+    this.permissionSelect.value = '';
     void this.loadProviders();
     void this.checkDictation();
     if (!this.busy) setText(this.status, '');
@@ -296,7 +309,8 @@ export class SpawnPanel {
 
   private async loadProviders(): Promise<void> {
     try {
-      const r = await api<{ providers?: unknown }>('/api/spawn');
+      const r = await api<{ providers?: unknown; permissionChoices?: Partial<Record<SpawnProvider, readonly string[]>> }>('/api/spawn');
+      this.choices = r.permissionChoices ?? {};
       this.setProviders(spawnProviders(r.providers));
     } catch {
       // fica só o Claude Code
@@ -331,8 +345,23 @@ export class SpawnPanel {
         }),
       ),
     );
+    this.renderPermissionChoices();
     setText(this.hint, spawnHint(this.provider));
     this.prompt.placeholder = this.provider === 'claude' ? tr('O que o agente deve fazer (opcional)') : tr('O que o agente deve fazer');
+  }
+
+  private renderPermissionChoices(): void {
+    const provider = this.provider;
+    setHidden(this.permissionField, provider === 'antigravity');
+    if (provider === 'antigravity') return;
+    const choices = this.choices[provider] ?? [];
+    this.permissionSelect.replaceChildren(...permissionChoices(provider, choices));
+    this.permissionSelect.disabled = !choices.length;
+    setText(this.permissionLabel, provider === 'claude' ? tr('Modo de permissão') : tr('Política de aprovação'));
+    const hint = !choices.length ? tr('Este modo de abertura usa as configurações do provedor.')
+      : provider === 'claude' ? tr('O app do Claude usa as próprias configurações se for aberto como alternativa.') : '';
+    setText(this.permissionHint, hint);
+    setHidden(this.permissionHint, !hint);
   }
 
   private async checkDictation(): Promise<void> {
@@ -439,6 +468,7 @@ export class SpawnPanel {
     const folder = (this.typing ? this.folder.value : this.selected).trim();
     if (!folder) return this.say(tr('Escolha o projeto.'), true);
     const provider = this.provider;
+    const choice = provider === 'antigravity' ? '' : this.permissionSelect.value;
     if (provider !== 'claude' && !this.prompt.value.trim()) return this.say(tr('Escreva o pedido: o {0} começa a trabalhar nele sozinho.', [providerLabel(provider)]), true);
     this.busy = true;
     this.submitBtn.disabled = true;
@@ -457,7 +487,7 @@ export class SpawnPanel {
       let info = await api<SpawnInfo>('/api/spawn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder, prompt: this.prompt.value, ...(provider !== 'claude' ? { provider } : {}), ...(ids.length ? { attachments: ids } : {}) }),
+        body: JSON.stringify({ folder, prompt: this.prompt.value, ...(choice ? { permissionChoice: choice } : {}), ...(provider !== 'claude' ? { provider } : {}), ...(ids.length ? { attachments: ids } : {}) }),
       });
       const end = Date.now() + WAIT_MS;
       while ((info.status === 'queued' || info.status === 'sent') && Date.now() < end) {
@@ -477,6 +507,7 @@ export class SpawnPanel {
           !running && !!info.note,
         );
         this.prompt.value = '';
+        this.permissionSelect.value = '';
         this.clearFiles();
         writePref(folder);
         writePref(provider, LAST_PROVIDER_KEY);
