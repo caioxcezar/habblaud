@@ -26,6 +26,9 @@ do meio (0.**3**.0).
   fica desabilitado. Antes, ele recarregava a janela sem reiniciar nada. Se o servidor externo cair, ou se o app não
   conseguir iniciar o próprio, o item volta a ficar habilitado e sobe o servidor do app. (#15)
 
+- **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
+  o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)
+
 - **Cache de sprites.** Ao atingir o limite, o cache descarta só os sprites mais antigos para evitar engasgos ao
   redesenhar o escritório. Contribuição de @andersonrfsilva ([#205](https://github.com/marmottajr/habblaud/pull/205)).
 
