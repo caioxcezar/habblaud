@@ -821,7 +821,11 @@ nouveaux chiffres.
 
 Tout fonctionne sans rien configurer. Si vous avez besoin d'ajuster quelque chose, utilisez des variables
 d'environnement. **Réglages › Serveur** affiche chacune avec la valeur utilisée et sa provenance (uniquement sur
-l'ordinateur lui-même, sur `localhost`) :
+l'ordinateur lui-même, sur `localhost`).
+Dans **Nouvel agent**, réglez `HABBLAUD_HOLD_MIN` pour définir combien de temps les conversations restent dans le
+bureau après leur dernier tour. La nouvelle valeur s'applique aussi aux conversations déjà inactives. La valeur
+enregistrée dans `<dataDir>/settings.json` est prioritaire sur la variable d'environnement. **Rétablir la valeur par
+défaut** efface la valeur enregistrée et rétablit celle de la variable ou 120 minutes.
 
 | Variable | Par défaut | À quoi ça sert |
 | --- | --- | --- |
@@ -845,6 +849,7 @@ l'ordinateur lui-même, sur `localhost`) :
 | `HABBLAUD_CODEX_BIN` | `codex` du PATH (sous Windows, `codex.exe`) | Le binaire de Codex qui remet les messages (`codex queue`), en mode Node ou dans `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | activé | `0` désactive Antigravity dans le bureau. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | détection automatique | Dossiers d'Antigravity, séparés par des virgules (au lieu de `~/.gemini/antigravity*`) ; un compte par dossier. |
+| `HABBLAUD_HOLD_MIN` | `120` | Inactivité en minutes après le dernier tour du Nouvel agent (Codex et Antigravity, 1–1440). |
 | `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Délai d'inactivité (en secondes, minimum 60) pour les sessions Antigravity lorsque ni les verrous de présence ni les PIDs de l'hôte ne sont visibles (ex. : Docker ou Antigravity App). |
 | `HABBLAUD_ANTIGRAVITY_MENSAGENS` | activé (avec les messages) | `0` désactive seulement les messages aux conversations `agy` (`agy --conversation <id> -p`). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | Toutes les combien de secondes le serveur lit le `/usage` d'`agy` (minimum 60) ; `0` le désactive (reste le statusline). |

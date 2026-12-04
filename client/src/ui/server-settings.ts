@@ -1,3 +1,6 @@
+// Configurações › Servidor (issue #117): mostra as variáveis HABBLAUD_* em uso e suas origens via GET /api/server-settings.
+// O modal local edita HABBLAUD_HOLD_MIN via PUT /api/server-settings/:nome. Nas linhas somente leitura, o botão copia
+// a atribuição da variável para uso no .env ou no ambiente.
 import { tr } from '../../../shared/i18n';
 import { HOLD_SETTING, type ServerSettingsResponse } from '../../../shared/server-settings';
 import { copyText, h, iconButton, setHidden, setText } from './dom';

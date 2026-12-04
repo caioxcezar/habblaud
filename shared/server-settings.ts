@@ -1,10 +1,10 @@
 // Catálogo das variáveis de ambiente que o servidor do Habblaud lê (issue #117): o modal Configurações › Servidor mostra
 // cada uma com o valor em uso e de onde veio. A lista é única para o servidor (GET /api/server-settings,
 // server/settings/view.ts) e para a página (client/src/ui/server-settings.ts); um teste confere que toda variável lida
-// pelo código do servidor está aqui ou em SERVER_INTERNAL_VARS.
+// pelo código do servidor está aqui ou em SERVER_INTERNAL_VARS. Só as entradas com `editable` podem ser alteradas
+// pelo escritório.
 //
-// Descrições e padrões são funções
-// para o texto sair no idioma em uso na hora de mostrar (o catálogo é carregado antes do idioma ser escolhido).
+// Descrições e padrões são funções para o texto sair no idioma em uso quando o modal é exibido.
 import { tr } from './i18n';
 
 export const HOLD_SETTING = { name: 'HABBLAUD_HOLD_MIN', min: 1, max: 1440, fallback: 120 } as const;

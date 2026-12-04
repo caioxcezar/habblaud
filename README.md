@@ -781,8 +781,10 @@ since the numbers were collected shows up as **—** until new numbers arrive.
 
 Everything works without configuring anything. If you need to adjust something, use environment variables. **Settings ›
 Server** shows the values in use and where they came from (only on the computer itself, at `localhost`).
-Under **New Agent**, edit `HABBLAUD_HOLD_MIN` to recalculate how long existing idle conversations stay in the office, measured from their last completed turn.
-The value saved in `<dataDir>/settings.json` takes precedence over the environment variable. **Reset to default** clears the saved value and restores the environment value or 120 minutes.
+Under **New Agent**, set `HABBLAUD_HOLD_MIN` to control how long conversations stay in the office after their last turn.
+The new value also applies to conversations that are already idle. The value saved in `<dataDir>/settings.json` takes
+precedence over the environment variable. **Reset to default** clears the saved value and restores the environment
+value or 120 minutes.
 
 | Variable | Default | What for |
 | --- | --- | --- |
@@ -806,7 +808,7 @@ The value saved in `<dataDir>/settings.json` takes precedence over the environme
 | `HABBLAUD_CODEX_BIN` | `codex` from PATH (on Windows, `codex.exe`) | The Codex binary that delivers the messages (`codex queue`), in Node mode or in `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | on | `0` turns Antigravity off in the office. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | automatic detection | Antigravity folders, comma-separated (instead of `~/.gemini/antigravity*`); one account per folder. |
-| `HABBLAUD_HOLD_MIN` | `120` | How many minutes New Agent conversations from Codex and Antigravity stay in the office after their last turn (1–1440). |
+| `HABBLAUD_HOLD_MIN` | `120` | Idle time in minutes after the last New Agent turn (Codex and Antigravity, 1–1440). |
 | `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Inactivity timeout (seconds, minimum 60) for Antigravity sessions when neither presence locks nor host PIDs are visible (e.g. Docker or Antigravity App). |
 | `HABBLAUD_ANTIGRAVITY_MENSAGENS` | on (with messages) | `0` turns off only messages to `agy` conversations (`agy --conversation <id> -p`). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | How often (seconds) the server reads agy's `/usage` (minimum 60); `0` turns it off (the statusline remains). |
