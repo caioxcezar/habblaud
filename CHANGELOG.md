@@ -28,6 +28,10 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Terminal do Antigravity: saída sob a chamada certa.** No terminal do Antigravity, a saída de uma ferramenta não
+  aparece mais sob outra chamada quando falta o resultado de uma chamada anterior ou quando a leitura começa no meio de
+  um transcript longo. (#4)
+
 - **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
   o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)
 
