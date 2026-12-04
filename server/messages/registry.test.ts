@@ -328,3 +328,86 @@ describe('MessageRegistry: demo', () => {
     expect(registry.get(id)).toMatchObject({ status: 'failed', error: ERR_GONE });
   });
 });
+
+describe.each(['codex', 'antigravity'] as const)('Começar do zero: %s', (provider) => {
+  it('espera o turno atual, permite tentar de novo e entrega as mensagens seguintes à nova sessão', async () => {
+    const { office, clock } = setup();
+    const agentId = 'managed';
+    office.addMain({ id: agentId, provider, account: 'acc', sessionId: 'old', cwd: '/p/loja', role: 'Agente principal', startedAt: 0, status: 'working' });
+    const original = office.get(agentId)!;
+    const starts: string[] = [];
+    const resumed: string[] = [];
+    let busy = true;
+    let finish: () => void = () => {};
+    const registry = new MessageRegistry({
+      office,
+      now: clock.now,
+      codex: {
+        homeOf: () => '/codex',
+        run: async (job) => {
+          resumed.push(job.thread);
+          return { ok: true };
+        },
+      },
+      antigravity: {
+        target: () => ({ conversationId: office.get(agentId)!.sessionId, cwd: '/p/loja' }),
+        busy: () => busy,
+        run: Object.assign(
+          (job: { conversation: string }) => {
+            resumed.push(job.conversation);
+            return { started: Promise.resolve({ ok: true as const }), finished: Promise.resolve({ ok: true as const, denied: [] }) };
+          },
+          { isOwn: () => false },
+        ),
+      },
+      fresh: {
+        available: () => true,
+        busy: () => busy,
+        run: (agent, text) => {
+          expect(agent.sessionId).toBe('old');
+          starts.push(text);
+          if (starts.length === 1) {
+            return {
+              started: Promise.resolve({ ok: false, error: 'indisponível' }),
+              finished: Promise.resolve({ ok: false, denied: [] }),
+            };
+          }
+          return {
+            started: Promise.resolve({ ok: true, id: 'new' }),
+            finished: new Promise((resolve) => { finish = () => resolve({ ok: true, denied: [] }); }),
+          };
+        },
+        commit: (agent, _run, next) => office.replaceSession(agent.id, next, 'provisional'),
+      },
+    });
+
+    expect(registry.startFresh({ agentId, sessionId: 'old' })).toBe(true);
+    const failed = sent(registry.send({ agentId, text: 'sem contexto anterior' }));
+    clock.advance(QUEUED_TIMEOUT_MS + 1);
+    registry.tick();
+    expect(starts).toEqual([]);
+    expect(registry.get(failed)?.status).toBe('queued');
+    busy = false;
+    registry.tick();
+    await Promise.resolve();
+    expect(registry.get(failed)).toMatchObject({ status: 'failed', fresh: true, error: expect.stringContaining('indisponível') });
+    expect(registry.freshState(office.get(agentId)!)).toMatchObject({ freshQueued: true });
+
+    const retry = sent(registry.send({ agentId, text: 'sem contexto anterior' }));
+    const next = sent(registry.send({ agentId, text: 'continue' }));
+    await Promise.resolve();
+    expect(registry.get(retry)?.status).toBe('delivered');
+    expect(registry.startFresh({ agentId, sessionId: 'old' })).toBe(false);
+    expect(registry.get(next)?.status).toBe('queued');
+    expect(office.get(agentId)).toMatchObject({
+      id: agentId, name: original.name, seed: original.seed, roomId: original.roomId,
+      sessionId: 'new', previousSession: { sessionId: 'old' },
+    });
+    expect(resumed).toEqual([]);
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(registry.get(next)?.status).toBe('delivered');
+    expect(resumed).toEqual(['new']);
+  });
+});

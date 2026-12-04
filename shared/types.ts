@@ -187,6 +187,10 @@ export interface AgentInfo {
    * e perguntou pela caixa de entrada há pouco. Ver POST /api/messages.
    */
   canMessage?: boolean;
+  /** O Habblaud pode trocar a conversa deste agente na próxima mensagem. */
+  canStartFresh?: boolean;
+  freshQueued?: boolean;
+  previousSession?: Pick<RecentSession, 'sessionId' | 'title' | 'firstAt' | 'lastAt'>;
 }
 
 export interface RoomInfo {
@@ -712,6 +716,8 @@ export interface PermissionDecision {
 export type OutboxStatus = 'queued' | 'sent' | 'delivered' | 'failed';
 
 export interface OutboxMessage {
+  /** A entrega está na fila de uma troca de conversa. */
+  fresh?: true;
   id: string;
   /** AgentInfo.id do destinatário (sempre um principal). */
   agentId: string;

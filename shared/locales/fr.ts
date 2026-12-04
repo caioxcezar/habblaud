@@ -3660,4 +3660,11 @@ export const FR: Readonly<Record<string, string>> = {
 
   // server/http/app.ts (Configurações › Servidor)
   "as configurações do servidor só aparecem no próprio computador (http://localhost)": "les réglages du serveur ne s'affichent que sur l'ordinateur lui-même (http://localhost)",
+  "Começar do zero": "Repartir de zéro",
+  "Ver conversa anterior": "Voir la conversation précédente",
+  "A próxima mensagem iniciará uma nova conversa.": "Le prochain message ouvrira une nouvelle conversation.",
+  "Não foi possível agendar uma nova conversa.": "Impossible de programmer une nouvelle conversation.",
+  "Este agente não pode iniciar uma nova conversa agora.": "Cet agent ne peut pas ouvrir de nouvelle conversation pour le moment.",
+  "Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.": "Impossible d’ouvrir une nouvelle conversation. Réessayez d’envoyer le message.",
+  "Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.": "Impossible d’ouvrir une nouvelle conversation : {0}. Réessayez d’envoyer le message.",
 };

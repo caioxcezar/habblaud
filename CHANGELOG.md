@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Começar do zero.** Agentes do Codex e do Antigravity criados pelo Habblaud podem iniciar uma nova conversa com a
+  próxima mensagem sem trocar de personagem ou pasta. O turno atual termina normalmente e a gaveta dá acesso à
+  conversa anterior.
+
 ### Alterado
 
 - **Escritório mais leve.** O ritmo de desenho acompanha o movimento e o foco da janela, e a opção **Economia de energia**

@@ -1,5 +1,5 @@
 // Integração da fonte do Codex: um CODEX_HOME temporário (rollouts e locks sintéticos), o AccountsService e o Office.
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -675,4 +675,31 @@ describe('scanPrefix do Codex', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('acompanha o novo thread pelo mesmo agente e deixa o transcript anterior no histórico', () => {
+  let held = T;
+  const ctx = setup({ held: () => [held] });
+  const old = ctx.home.rollout(T, [R.meta(T, { at: ctx.now(), cwd: '/projetos/loja' })]);
+  const next = ctx.home.rollout(C, [
+    R.meta(C, { at: ctx.now(), cwd: '/projetos/loja' }),
+    R.taskStarted('fresh', ctx.now()),
+    R.user(C, 'fresh', 'u', 'Primeira mensagem', ctx.now()),
+  ]);
+  ctx.poll();
+  const original = ctx.agent()!;
+  expect(original.sessionId).toBe(T);
+
+  held = C;
+  ctx.source.replaceThread('.codex', KEY, T, C);
+  ctx.office.replaceSession(KEY, C, `.codex:${C}`);
+  ctx.poll();
+
+  expect(ctx.agents()).toHaveLength(1);
+  expect(ctx.agent()).toMatchObject({ id: KEY, sessionId: C, name: original.name, title: 'Primeira mensagem' });
+  expect(ctx.source.transcriptPathOf(KEY)).toBe(next);
+  expect(ctx.source.threadOf(KEY)?.threadId).toBe(C);
+  expect(ctx.hook({ hook_event_name: 'SessionEnd', session_id: T })).toBe(false);
+  expect(ctx.agent()?.status).toBe('working');
+  expect(existsSync(old)).toBe(true);
 });

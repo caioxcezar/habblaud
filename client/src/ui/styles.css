@@ -2285,6 +2285,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ui-fresh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+
 .ui-now {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);

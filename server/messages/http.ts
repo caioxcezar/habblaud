@@ -66,6 +66,10 @@ export function createMessageRoutes(registry: MessageRegistry): (req: IncomingMe
 
   return (req, res, path) => {
     if (path === '/api/messages') return post(req, res, send);
+    if (path === '/api/messages/start-fresh') return post(req, res, async (req, res) => {
+      if (registry.startFresh(await readJson(req))) sendJson(res, 200, { ok: true });
+      else sendJson(res, 409, { error: tr('Este agente não pode iniciar uma nova conversa agora.') });
+    });
     if (path === '/api/mod/inbox') return post(req, res, inbox);
     if (path === '/api/mod/inbox/ack') return post(req, res, ack);
     if (path === '/api/codex/bridge/poll') return post(req, res, codexPoll);
