@@ -123,6 +123,12 @@ export interface MessageRegistryOptions {
   codex?: CodexDeliveryOptions;
   /** Mensagens aos agentes do Antigravity; ausente = eles não recebem. */
   antigravity?: AntigravityDeliveryOptions;
+  fresh?: {
+    available: (agent: AgentInfo) => boolean;
+    busy: (agent: AgentInfo) => boolean;
+    run: (agent: AgentInfo, text: string) => HeadlessRun;
+    commit: (agent: AgentInfo, run: HeadlessRun, next: string) => void;
+  };
   now?: () => number;
   /** Intervalo do relógio interno (start). */
   tickMs?: number;
@@ -164,7 +170,7 @@ interface Entry {
   demo?: boolean;
   /** Mensagem a um agente do Codex: sai pelo entregador do Codex ('node' = o servidor rodou; 'bridge' = o auxiliar). */
   codex?: true;
-  via?: 'node' | 'bridge' | 'exec';
+  via?: 'node' | 'bridge' | 'exec' | 'fresh';
   /** Mensagem a um agente do Antigravity: sai pelo entregador do agy. */
   agy?: true;
   /** Falhou por falta de confirmação: uma confirmação atrasada ainda corrige a situação. */
@@ -235,6 +241,10 @@ export class MessageRegistry {
   private bridgeAt?: number;
   /** Agentes do Antigravity com um turno mandado daqui ainda rodando (um por vez por conversa). */
   private agyRunning = new Set<string>();
+  private freshQueued = new Map<string, string>();
+  // Após uma falha, só o próximo envio explícito pode iniciar a nova conversa.
+  private freshRetry = new Map<string, Entry | null>();
+  private freshRunning = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private seq = 0;
   private readonly now: () => number;
@@ -282,13 +292,38 @@ export class MessageRegistry {
   reachable(): Set<string> {
     const out = new Set<string>();
     for (const id of this.seen.keys()) if (this.canMessage(id)) out.add(id);
-    if (this.codexAvailable()) for (const a of this.opts.office.list()) if (a.provider === 'codex' && this.canMessage(a.id)) out.add(a.id);
+    if (this.codexAvailable() || this.opts.fresh) for (const a of this.opts.office.list()) if (a.provider === 'codex' && this.canMessage(a.id)) out.add(a.id);
     if (this.opts.antigravity) for (const a of this.opts.office.list()) if (a.provider === 'antigravity' && this.canMessage(a.id)) out.add(a.id);
     return out;
   }
 
+  freshState(a: AgentInfo): { canStartFresh?: boolean; freshQueued?: boolean } {
+    if (a.kind !== 'main' || !present(a)) return {};
+    const queued = this.freshQueued.get(a.id) === a.sessionId;
+    if (queued) return { canStartFresh: true, freshQueued: true };
+    return this.opts.fresh?.available(a) ? { canStartFresh: true } : {};
+  }
+
+  startFresh(raw: unknown): boolean {
+    const input = rec(raw);
+    const agentId = shortStr(input?.agentId, ID_MAX);
+    const sessionId = shortStr(input?.sessionId, ID_MAX);
+    if (!agentId || !sessionId) throw new InvalidRequest(tr('id inválido'));
+    const a = this.opts.office.get(agentId);
+    if (!a || a.sessionId !== sessionId || !this.freshState(a).canStartFresh) return false;
+    this.freshQueued.set(agentId, a.sessionId);
+    for (const e of this.messages.values()) {
+      if (e.msg.agentId === agentId && e.target === a.sessionId && e.msg.status === 'queued') e.msg.fresh = true;
+    }
+    this.opts.office.markDirty();
+    this.pumpCodex();
+    this.pumpAgy();
+    return true;
+  }
+
   canMessage(agentId: string): boolean {
     const a = this.opts.office.get(agentId);
+    if (present(a) && this.freshQueued.get(a.id) === a.sessionId) return true;
     if (a?.provider === 'codex') {
       const target = this.opts.codex?.exec?.target(agentId);
       return this.codexAvailable() && present(a) && a.kind === 'main' && target !== 'busy' && target !== 'unavailable';
@@ -319,11 +354,12 @@ export class MessageRegistry {
     const demo = real ? undefined : this.opts.demoAgent?.(agentId);
     const agent = real ?? demo;
     if (!agent) return { error: 'not-found' };
-    if (real?.provider === 'antigravity' && real.kind === 'main' && present(real)) {
+    const fresh = real && this.freshQueued.get(agentId) === real.sessionId;
+    if (!fresh && real?.provider === 'antigravity' && real.kind === 'main' && present(real)) {
       if (!this.opts.antigravity) return { error: 'unavailable', reason: ERR_AGY_UNAVAILABLE };
       if (this.agyBusy(agentId)) return { error: 'unavailable', reason: ERR_AGY_BUSY };
     }
-    if (real?.provider === 'codex' && real.kind === 'main' && present(real) && this.opts.codex?.exec?.target(agentId) === 'busy') {
+    if (!fresh && real?.provider === 'codex' && real.kind === 'main' && present(real) && this.opts.codex?.exec?.target(agentId) === 'busy') {
       return { error: 'unavailable', reason: ERR_CODEX_BUSY };
     }
     const reason = unavailableReason(agent, real ? this.canMessage(agentId) : demo!.canMessage === true);
@@ -335,10 +371,12 @@ export class MessageRegistry {
     const now = this.now();
     const id = `m-${now.toString(36)}-${++this.seq}-${randomBytes(9).toString('base64url')}`;
     const entry: Entry = { msg: { id, agentId, status: 'queued', createdAt: now, updatedAt: now }, text, activity: describeMessage(text), target: agent.sessionId };
+    if (fresh) entry.msg.fresh = true;
     if (demo) entry.demo = true;
     else if (real?.provider === 'codex') entry.codex = true;
     else if (real?.provider === 'antigravity') entry.agy = true;
     this.messages.set(id, entry);
+    if (fresh && this.freshRetry.get(agentId) === null) this.freshRetry.set(agentId, entry);
     const out = { ...entry.msg };
     if (entry.codex) this.pumpCodex();
     if (entry.agy) this.pumpAgy();
@@ -424,7 +462,7 @@ export class MessageRegistry {
     for (const e of this.messages.values()) {
       if (out.length >= INBOX_BATCH) break;
       if (!e.codex || e.msg.status !== 'queued' || busy.has(e.msg.agentId)) continue;
-      if (c.exec?.target(e.msg.agentId)) continue;
+      if (this.freshQueued.get(e.msg.agentId) === e.target || this.freshRunning.has(e.msg.agentId) || c.exec?.target(e.msg.agentId)) continue;
       busy.add(e.msg.agentId);
       const target = this.codexTarget(e, now);
       if (!target) continue;
@@ -457,6 +495,13 @@ export class MessageRegistry {
   /** Relógio: prazos, agente que saiu, entrega fictícia do demo, presença que venceu e limpeza das resolvidas. */
   tick(): void {
     const now = this.now();
+    for (const [id, session] of this.freshQueued) {
+      const a = this.opts.office.get(id);
+      if (!this.freshRunning.has(id) && (!present(a) || a.sessionId !== session)) {
+        this.freshQueued.delete(id);
+        this.freshRetry.delete(id);
+      }
+    }
     for (const [id, e] of this.messages) {
       if (isFinal(e)) {
         if (now - e.msg.updatedAt >= this.keepMs) this.messages.delete(id);
@@ -470,10 +515,11 @@ export class MessageRegistry {
         }
         continue;
       }
+      if (e.msg.status === 'sent' && e.via === 'fresh') continue;
       const a = this.opts.office.get(e.msg.agentId);
       if (!present(a)) this.fail(e, now, ERR_GONE);
       else if (e.msg.status === 'queued' && a.sessionId !== e.target) this.fail(e, now, ERR_SESSION_CHANGED);
-      else if (e.msg.status === 'queued' && now - e.msg.createdAt >= this.queuedTimeoutMs) {
+      else if (e.msg.status === 'queued' && now - e.msg.createdAt >= this.queuedTimeoutMs && this.freshQueued.get(a.id) !== e.target && !this.freshRunning.has(a.id)) {
         this.fail(e, now, e.agy ? ERR_AGY_BUSY : !e.codex ? ERR_NOT_FETCHED : this.opts.codex?.run ? ERR_CODEX_SLOW : ERR_CODEX_NOT_FETCHED);
       } else if (e.msg.status === 'sent' && e.via !== 'exec' && now - (e.sentAt ?? now) >= this.sentTimeoutMs) {
         this.fail(e, now, e.codex ? ERR_CODEX_NOT_CONFIRMED : e.agy ? ERR_AGY_REFUSED : ERR_NOT_CONFIRMED);
@@ -529,6 +575,7 @@ export class MessageRegistry {
     for (const e of this.messages.values()) {
       if (!e.codex || e.msg.status !== 'queued' || busy.has(e.msg.agentId)) continue;
       busy.add(e.msg.agentId);
+      if (this.pumpFresh(e, now)) continue;
       const headless = exec?.target(e.msg.agentId);
       // Turno anterior rodado daqui ainda em andamento: espera (o prazo da fila vale do mesmo jeito).
       if (headless === 'busy' || headless === 'unavailable' || (!run && !headless)) continue;
@@ -555,6 +602,60 @@ export class MessageRegistry {
         (r) => this.codexDone(e, r),
         (err: unknown) => this.codexDone(e, { ok: false, error: errMsg(err) }),
       );
+    }
+  }
+
+  private pumpFresh(e: Entry, now: number): boolean {
+    const fresh = this.opts.fresh;
+    const id = e.msg.agentId;
+    if (this.freshRunning.has(id)) return true;
+    if (!fresh || this.freshQueued.get(id) !== e.target) return false;
+    const a = this.opts.office.get(id);
+    if (!present(a) || a.sessionId !== e.target) return true;
+    const retry = this.freshRetry.get(id);
+    if (retry === null) return true;
+    e = retry ?? e;
+    if (fresh.busy(a)) return true;
+    if (!fresh.available(a)) {
+      this.freshRetry.set(id, null);
+      this.fail(e, now, tr('Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.'));
+      return true;
+    }
+    this.freshRunning.add(id);
+    this.setStatus(e, 'sent', now);
+    e.via = 'fresh';
+    void this.runFresh(e, { ...a }, fresh);
+    return true;
+  }
+
+  private async runFresh(e: Entry, a: AgentInfo, fresh: NonNullable<MessageRegistryOptions['fresh']>): Promise<void> {
+    try {
+      const run = fresh.run(a, e.text);
+      const started = await run.started;
+      if (!started.ok) throw new Error(started.error);
+      fresh.commit(a, run, started.id);
+      this.freshQueued.delete(a.id);
+      this.freshRetry.delete(a.id);
+      for (const queued of this.messages.values()) {
+        if (queued.msg.agentId !== a.id || queued.msg.status !== 'queued' || queued.target !== a.sessionId) continue;
+        queued.target = started.id;
+        if (queued !== e) delete queued.msg.fresh;
+      }
+      this.finish(e, 'delivered', this.now());
+      const outcome = await run.finished;
+      this.turnTrouble(a.id, e.msg.id, outcome, a.provider === 'codex' ? tr('Precisou de permissão: continue no Codex') : tr('Precisou de permissão: continue no Antigravity'));
+    } catch (err) {
+      const error = truncate(errMsg(err), ERROR_MAX);
+      if (e.msg.status === 'delivered') this.turnTrouble(a.id, e.msg.id, { ok: false, error, denied: [] }, '');
+      else {
+        this.freshRetry.set(a.id, null);
+        this.fail(e, this.now(), tr('Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.', [error]));
+      }
+    } finally {
+      this.freshRunning.delete(a.id);
+      this.opts.office.markDirty();
+      this.pumpCodex();
+      this.pumpAgy();
     }
   }
 
@@ -587,6 +688,7 @@ export class MessageRegistry {
         this.fail(e, now, ERR_SESSION_CHANGED);
         continue;
       }
+      if (this.pumpFresh(e, now)) continue;
       const target = g.target(a.id);
       if (!target || target.conversationId !== e.target) {
         this.fail(e, now, ERR_AGY_OPEN);

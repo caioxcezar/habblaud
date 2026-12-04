@@ -1,7 +1,7 @@
 // AntigravitySource.closedConversation: só a conversa do Antigravity CLI que comprovadamente nenhum `agy` (fora os do
 // próprio Habblaud) mantém aberta recebe mensagem pelo `agy -p` (messages/antigravity.ts). Travas, PIDs e relógio
 // injetados; dados sintéticos.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -152,4 +152,41 @@ describe('AntigravitySource.closedConversation', () => {
     app.source.stop();
     docker.source.stop();
   });
+});
+
+it.each(['hook', 'lock'])('acompanha a nova conversa e detecta retomada da anterior por %s', (via) => {
+  const next = 'a8671c5e-3f85-47f1-b778-6ed13d19a628';
+  let held: Array<{ id: string; cwd: string }> = [];
+  const locks = new Map<string, number>();
+  const s = setup('antigravity-cli', { readLocks: () => new Map([[dir, locks]]), held: () => held });
+  const dir = s.dir;
+  held = [{ id: CONV, cwd: s.repo }];
+  const old = transcriptFileOf(s.dir, CONV);
+  const originalText = JSON.stringify({ step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'pedido antigo' }) + '\n';
+  writeFileSync(old, originalText);
+  s.source.poll();
+  const original = s.office.get(s.agentId)!;
+  expect(original.sessionId).toBe(CONV);
+
+  held = [{ id: next, cwd: s.repo }];
+  s.source.replaceConversation('antigravity-cli', s.agentId, CONV, next, s.repo);
+  s.office.replaceSession(s.agentId, next, `antigravity-cli:${next}`);
+  s.source.poll();
+
+  expect(s.office.list()).toHaveLength(1);
+  expect(s.office.get(s.agentId)).toMatchObject({ name: original.name, sessionId: next });
+  expect(s.source.closedConversation(s.agentId, isOwn)).toEqual({ conversationId: next, cwd: s.repo });
+  expect(s.source.applyHookEvent('antigravity-cli', { hookEventName: 'Stop', conversationId: CONV })).toBe(false);
+  expect(readFileSync(old, 'utf8')).toBe(originalText);
+  if (via === 'hook') {
+    expect(s.source.applyHookEvent('antigravity-cli', { hookEventName: 'SessionStart', conversationId: CONV, cwd: s.repo })).toBe(true);
+  } else {
+    locks.set(CONV, OTHER);
+    s.source.poll();
+  }
+  const resumed = s.office.list().find((a) => a.sessionId === CONV)!;
+  expect(resumed.id).not.toBe(s.agentId);
+  expect(s.source.transcriptPathOf(resumed.id)).toBe(old);
+  expect(s.office.get(s.agentId)?.sessionId).toBe(next);
+  s.source.stop();
 });

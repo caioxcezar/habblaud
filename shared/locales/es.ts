@@ -3658,4 +3658,11 @@ export const ES: Readonly<Record<string, string>> = {
 
   // server/http/app.ts (Configurações › Servidor)
   "as configurações do servidor só aparecem no próprio computador (http://localhost)": "la configuración del servidor solo se muestra en el propio equipo (http://localhost)",
+  "Começar do zero": "Empezar de cero",
+  "Ver conversa anterior": "Ver conversación anterior",
+  "A próxima mensagem iniciará uma nova conversa.": "El próximo mensaje iniciará una conversación nueva.",
+  "Não foi possível agendar uma nova conversa.": "No se pudo programar una conversación nueva.",
+  "Este agente não pode iniciar uma nova conversa agora.": "Este agente no puede iniciar una conversación nueva ahora.",
+  "Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.": "No se pudo iniciar una conversación nueva. Intenta enviar el mensaje de nuevo.",
+  "Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.": "No se pudo iniciar una conversación nueva: {0}. Intenta enviar el mensaje de nuevo.",
 };

@@ -297,13 +297,12 @@ export class MessageComposer {
     }
     const m = r.message;
     this.setState(agentId, { phase: m.status, id: m.id, error: m.error, at: Date.now() });
-    if (!isSettled(m.status)) this.poll(agentId, m.id, Date.now());
+    if (!isSettled(m.status)) this.poll(agentId, m.id, Date.now(), raw);
   }
 
-  /** Consulta a situação até ela se resolver (ou o prazo acabar). Para quando outro envio toma a linha de situação. */
-  private poll(agentId: string, id: string, since: number): void {
+  /** Acompanha a fila para recuperar uma falha de reinício mesmo depois de outro envio. */
+  private poll(agentId: string, id: string, since: number, raw: string): void {
     const step = async () => {
-      if (this.states.get(agentId)?.id !== id) return;
       let m: OutboxMessage | null | undefined;
       try {
         m = await this.ctx.store.messageStatus(id);
@@ -311,13 +310,30 @@ export class MessageComposer {
         // Sem conexão agora: tenta de novo na próxima volta.
       }
       const cur = this.states.get(agentId);
-      if (cur?.id !== id) return;
+      const current = cur?.id === id;
       const now = Date.now();
-      if (m === null) return this.setState(agentId, { phase: 'failed', id, error: LOST_ERROR, at: now });
-      if (m && (m.status !== cur.phase || m.error !== cur.error)) this.setState(agentId, { phase: m.status, id, error: m.error, at: now });
+      if (m === null) {
+        if (current) this.setState(agentId, { phase: 'failed', id, error: LOST_ERROR, at: now });
+        return;
+      }
+      const freshFailure = m?.status === 'failed' && m.fresh && cur?.phase !== 'sending';
+      if (m && (freshFailure || (current && (m.status !== cur.phase || m.error !== cur.error)))) {
+        this.setState(agentId, { phase: m.status, id, error: m.error, at: now });
+      }
+      if (freshFailure && !this.drafts.get(agentId)) {
+        this.drafts.set(agentId, raw);
+        if (this.agentId === agentId && !this.box.value && this.mode.kind === 'ready') {
+          this.box.value = raw;
+          this.resize();
+          this.syncButton();
+        }
+      }
       if (m && isSettled(m.status)) return;
       const elapsed = now - since;
-      if (elapsed >= POLL_LIMIT_MS) return this.setState(agentId, { phase: 'failed', id, error: timeoutError(this.providers.get(agentId)), at: now });
+      if (elapsed >= POLL_LIMIT_MS && !m?.fresh) {
+        if (current) this.setState(agentId, { phase: 'failed', id, error: timeoutError(this.providers.get(agentId)), at: now });
+        return;
+      }
       setTimeout(() => void step(), pollDelay(elapsed));
     };
     setTimeout(() => void step(), pollDelay(0));

@@ -16,6 +16,11 @@ do meio (0.**3**.0).
   Codex e do Antigravity ficam no escritório após o último turno. O valor é salvo no servidor e vale na hora para as
   conversas já ociosas. Atualizações feitas em outra aba preservam a edição em andamento.
 
+- **Começar do zero.** Agentes do Codex e do Antigravity criados pelo Habblaud podem iniciar uma nova conversa com a
+  próxima mensagem sem trocar de personagem ou pasta. O turno atual termina normalmente e a gaveta dá acesso à
+  conversa anterior. Se o início falhar, a fila espera um novo envio. Ao retomar a conversa anterior pelo CLI,
+  ela aparece separadamente no escritório. (#127)
+
 ### Alterado
 
 - **Escritório mais leve.** O ritmo de desenho acompanha o movimento e o foco da janela, e a opção **Economia de energia**
