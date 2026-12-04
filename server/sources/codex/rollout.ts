@@ -12,6 +12,7 @@
 // andamento, o hook PreToolUse e o item concluído caem na mesma atividade.
 // Tokens: o `total_token_usage` do token_count é cumulativo e o cache JÁ está dentro de input (não soma de novo).
 // Tipos de linha desconhecidos são ignorados; uma linha inválida nunca derruba a leitura.
+import { codexPolicyName } from '../../../shared/permission-options';
 import { fileURLToPath } from 'node:url';
 import { describePrompt, describeTool, maskSecrets, SPECIAL, truncate, type ActivityDescription } from '../../../shared/activity';
 import type { GitHubEvent } from '../../../shared/github';
@@ -377,6 +378,7 @@ export interface CodexState {
   /** Formato: o do session_meta; sem ele, deduzido (o primeiro item paginated ou evento legacy decide). */
   mode?: HistoryMode;
   model?: string;
+  approvalPolicy?: string;
   gitBranch?: string;
   /** Primeira instrução (título da sessão), já mascarada e cortada. */
   title?: string;
@@ -549,7 +551,7 @@ class RolloutLineParser {
         return;
       }
       case 'turn_context':
-        return this.model(p.model);
+        return this.settings(p);
       case 'event_msg':
         return this.event(p);
       case 'response_item':
@@ -560,6 +562,14 @@ class RolloutLineParser {
       default:
         return;
     }
+  }
+
+  private settings(settings: Record<string, unknown> | undefined): void {
+    this.model(settings?.model);
+    const approval = codexPolicyName(settings?.approval_policy);
+    if (!approval || approval === this.s.approvalPolicy) return;
+    this.s.approvalPolicy = approval;
+    this.changed();
   }
 
   private model(v: unknown): void {
@@ -597,7 +607,7 @@ class RolloutLineParser {
       case 'token_count':
         return this.tokens(p);
       case 'thread_settings_applied':
-        return this.model(rec(p.thread_settings)?.model);
+        return this.settings(rec(p.thread_settings));
       // ---- legacy (threads antigos): só o básico
       case 'user_message':
         if (this.paginated()) return;

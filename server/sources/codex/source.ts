@@ -753,6 +753,7 @@ export class CodexSource implements AgentSource, CodexLive {
     const summary: TranscriptSummary = { tasks: s.tasks, stats: { ...s.stats } };
     if (s.title) summary.title = s.title;
     if (s.model) summary.model = s.model;
+    if (s.approvalPolicy) summary.permissionMode = s.approvalPolicy;
     const branch = s.gitBranch ?? t.meta?.gitBranch;
     if (branch) summary.gitBranch = branch;
     if (s.firstAt !== undefined) summary.firstAt = s.firstAt;
@@ -772,6 +773,7 @@ export class CodexSource implements AgentSource, CodexLive {
         state.stats.subagents += prefix.state.stats.subagents;
         state.title ??= prefix.state.title;
         state.model ??= prefix.state.model;
+        state.approvalPolicy ??= prefix.state.approvalPolicy;
         if (!state.tasks.length && prefix.state.tasks.length) state.tasks = prefix.state.tasks;
         if (prefix.state.firstAt !== undefined && (state.firstAt === undefined || prefix.state.firstAt < state.firstAt)) state.firstAt = prefix.state.firstAt;
         this.applySummary(t);

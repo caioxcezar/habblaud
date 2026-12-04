@@ -31,6 +31,22 @@ describe('novo agente: pedido e link', () => {
     expect(parseSpawn(null)).toHaveProperty('error');
   });
 
+  it('valida as escolhas do provedor e passa o modo do Claude antes do pedido', () => {
+    const raw = { folder: '/p', prompt: '-pedido', permissionChoice: 'plan' };
+    expect(parseSpawn(raw)).toEqual(raw);
+    expect(cliArgs(raw)).toEqual(['--bg', '-n', 'Habblaud: -pedido', '--permission-mode', 'plan', '--', '-pedido']);
+    expect(parseSpawn({ ...raw, provider: 'codex' })).toHaveProperty('error');
+    expect(parseSpawn({ ...raw, permissionChoice: 'bypassPermissions' })).toHaveProperty('error');
+  });
+
+  it('o app do Claude abre com um aviso quando o modo escolhido só se aplica no CLI', async () => {
+    const urls: string[] = [];
+    const r = await launch({ folder: '/p', prompt: 'oi', permissionChoice: 'plan' },
+      async (url) => (urls.push(url), { ok: true }), async () => ({ ok: false, error: 'not trusted' }));
+    expect(r).toMatchObject({ ok: true, how: 'app', note: expect.stringContaining('modo de permissão escolhido') });
+    expect(urls).toEqual([spawnUrl({ folder: '/p', prompt: 'oi' })]);
+  });
+
   it('o link do app do Claude leva pasta e pedido codificados (espaço como %20)', () => {
     const url = spawnUrl({ folder: '/Users/a/meu proj', prompt: 'rode os testes & conte' });
     expect(url.startsWith('claude://code/new?')).toBe(true);
@@ -86,6 +102,17 @@ describe('SpawnService', () => {
     s.submit({ folder: '/p', prompt: 'c' });
     now += QUEUED_TIMEOUT_MS + 1;
     expect(s.get('id3')).toMatchObject({ status: 'failed', error: 'o auxiliar do computador não buscou o pedido' });
+  });
+
+  it('só entrega escolhas explícitas ao auxiliar que anuncia suporte', () => {
+    const s = new SpawnService({ newId: () => 'id' });
+    const request = { folder: '/p', prompt: 'oi', permissionChoice: 'plan' };
+    s.poll();
+    expect(s.submit(request)).toMatchObject({ error: 'unavailable' });
+    s.poll(true);
+    expect(s.submit(request)).toHaveProperty('spawn');
+    expect(s.poll()).toEqual([]);
+    expect(s.poll(true)).toEqual([{ id: 'id', ...request, files: [] }]);
   });
 
   it('provedores: só os disponíveis aqui; Codex pelo lançador dele, com pedido; o Claude segue igual', async () => {

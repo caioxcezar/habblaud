@@ -75,6 +75,7 @@ export interface OfficeDeps {
    * Agentes cuja sessão o registro de mensagens vê conectada (MessageRegistry.reachable): viram AgentInfo.canMessage.
    * Ausente = mensagens pelo escritório desligadas (OfficeSnapshot.meta.messages).
    */
+  approval?: (agent: AgentInfo) => Pick<AgentInfo, 'approvalChoice' | 'approvalPending' | 'permissionMode'> | undefined;
   fresh?: (agent: AgentInfo) => { canStartFresh?: boolean; freshQueued?: boolean };
   messages?: () => ReadonlySet<string>;
   /** Verificação de versão nova no GitHub (ver OfficeSnapshot.meta.updates). */
@@ -986,7 +987,7 @@ export class Office {
     }
     const perms = this.deps.permissions?.();
     const real = [...this.agents.values()].map((r) => applyPermission(cloneAgent(r.info), perms?.get(r.info.id)));
-    for (const a of real) Object.assign(a, this.deps.fresh?.(a));
+    for (const a of real) Object.assign(a, this.deps.fresh?.(a), this.deps.approval?.(a));
     const reach = this.deps.messages?.();
     // Mensagens pelo escritório: principais presentes cuja sessão está com o plugin conectado. No demo quem decide é
     // o simulador; com o recurso desligado, ninguém recebe.

@@ -12,7 +12,7 @@ const STDERR_MAX = 64 * 1024;
 const ERROR_MAX = 300;
 const DENIED_MAX = 10;
 
-export type HeadlessStart = { ok: true; id: string } | { ok: false; error: string };
+export type HeadlessStart = { ok: true; id: string; approvalPolicy?: string } | { ok: false; error: string };
 
 /** Como o turno terminou. `denied` = ações que precisariam de aprovação e a ferramenta negou sozinha. */
 export interface HeadlessOutcome {
@@ -33,6 +33,7 @@ export interface HeadlessRun {
 /** O que o `parse` de cada ferramenta vai preenchendo com os eventos. */
 export interface HeadlessState {
   id?: string;
+  approvalPolicy?: string;
   /** Último erro que a ferramenta contou (evento de erro ou de turno que falhou). */
   error?: string;
   /** O turno terminou bem (evento de fim de turno). */
@@ -131,6 +132,9 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
   startTimer.unref?.();
   turnTimer.unref?.();
 
+  const startedResult = (id: string): HeadlessStart =>
+    ({ ok: true, id, ...(state.approvalPolicy ? { approvalPolicy: state.approvalPolicy } : {}) });
+
   const onLine = (line: string): void => {
     const t = line.trim();
     if (!t.startsWith('{')) return;
@@ -149,7 +153,7 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
     }
     if (!had && state.id) {
       clearTimeout(startTimer);
-      resolveStarted({ ok: true, id: state.id });
+      resolveStarted(startedResult(state.id));
     }
   };
 
@@ -199,7 +203,7 @@ export function runHeadless(bin: string, args: string[], opts: HeadlessRunOption
       const error = state.error ?? (opts.stderrLine ?? firstLine)(stderr) ?? tr('o {0} falhou (código {1})', [opts.label, String(code ?? '?')]);
       outcome = { ok: false, error: cutError(error), denied: state.denied };
     }
-    resolveStarted(state.id ? { ok: true, id: state.id } : { ok: false, error: outcome.error ?? tr('o {0} não começou a conversa', [opts.label]) });
+    resolveStarted(state.id ? startedResult(state.id) : { ok: false, error: outcome.error ?? tr('o {0} não começou a conversa', [opts.label]) });
     resolveFinished(outcome);
   });
   opts.initialize?.(input);

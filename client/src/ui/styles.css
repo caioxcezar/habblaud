@@ -7755,6 +7755,16 @@ html.is-replay #world {
   color: var(--ui-muted);
 }
 
+.ui-permission-field {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.ui-permission-field[hidden] {
+  display: none;
+}
+
 .ui-spawn__providers {
   margin: 4px 0 2px;
 }
