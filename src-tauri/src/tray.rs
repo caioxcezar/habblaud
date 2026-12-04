@@ -37,6 +37,12 @@ pub struct PtyMenuState {
     pub unavailable_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartMenuState {
+    pub text: String,
+    pub enabled: bool,
+}
+
 /// Calcula texto, estado habilitado e marcação do item "Terminal interativo" na bandeja.
 pub fn resolve_pty_menu_state(
     t: &Tr,
@@ -104,9 +110,18 @@ pub fn resolve_pty_menu_state(
     }
 }
 
+/// Calcula o texto e estado habilitado do item "Reiniciar servidor" na bandeja. Só está habilitado quando o app gerencia o servidor; com um servidor externo, o item fica desabilitado para não prometer um reinício que não acontece.
+pub fn resolve_restart_menu_state(owned: bool) -> RestartMenuState {
+    RestartMenuState {
+        text: tr().get("menuRestart"),
+        enabled: owned,
+    }
+}
+
 #[derive(Clone)]
 pub struct TrayControls {
     pty_item: CheckMenuItem<Wry>,
+    restart_item: MenuItem<Wry>,
     restarting: Arc<AtomicBool>,
     last_logged_reason: Arc<Mutex<Option<String>>>,
 }
@@ -126,6 +141,11 @@ impl TrayControls {
         let _ = self.pty_item.set_text(&state.text);
         let _ = self.pty_item.set_enabled(state.enabled);
         let _ = self.pty_item.set_checked(state.checked);
+
+        // Item "Reiniciar servidor": só habilitado quando o app gerencia o servidor.
+        let restart = resolve_restart_menu_state(server.is_owned());
+        let _ = self.restart_item.set_text(&restart.text);
+        let _ = self.restart_item.set_enabled(restart.enabled);
 
         if let Ok(mut last) = self.last_logged_reason.lock() {
             if state.unavailable_reason != *last {
@@ -244,8 +264,10 @@ pub fn setup_tray(
         None::<&str>,
     )?;
 
-    let restart_item =
-        MenuItem::with_id(app, MENU_RESTART, t.get("menuRestart"), true, None::<&str>)?;
+    let restart_item = {
+        let state = resolve_restart_menu_state(server.is_owned());
+        MenuItem::with_id(app, MENU_RESTART, &state.text, state.enabled, None::<&str>)?
+    };
     let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
 
     let menu = Menu::with_items(
@@ -264,6 +286,7 @@ pub fn setup_tray(
 
     let controls = TrayControls {
         pty_item: pty_item.clone(),
+        restart_item: restart_item.clone(),
         restarting: Arc::new(AtomicBool::new(false)),
         last_logged_reason: Arc::new(Mutex::new(None)),
     };
@@ -509,5 +532,20 @@ mod tests {
         let restarting = resolve_pty_menu_state(&pt, None, true, true, true, Some(&h));
         assert!(!restarting.enabled);
         assert!(restarting.checked);
+    }
+
+    #[test]
+    fn resolves_restart_as_enabled_only_when_managed()
+    {
+        // O texto vem do `tr()` global (`menuRestart`), não de um locale passado.
+        // Servidor gerenciado pelo app: reinício habilitado; servidor externo (não gerenciado): item desabilitado.
+        let managed = resolve_restart_menu_state(true);
+        assert!(managed.enabled);
+        assert_eq!(managed.text, "Reiniciar servidor");
+
+        // Servidor externo (não gerenciado): item desabilitado para não prometer um reinício que não acontece.
+        let external = resolve_restart_menu_state(false);
+        assert!(!external.enabled);
+        assert_eq!(external.text, "Reiniciar servidor");
     }
 }
