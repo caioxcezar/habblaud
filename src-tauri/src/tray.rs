@@ -111,9 +111,9 @@ pub fn resolve_pty_menu_state(
 }
 
 /// Calcula o texto e estado habilitado do item "Reiniciar servidor" na bandeja. Só está habilitado quando o app gerencia o servidor; com um servidor externo, o item fica desabilitado para não prometer um reinício que não acontece.
-pub fn resolve_restart_menu_state(owned: bool) -> RestartMenuState {
+pub fn resolve_restart_menu_state(t: &Tr, owned: bool) -> RestartMenuState {
     RestartMenuState {
-        text: tr().get("menuRestart"),
+        text: t.get("menuRestart"),
         enabled: owned,
     }
 }
@@ -143,7 +143,7 @@ impl TrayControls {
         let _ = self.pty_item.set_checked(state.checked);
 
         // Item "Reiniciar servidor": só habilitado quando o app gerencia o servidor.
-        let restart = resolve_restart_menu_state(server.is_owned());
+        let restart = resolve_restart_menu_state(&t, server.is_owned());
         let _ = self.restart_item.set_text(&restart.text);
         let _ = self.restart_item.set_enabled(restart.enabled);
 
@@ -265,7 +265,7 @@ pub fn setup_tray(
     )?;
 
     let restart_item = {
-        let state = resolve_restart_menu_state(server.is_owned());
+        let state = resolve_restart_menu_state(&t, server.is_owned());
         MenuItem::with_id(app, MENU_RESTART, &state.text, state.enabled, None::<&str>)?
     };
     let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
@@ -364,6 +364,12 @@ pub fn setup_tray(
                 if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
                     return;
                 }
+
+                // Servidor externo (não gerenciado): o reinício não faria nada útil.
+                if !server_for_menu.is_owned() {
+                    return;
+                }
+
                 let srv = server_for_menu.clone();
                 let handle = app.clone();
                 let ctrl = controls_for_menu.clone();
@@ -537,14 +543,15 @@ mod tests {
     #[test]
     fn resolves_restart_as_enabled_only_when_managed()
     {
-        // O texto vem do `tr()` global (`menuRestart`), não de um locale passado.
-        // Servidor gerenciado pelo app: reinício habilitado; servidor externo (não gerenciado): item desabilitado.
-        let managed = resolve_restart_menu_state(true);
+        let pt = Tr::for_locale("pt-BR");
+
+        // Servidor gerenciado pelo app: reinício habilitado e com o texto normal.
+        let managed = resolve_restart_menu_state(&pt, true);
         assert!(managed.enabled);
         assert_eq!(managed.text, "Reiniciar servidor");
 
         // Servidor externo (não gerenciado): item desabilitado para não prometer um reinício que não acontece.
-        let external = resolve_restart_menu_state(false);
+        let external = resolve_restart_menu_state(&pt, false);
         assert!(!external.enabled);
         assert_eq!(external.text, "Reiniciar servidor");
     }
