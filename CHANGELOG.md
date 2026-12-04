@@ -21,6 +21,9 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
+  o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)
+
 - **Cache de sprites.** Ao atingir o limite, o cache descarta só os sprites mais antigos para evitar engasgos ao
   redesenhar o escritório. Contribuição de @andersonrfsilva ([#205](https://github.com/marmottajr/habblaud/pull/205)).
 
