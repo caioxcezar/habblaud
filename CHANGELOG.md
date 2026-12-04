@@ -21,9 +21,10 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
-- **Reiniciar servidor com um servidor externo.** O item **Reiniciar servidor** da bandeja agora fica desabilitado
-  quando o app se conectou a um Habblaud que já estava rodando (por exemplo, um `npm start` aberto antes do aplicativo).
-  Antes, o menu recarregava a janela sem reiniciar nada. Com o servidor do app, o reinício continua funcionando. (#15)
+- **Reiniciar servidor com um servidor externo.** Quando o app se conecta a um Habblaud que já estava rodando (por
+  exemplo, um `npm start` aberto antes do aplicativo), o item da bandeja vira **Reiniciar servidor (servidor externo)** e
+  fica desabilitado. Antes, ele recarregava a janela sem reiniciar nada. Se o servidor externo cair, ou se o app não
+  conseguir iniciar o próprio, o item volta a ficar habilitado e sobe o servidor do app. (#15)
 
 - **Cache de sprites.** Ao atingir o limite, o cache descarta só os sprites mais antigos para evitar engasgos ao
   redesenhar o escritório. Contribuição de @andersonrfsilva ([#205](https://github.com/marmottajr/habblaud/pull/205)).

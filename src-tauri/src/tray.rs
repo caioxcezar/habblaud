@@ -3,8 +3,8 @@
 
 use crate::i18n::{tr, Tr};
 use crate::server::{
-    env_pty_override, fetch_health, fetch_summary, format_tray_status, format_tray_tooltip,
-    HealthStatus, ManagedServer,
+    check_health, env_pty_override, fetch_health, fetch_summary, format_tray_status,
+    format_tray_tooltip, HealthStatus, ManagedServer,
 };
 use crate::settings::DesktopSettings;
 use std::collections::HashSet;
@@ -110,11 +110,25 @@ pub fn resolve_pty_menu_state(
     }
 }
 
-/// Calcula o texto e estado habilitado do item "Reiniciar servidor" na bandeja. Só está habilitado quando o app gerencia o servidor; com um servidor externo, o item fica desabilitado para não prometer um reinício que não acontece.
-pub fn resolve_restart_menu_state(t: &Tr, owned: bool) -> RestartMenuState {
+/// Calcula texto e estado habilitado do item "Reiniciar servidor" na bandeja.
+///
+/// Só fica desabilitado com um servidor externo respondendo, que o app não consegue reiniciar. Sem servidor nenhum
+/// (falha ao iniciar ou o externo caiu), o item continua habilitado: é a nova tentativa de subir o servidor do app.
+pub fn resolve_restart_menu_state(
+    t: &Tr,
+    owned: bool,
+    health: Option<&HealthStatus>,
+) -> RestartMenuState {
+    if !owned && health.is_some_and(|h| h.ok) {
+        return RestartMenuState {
+            text: t.get("menuRestartExternal"),
+            enabled: false,
+        };
+    }
+
     RestartMenuState {
         text: t.get("menuRestart"),
-        enabled: owned,
+        enabled: true,
     }
 }
 
@@ -142,8 +156,8 @@ impl TrayControls {
         let _ = self.pty_item.set_enabled(state.enabled);
         let _ = self.pty_item.set_checked(state.checked);
 
-        // Item "Reiniciar servidor": só habilitado quando o app gerencia o servidor.
-        let restart = resolve_restart_menu_state(&t, server.is_owned());
+        // Item "Reiniciar servidor": desabilitado só com um servidor externo respondendo.
+        let restart = resolve_restart_menu_state(&t, server.is_owned(), health);
         let _ = self.restart_item.set_text(&restart.text);
         let _ = self.restart_item.set_enabled(restart.enabled);
 
@@ -265,7 +279,7 @@ pub fn setup_tray(
     )?;
 
     let restart_item = {
-        let state = resolve_restart_menu_state(&t, server.is_owned());
+        let state = resolve_restart_menu_state(&t, server.is_owned(), None);
         MenuItem::with_id(app, MENU_RESTART, &state.text, state.enabled, None::<&str>)?
     };
     let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
@@ -361,9 +375,9 @@ pub fn setup_tray(
                 }
             }
             MENU_RESTART => {
-                // Servidor externo (não gerenciado): o reinício não faria nada útil, e não devemos marcar
-                // `restarting` antes de saber disso — isso bloquearia reinícios futuros legítimos.
-                if !server_for_menu.is_owned() {
+                // Servidor externo respondendo: o app não consegue reiniciá-lo. A guarda vem antes de marcar
+                // `restarting` para não bloquear reinícios futuros. Sem servidor nenhum, o reinício sobe o do app.
+                if !server_for_menu.is_owned() && check_health(server_for_menu.port()) {
                     return;
                 }
 
@@ -542,18 +556,27 @@ mod tests {
     }
 
     #[test]
-    fn resolves_restart_as_enabled_only_when_managed()
-    {
+    fn resolves_restart_as_disabled_only_with_a_responding_external_server() {
         let pt = Tr::for_locale("pt-BR");
+        let h = health(false, true, None);
 
         // Servidor gerenciado pelo app: reinício habilitado e com o texto normal.
-        let managed = resolve_restart_menu_state(&pt, true);
+        let managed = resolve_restart_menu_state(&pt, true, Some(&h));
         assert!(managed.enabled);
         assert_eq!(managed.text, "Reiniciar servidor");
 
-        // Servidor externo (não gerenciado): item desabilitado para não prometer um reinício que não acontece.
-        let external = resolve_restart_menu_state(&pt, false);
+        // Servidor externo respondendo: item desabilitado, com o motivo no texto.
+        let external = resolve_restart_menu_state(&pt, false, Some(&h));
         assert!(!external.enabled);
-        assert_eq!(external.text, "Reiniciar servidor");
+        assert_eq!(external.text, "Reiniciar servidor (servidor externo)");
+
+        // Nenhum servidor (falha ao iniciar ou o externo caiu): habilitado, para tentar subir o do app.
+        let none = resolve_restart_menu_state(&pt, false, None);
+        assert!(none.enabled);
+        assert_eq!(none.text, "Reiniciar servidor");
+
+        // `/api/health` respondendo sem `ok` conta como nenhum servidor, como em `check_health`.
+        let not_ok = HealthStatus { ok: false, ..h };
+        assert!(resolve_restart_menu_state(&pt, false, Some(&not_ok)).enabled);
     }
 }
