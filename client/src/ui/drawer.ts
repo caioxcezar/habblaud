@@ -1,6 +1,6 @@
 // Gaveta de detalhes (direita): agente ou sala selecionados. Agente do Codex: selo "Codex", textos dele (onde
 // responder, o terminal, a aprovação no lugar do modo de permissão, sem custo) e a dica dos hooks do Codex.
-import { CODEX_APPROVAL_POLICIES, isCodexApprovalPolicy } from '../../../shared/permission-options';
+import { AGY_ACP_MODES, CODEX_APPROVAL_POLICIES, isAgyAcpMode, isCodexApprovalPolicy } from '../../../shared/permission-options';
 import type { Activity, AgentInfo, FeedItem, RoomInfo, ShellJob, TaskItem } from '../../../shared/types';
 import { roomTheme } from '../art';
 import { createAvatarPlaceholder, updateAvatar } from './avatar';
@@ -258,6 +258,7 @@ class AgentView {
   private approvalField: HTMLElement;
   private approvalSelect: HTMLSelectElement;
   private approvalStatus: HTMLElement;
+  private approvalProvider: 'codex' | 'antigravity' = 'codex';
   private approvalRequests = new Set<string>();
   private approvalError?: { sessionId: string; text: string };
   private freshRequests = new Set<string>();
@@ -305,7 +306,7 @@ class AgentView {
     const a = this.last;
     if (!a || a.approvalChoice === undefined || this.approvalRequests.has(a.sessionId)) return;
     const approvalChoice = this.approvalSelect.value;
-    if (!isCodexApprovalPolicy(approvalChoice)) return;
+    if (a.provider === 'antigravity' ? !isAgyAcpMode(approvalChoice) : !isCodexApprovalPolicy(approvalChoice)) return;
     this.approvalRequests.add(a.sessionId);
     this.approvalError = undefined;
     this.approvalSelect.disabled = true;
@@ -455,7 +456,7 @@ class AgentView {
       class: 'ui-day__select', attrs: { id: 'ui-agent-approval' }, on: { change: () => void this.changeApproval() },
     }, ...permissionChoices('codex', CODEX_APPROVAL_POLICIES, false));
     this.approvalField = h('div', { class: 'ui-permission-field', hidden: true },
-      h('label', { class: 'ui-small', attrs: { for: 'ui-agent-approval' }, text: tr('Aplica no próximo turno') }),
+      h('label', { class: 'ui-small', attrs: { for: 'ui-agent-approval' }, text: tr('Vale no próximo turno') }),
       this.approvalSelect,
     );
     this.approvalStatus = h('p', { class: 'ui-rename__hint', role: 'status' });
@@ -729,18 +730,23 @@ class AgentView {
     const messages = this.composer.render(live, this.id);
     const savingApproval = this.approvalRequests.has(a.sessionId);
     this.composer.el.inert = savingApproval;
-    const showApproval = a.kind === 'main' && !antigravity;
-    const canEditApproval = codex && live?.approvalChoice !== undefined && !access().remote && access().messages && !this.ctx.store.replaying;
+    const showApproval = a.kind === 'main' && (!antigravity || isAgyAcpMode(a.permissionMode));
+    const approvalProvider = antigravity ? 'antigravity' : 'codex';
+    if (this.approvalProvider !== approvalProvider) {
+      this.approvalProvider = approvalProvider;
+      this.approvalSelect.replaceChildren(...permissionChoices(approvalProvider, antigravity ? AGY_ACP_MODES : CODEX_APPROVAL_POLICIES, false));
+    }
+    const canEditApproval = (codex || antigravity) && live?.approvalChoice !== undefined && !access().remote && access().messages && !this.ctx.store.replaying;
     setHidden(this.approvalSection.el, !showApproval);
     setHidden(this.approvalField, !canEditApproval);
     if (showApproval) {
-      setText(this.approvalSection.title, codex ? tr('Política de aprovação') : tr('Modo de permissão'));
-      setText(this.approvalActive, tr('Em vigor: {0}', [codex ? codexApprovalLabel(a.permissionMode) : permissionLabel(a.permissionMode)]));
+      setText(this.approvalSection.title, codex ? tr('Política de aprovação') : antigravity ? tr('Modo de execução ACP') : tr('Modo de permissão'));
+      setText(this.approvalActive, tr('Em vigor: {0}', [codex ? codexApprovalLabel(a.permissionMode) : antigravity ? a.permissionMode ?? '' : permissionLabel(a.permissionMode)]));
       this.approvalSelect.disabled = savingApproval;
       if (!savingApproval) this.approvalSelect.value = live?.approvalChoice ?? '';
       const text = this.approvalError?.sessionId === a.sessionId ? this.approvalError.text
-        : canEditApproval && live?.approvalPending ? tr('Pendente: {0}', [codexApprovalLabel(live.approvalChoice ?? undefined)])
-        : !codex ? tr('Altere o modo de permissão no Claude Code.') : '';
+        : canEditApproval && live?.approvalPending ? tr('Pendente: {0}', [antigravity ? live.approvalChoice ?? '' : codexApprovalLabel(live.approvalChoice ?? undefined)])
+        : !codex && !antigravity ? tr('Altere o modo de permissão no Claude Code.') : '';
       setText(this.approvalStatus, text);
       setHidden(this.approvalStatus, !text);
     }

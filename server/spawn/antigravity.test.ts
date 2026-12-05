@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
-import { createAgyLauncher, createAgyStartRunner } from './antigravity';
-import { HeadlessHost, OWN_PID_MEMORY_MS } from './headless';
+import { createAgyLauncher, createAgyStartRunner, runManagedAgyTurn } from './antigravity';
+import { HeadlessHost, OWN_PID_MEMORY_MS, type ManagedAgyMode } from './headless';
 import type { HeadlessOutcome } from './headless-run';
 
 setQuiet(true);
@@ -38,6 +38,8 @@ rl.on('line', (line) => {
       return;
     }
     send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: '${CONV}' } });
+  } else if (msg.method === 'session/set_mode') {
+    send({ jsonrpc: '2.0', id: msg.id, result: {} });
   } else if (msg.method === 'session/prompt') {
     const prompt = msg.params?.prompt?.[0]?.text ?? '';
     if (prompt === 'negado') {
@@ -113,6 +115,7 @@ describe('agy acp no Novo agente (binário falso)', () => {
     expect(await launch({ folder: tmp.dir, prompt: 'faça X' })).toEqual({ ok: true, how: 'cli' });
     expect(host.heldList('antigravity', '/home/x/.gemini/antigravity-cli')).toEqual([{ id: CONV, cwd: tmp.dir }]);
     expect(host.heldList('antigravity', '/outra')).toEqual([]);
+    expect(host.get('antigravity', CONV)?.agyMode).toEqual({ desired: 'default', active: 'default' });
     const none = createAgyLauncher({ run: runner(), home: () => undefined, host });
     expect((await none({ folder: tmp.dir, prompt: 'x' })).ok).toBe(false);
     expect(calls()).toHaveLength(1);
@@ -137,4 +140,26 @@ describe('HeadlessHost: PIDs do Habblaud', () => {
     clock += 1;
     expect(host.isOwnPid(4242)).toBe(false);
   });
+});
+
+
+it('captura o modo do turno e preserva a escolha feita enquanto ele começa', async () => {
+  const host = new HeadlessHost();
+  const mode: ManagedAgyMode = { active: 'default', desired: 'auto' };
+  const run = runManagedAgyTurn((selected) => {
+    expect(selected).toBe('auto');
+    return { started: Promise.resolve({ ok: true }), finished: Promise.resolve({ ok: true, denied: [] }) };
+  }, mode, () => {});
+  host.track('antigravity', CONV, { cwd: tmp.dir, home: '/home/x', agyMode: mode }, run, 'message');
+  mode.desired = 'plan';
+  expect(mode.active).toBe('default');
+  await run.started;
+  expect(host.get('antigravity', CONV)?.agyMode).toEqual({ active: 'auto', desired: 'plan' });
+
+  const failed = runManagedAgyTurn((selected) => {
+    expect(selected).toBe('plan');
+    return { started: Promise.resolve({ ok: false }) };
+  }, mode, () => {});
+  await failed.started;
+  expect(mode).toEqual({ active: 'auto', desired: 'plan' });
 });

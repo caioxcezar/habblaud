@@ -3,7 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
-import { isCodexApprovalPolicy } from '../shared/permission-options';
+import { isAgyAcpMode, isCodexApprovalPolicy } from '../shared/permission-options';
 import type { AgentInfo } from '../shared/types';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -36,7 +36,7 @@ import { createCodexPermissionBridge } from './permissions/codex-turn';
 import { PermissionRegistry } from './permissions/registry';
 import { codexAccountOf } from './codex/http';
 import { createAgyPromptRunner, type AgyPromptJob } from './messages/antigravity';
-import { createAgyLauncher, createAgyStartRunner } from './spawn/antigravity';
+import { createAgyLauncher, createAgyStartRunner, runManagedAgyTurn } from './spawn/antigravity';
 import { createCodexQueueRunner, findCodexBin } from './messages/codex';
 import { createMessageRoutes } from './messages/http';
 import { MessageRegistry } from './messages/registry';
@@ -434,18 +434,29 @@ function codexPolicyControlsAvailable(): boolean {
 function setApprovalPolicy(body: unknown): boolean {
   const request = body as { agentId?: unknown; sessionId?: unknown; approvalChoice?: unknown } | null;
   const choice = request?.approvalChoice;
-  if (!codexPolicyControlsAvailable() || typeof request?.agentId !== 'string' || !isCodexApprovalPolicy(choice)) return false;
+  if (typeof request?.agentId !== 'string') return false;
   const a = office.get(request.agentId);
-  if (!a || a.kind !== 'main' || a.provider !== 'codex' || a.sessionId !== request.sessionId) return false;
-  const approval = heldAgent(a)?.approval;
-  if (!approval) return false;
-  approval.desired = choice;
+  if (!a || a.kind !== 'main' || a.sessionId !== request.sessionId) return false;
+  const held = heldAgent(a);
+  if (a.provider === 'antigravity' && held?.agyMode && isAgyAcpMode(choice)) {
+    held.agyMode.desired = choice;
+  } else if (a.provider === 'codex' && held?.approval && codexPolicyControlsAvailable() && isCodexApprovalPolicy(choice)) {
+    held.approval.desired = choice;
+  } else {
+    return false;
+  }
   office.markDirty();
   return true;
 }
 
 function approvalState(a: AgentInfo, observedAt: number | undefined) {
-  const state = a.kind === 'main' && a.provider === 'codex' ? heldAgent(a)?.approval : undefined;
+  if (a.kind !== 'main') return;
+  const held = heldAgent(a);
+  if (a.provider === 'antigravity' && held?.agyMode) {
+    const { active, desired } = held.agyMode;
+    return { permissionMode: active, approvalChoice: desired, approvalPending: active !== desired };
+  }
+  const state = a.provider === 'codex' ? held?.approval : undefined;
   if (!state) return;
   return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable());
 }
@@ -467,9 +478,14 @@ const messages = config.messages
           (a.provider === 'codex' && a.status !== 'idle' && !!codex?.threadOf(a.id)?.locked),
         run: (a, text) => {
           const held = heldAgent(a)!;
-          return held.provider === 'codex'
-            ? runManagedCodexTurn(runCodex!, { cwd: held.cwd, codexHome: held.home, text }, held.approval, () => office.markDirty())
-            : agyStart!({ cwd: held.cwd, prompt: text });
+          if (held.provider === 'codex') {
+            return runManagedCodexTurn(runCodex!, { cwd: held.cwd, codexHome: held.home, text }, held.approval, () => office.markDirty());
+          }
+          return runManagedAgyTurn(
+            (mode) => agyStart!({ cwd: held.cwd, prompt: text, mode: mode ?? 'default' }),
+            held.agyMode,
+            () => office.markDirty(),
+          );
         },
         commit: (a, run, next) => {
           const held = heldAgent(a);
@@ -509,9 +525,9 @@ const messages = config.messages
               // Turno numa conversa do Novo agente: o host a segura por mais um prazo de ociosidade depois dele.
               run: Object.assign(
                 (job: AgyPromptJob) => {
-                  const run = agyPrompt(job);
-                  void run.finished.finally(() => antigravity.finishTurn(job.conversation));
                   const held = headless.get('antigravity', job.conversation);
+                  const run = runManagedAgyTurn((mode) => agyPrompt({ ...job, mode }), held?.agyMode, () => office.markDirty());
+                  void run.finished.finally(() => antigravity.finishTurn(job.conversation));
                   return held ? headless.track('antigravity', job.conversation, { cwd: held.cwd, home: held.home }, run, 'message') : run;
                 },
                 { isOwn: agyPrompt.isOwn },

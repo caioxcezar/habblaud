@@ -39,6 +39,15 @@ describe('novo agente: pedido e link', () => {
     expect(parseSpawn({ ...raw, permissionChoice: 'bypassPermissions' })).toHaveProperty('error');
   });
 
+  it('aceita apenas os modos nativos do Antigravity', () => {
+    const request = { provider: 'antigravity', folder: '/p', prompt: 'oi' };
+    for (const permissionChoice of ['default', 'accept-edits', 'auto', 'plan']) {
+      expect(parseSpawn({ ...request, permissionChoice })).toEqual({ folder: '/p', prompt: 'oi', permissionChoice });
+    }
+    expect(parseSpawn({ ...request, permissionChoice: 'acceptEdits' })).toHaveProperty('error');
+    expect(parseSpawn({ ...request, permissionChoice: 'bypassPermissions' })).toHaveProperty('error');
+  });
+
   it('o app do Claude abre com um aviso quando o modo escolhido só se aplica no CLI', async () => {
     const urls: string[] = [];
     const r = await launch({ folder: '/p', prompt: 'oi', permissionChoice: 'plan' },

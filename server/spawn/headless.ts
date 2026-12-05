@@ -1,5 +1,5 @@
 // Conversas sem tela começadas pelo Habblaud (Novo agente do Codex e do Antigravity; spawn/codex.ts e
-// spawn/antigravity.ts). Um turno pelo app-server ou `agy -p` só segura a conversa (o lock do Codex, a trava de presença do agy,
+// spawn/antigravity.ts). Um turno pelo app-server ou `agy acp` só segura a conversa (o lock do Codex, a trava de presença do agy,
 // que as fontes usam para a presença) enquanto o turno roda: sem isto, o agente sairia do escritório no fim do primeiro
 // turno e não daria para mandar a instrução seguinte pela caixa de mensagens.
 //
@@ -11,7 +11,7 @@
 // - `track`: registra um turno (o do pedido inicial ou o de uma mensagem) e avisa no fim (`onFinished`), para o
 //   escritório contar no agente o que a página não vê (erro do turno, ações negadas).
 // Fica só na memória: reiniciar o Habblaud esquece as conversas (elas continuam salvas no Codex e reabrem pelo CLI).
-import type { CodexApprovalPolicy } from '../../shared/permission-options';
+import type { AgyAcpMode, CodexApprovalPolicy } from '../../shared/permission-options';
 import { HOLD_SETTING } from '../../shared/server-settings';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
@@ -34,6 +34,11 @@ export interface ManagedApproval {
   effective?: { policy: string; turnRequestedAt: number };
 }
 
+export interface ManagedAgyMode {
+  desired: AgyAcpMode;
+  active: AgyAcpMode;
+}
+
 export interface HeldConversation {
   provider: HeadlessProvider;
   /** Id da conversa (o thread do Codex). */
@@ -45,6 +50,7 @@ export interface HeldConversation {
   /** Turno rodado daqui ainda em andamento. */
   running: boolean;
   approval?: ManagedApproval;
+  agyMode?: ManagedAgyMode;
   /** Fim do último turno. */
   finishedAt?: number;
   /** A conversa já saiu do escritório. Retemos o fim do turno para filtrar sinais antigos. */
@@ -93,7 +99,7 @@ export class HeadlessHost {
    * Registra um turno de uma conversa (já com o id conhecido): ela fica ocupada até o fim e no escritório pelo tempo configurado
    * depois disso. Devolve o próprio `run`.
    */
-  track<R extends TrackedTurn>(provider: HeadlessProvider, id: string, info: { cwd: string; home: string; approval?: ManagedApproval }, run: R, kind: HeadlessTurnKind): R {
+  track<R extends TrackedTurn>(provider: HeadlessProvider, id: string, info: Pick<HeldConversation, 'cwd' | 'home' | 'approval' | 'agyMode'>, run: R, kind: HeadlessTurnKind): R {
     if (run.pid !== undefined) {
       const pid = run.pid;
       this.pids.set(pid, Infinity);
@@ -106,6 +112,7 @@ export class HeadlessHost {
     c.running = true;
     delete c.expired;
     if (info.approval) c.approval = info.approval;
+    if (info.agyMode) c.agyMode = info.agyMode;
     this.held.delete(k);
     this.held.set(k, c);
     this.prune();
