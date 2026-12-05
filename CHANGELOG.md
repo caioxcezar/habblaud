@@ -10,6 +10,8 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+## [1.9.0] - 2026-12-04
+
 ### Adicionado
 
 - **Permissões no Novo agente.** Escolha o modo de permissão do Claude Code pelo CLI ou a política de aprovação do
@@ -906,7 +908,8 @@ Primeira versão publicada.
   Subagentes chegam, trabalham e entregam ao principal. Mostra as duas contas, com o uso de 5 horas e semanal de
   cada uma (tap de statusline), além de feed de atividade, avisos e modo demonstração. Roda no Node ou no Docker local.
 
-[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.8.0...HEAD
+[Não lançado]: https://github.com/caioxcezar/habblaud/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/caioxcezar/habblaud/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/caioxcezar/habblaud/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/caioxcezar/habblaud/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/caioxcezar/habblaud/compare/v1.5.0...v1.6.0
