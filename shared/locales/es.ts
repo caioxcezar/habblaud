@@ -3353,6 +3353,7 @@ export const ES: Readonly<Record<string, string>> = {
   "Abrir escritório": "Abrir oficina",
   "Iniciar com o sistema": "Iniciar con el sistema",
   "Reiniciar servidor": "Reiniciar servidor",
+  "Reiniciar servidor (servidor externo)": "Reiniciar servidor (servidor externo)",
   "Sair do Habblaud": "Salir de Habblaud",
   "Servidor fora do ar": "Servidor caído",
   "Escritório vazio": "Oficina vacía",

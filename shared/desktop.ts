@@ -27,6 +27,7 @@ export function desktopStrings(): Record<string, string> {
     logWebviewReloading: tr('A visualização do escritório encerrou inesperadamente ({0}); recarregando…'),
     logWebviewCrashLimit: tr('A visualização do escritório encerrou várias vezes seguidas ({0}); recarga automática pausada.'),
     menuRestart: tr('Reiniciar servidor'),
+    menuRestartExternal: tr('Reiniciar servidor (servidor externo)'),
     menuQuit: tr('Sair do Habblaud'),
     statusServerDown: tr('Servidor fora do ar'),
     statusEmpty: tr('Escritório vazio'),

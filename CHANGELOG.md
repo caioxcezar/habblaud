@@ -37,6 +37,11 @@ do meio (0.**3**.0).
 
 ### Corrigido
 
+- **Reiniciar servidor com um servidor externo.** Quando o app se conecta a um Habblaud que já estava rodando (por
+  exemplo, um `npm start` aberto antes do aplicativo), o item da bandeja vira **Reiniciar servidor (servidor externo)** e
+  fica desabilitado. Antes, ele recarregava a janela sem reiniciar nada. Se o servidor externo cair, ou se o app não
+  conseguir iniciar o próprio, o item volta a ficar habilitado e sobe o servidor do app. (#15)
+
 - **Terminal do Antigravity: saída sob a chamada certa.** No terminal do Antigravity, a saída de uma ferramenta não
   aparece mais sob outra chamada quando falta o resultado de uma chamada anterior ou quando a leitura começa no meio de
   um transcript longo. (#4)

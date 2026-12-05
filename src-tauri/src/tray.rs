@@ -3,8 +3,8 @@
 
 use crate::i18n::{tr, Tr};
 use crate::server::{
-    env_pty_override, fetch_health, fetch_summary, format_tray_status, format_tray_tooltip,
-    HealthStatus, ManagedServer,
+    check_health, env_pty_override, fetch_health, fetch_summary, format_tray_status,
+    format_tray_tooltip, HealthStatus, ManagedServer,
 };
 use crate::settings::DesktopSettings;
 use std::collections::HashSet;
@@ -35,6 +35,12 @@ pub struct PtyMenuState {
     pub enabled: bool,
     pub checked: bool,
     pub unavailable_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartMenuState {
+    pub text: String,
+    pub enabled: bool,
 }
 
 /// Calcula texto, estado habilitado e marcação do item "Terminal interativo" na bandeja.
@@ -104,9 +110,32 @@ pub fn resolve_pty_menu_state(
     }
 }
 
+/// Calcula texto e estado habilitado do item "Reiniciar servidor" na bandeja.
+///
+/// Só fica desabilitado com um servidor externo respondendo, que o app não consegue reiniciar. Sem servidor nenhum
+/// (falha ao iniciar ou o externo caiu), o item continua habilitado: é a nova tentativa de subir o servidor do app.
+pub fn resolve_restart_menu_state(
+    t: &Tr,
+    owned: bool,
+    health: Option<&HealthStatus>,
+) -> RestartMenuState {
+    if !owned && health.is_some_and(|h| h.ok) {
+        return RestartMenuState {
+            text: t.get("menuRestartExternal"),
+            enabled: false,
+        };
+    }
+
+    RestartMenuState {
+        text: t.get("menuRestart"),
+        enabled: true,
+    }
+}
+
 #[derive(Clone)]
 pub struct TrayControls {
     pty_item: CheckMenuItem<Wry>,
+    restart_item: MenuItem<Wry>,
     restarting: Arc<AtomicBool>,
     last_logged_reason: Arc<Mutex<Option<String>>>,
 }
@@ -115,10 +144,11 @@ impl TrayControls {
     /// Atualiza o item na bandeja usando uma leitura já obtida de `/api/health` (sem I/O).
     pub fn sync_with_health(&self, server: &ManagedServer, health: Option<&HealthStatus>) {
         let t = tr();
+        let owned = server.is_owned();
         let state = resolve_pty_menu_state(
             &t,
             env_pty_override(),
-            server.is_owned(),
+            owned,
             server.pty_enabled(),
             self.restarting.load(Ordering::SeqCst),
             health,
@@ -126,6 +156,11 @@ impl TrayControls {
         let _ = self.pty_item.set_text(&state.text);
         let _ = self.pty_item.set_enabled(state.enabled);
         let _ = self.pty_item.set_checked(state.checked);
+
+        // Item "Reiniciar servidor": desabilitado só com um servidor externo respondendo.
+        let restart = resolve_restart_menu_state(&t, owned, health);
+        let _ = self.restart_item.set_text(&restart.text);
+        let _ = self.restart_item.set_enabled(restart.enabled);
 
         if let Ok(mut last) = self.last_logged_reason.lock() {
             if state.unavailable_reason != *last {
@@ -244,8 +279,10 @@ pub fn setup_tray(
         None::<&str>,
     )?;
 
-    let restart_item =
-        MenuItem::with_id(app, MENU_RESTART, t.get("menuRestart"), true, None::<&str>)?;
+    let restart_item = {
+        let state = resolve_restart_menu_state(&t, server.is_owned(), None);
+        MenuItem::with_id(app, MENU_RESTART, &state.text, state.enabled, None::<&str>)?
+    };
     let quit_item = MenuItem::with_id(app, MENU_QUIT, t.get("menuQuit"), true, None::<&str>)?;
 
     let menu = Menu::with_items(
@@ -264,6 +301,7 @@ pub fn setup_tray(
 
     let controls = TrayControls {
         pty_item: pty_item.clone(),
+        restart_item: restart_item.clone(),
         restarting: Arc::new(AtomicBool::new(false)),
         last_logged_reason: Arc::new(Mutex::new(None)),
     };
@@ -341,12 +379,17 @@ pub fn setup_tray(
                 if controls_for_menu.restarting.swap(true, Ordering::SeqCst) {
                     return;
                 }
+
                 let srv = server_for_menu.clone();
                 let handle = app.clone();
                 let ctrl = controls_for_menu.clone();
                 ctrl.sync_with_health(&srv, None);
                 thread::spawn(move || {
-                    if srv.restart().is_ok() {
+                    // A sondagem de `/api/health` faz I/O e fica nesta thread, fora do callback da bandeja. Com um
+                    // servidor externo respondendo, o app não consegue reiniciá-lo: só libera `restarting` e
+                    // ressincroniza o menu. Sem servidor nenhum, o reinício sobe o do app.
+                    let external = !srv.is_owned() && check_health(srv.port());
+                    if !external && srv.restart().is_ok() {
                         reload_main_window(&handle, &srv);
                     }
                     ctrl.restarting.store(false, Ordering::SeqCst);
@@ -509,5 +552,30 @@ mod tests {
         let restarting = resolve_pty_menu_state(&pt, None, true, true, true, Some(&h));
         assert!(!restarting.enabled);
         assert!(restarting.checked);
+    }
+
+    #[test]
+    fn resolves_restart_as_disabled_only_with_a_responding_external_server() {
+        let pt = Tr::for_locale("pt-BR");
+        let h = health(false, true, None);
+
+        // Servidor gerenciado pelo app: reinício habilitado e com o texto normal.
+        let managed = resolve_restart_menu_state(&pt, true, Some(&h));
+        assert!(managed.enabled);
+        assert_eq!(managed.text, "Reiniciar servidor");
+
+        // Servidor externo respondendo: item desabilitado, com o motivo no texto.
+        let external = resolve_restart_menu_state(&pt, false, Some(&h));
+        assert!(!external.enabled);
+        assert_eq!(external.text, "Reiniciar servidor (servidor externo)");
+
+        // Nenhum servidor (falha ao iniciar ou o externo caiu): habilitado, para tentar subir o do app.
+        let none = resolve_restart_menu_state(&pt, false, None);
+        assert!(none.enabled);
+        assert_eq!(none.text, "Reiniciar servidor");
+
+        // `/api/health` respondendo sem `ok` conta como nenhum servidor, como em `check_health`.
+        let not_ok = HealthStatus { ok: false, ..h };
+        assert!(resolve_restart_menu_state(&pt, false, Some(&not_ok)).enabled);
     }
 }
