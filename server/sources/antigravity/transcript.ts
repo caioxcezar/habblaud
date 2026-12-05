@@ -5,7 +5,9 @@
 // - type "USER_INPUT" (source "USER_EXPLICIT"): prompt do usuário, geralmente dentro de <USER_REQUEST>...</USER_REQUEST>;
 // - type "PLANNER_RESPONSE" (source "MODEL"): resposta do modelo com model, input_tokens, cache_read_tokens,
 //   output_tokens, thinking?, content? e tool_calls?: [{name, args}];
-// - type "GENERIC": resultado de ferramenta (em ordem FIFO para os tool_calls do PLANNER_RESPONSE anterior).
+// - type "GENERIC": resultado de ferramenta, sem id da chamada. Volta para os tool_calls do PLANNER_RESPONSE anterior
+//   na ordem em que foram feitos. A fila é descartada a cada novo PLANNER_RESPONSE, e um resultado sem chamada
+//   pendente é ignorado.
 //
 // Reaproveita describeTool/maskSecrets/truncate (shared/activity.ts) e toolView/prepare (sources/terminal.ts) mapeando
 // as ferramentas do Antigravity para os nomes canônicos do Habblaud (DRY).
@@ -434,6 +436,7 @@ const SEEN_MAX = 20_000;
 class AntigravityTerminalParser implements TerminalParser {
   private out: TerminalEntry[] = [];
   private readonly seen = new Set<string>();
+  /** Chamadas do último PLANNER_RESPONSE ainda sem resultado, na ordem em que foram feitas. */
   private readonly pendingCalls: string[] = [];
   private lastAt?: number;
   private seq = 0;
@@ -483,6 +486,8 @@ class AntigravityTerminalParser implements TerminalParser {
         const text = prepare(j.thinking, THINKING_MAX).text.trim();
         this.emit({ kind: 'thinking', id: `${key}:th`, at, ...(text ? { text } : {}) });
       }
+      // A cada novo planejamento, limpa as chamadas pendentes da resposta anterior; resultados órfãos são descartados.
+      this.pendingCalls.length = 0;
       const calls = Array.isArray(j.tool_calls) ? j.tool_calls : [];
       calls.forEach((rawCall, idx) => {
         const call = rec(rawCall);

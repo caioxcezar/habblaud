@@ -5,6 +5,25 @@ export const EN: Readonly<Record<string, string>> = {
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Pixel-art virtual office that shows, in real time, what your Claude Code agents are doing.",
 
+  // Seletores de permissão e aprovação
+  "Não foi possível salvar a política de aprovação: {0}": "Could not save the approval policy: {0}",
+  "Selecione uma política": "Select a policy",
+  "Aplica no próximo turno": "Applies on next turn",
+  "Política de aprovação": "Approval policy",
+  "Modo de permissão": "Permission mode",
+  "Em vigor: {0}": "Active: {0}",
+  "Usar configurações do provedor": "Use provider settings",
+  "Pendente: {0}": "Pending: {0}",
+  "Altere o modo de permissão no Claude Code.": "Change the permission mode in Claude Code.",
+  "Este modo de abertura usa as configurações do provedor.": "This launch method uses the provider settings.",
+  "O app do Claude usa as próprias configurações se for aberto como alternativa.": "If the Claude app opens as a fallback, it uses its own settings.",
+  "a política de aprovação só pode ser alterada pelo próprio computador": "the approval policy can only be changed on this computer",
+  "a política de aprovação deste agente não pôde ser alterada": "could not change this agent’s approval policy",
+  "o Codex não confirmou a política de aprovação escolhida": "Codex did not confirm the selected approval policy",
+  "opção de permissão inválida": "invalid permission choice",
+  "o app do Claude não aceita o modo de permissão escolhido na abertura": "the Claude app does not support applying the selected permission mode at launch",
+  "este modo de abertura não aceita uma escolha de permissão": "this launch method does not accept a permission choice",
+
   // client/src/net/store.ts
   "Este pedido já foi respondido.": "This request has already been answered.",
   "Não foi possível responder (erro {0}).": "Couldn't reply (error {0}).",
@@ -282,7 +301,6 @@ export const EN: Readonly<Record<string, string>> = {
   "; \"Assumir daqui\" continua nela aqui": "; \"Take over here\" continues it here",
   "Abrir o terminal desta sessão, que roda aqui no Habblaud (T)": "Open this session's terminal, which runs here in Habblaud (T)",
   "Abrir o terminal: a sessão roda em outro terminal; dá para assumir daqui (T)": "Open the terminal: the session runs in another terminal; you can take over here (T)",
-  "Aprovações": "Approvals",
   "Em segundo plano": "In the background",
   "Renomear sala": "Rename room",
   "Levar a câmera até a sala": "Move the camera to the room",

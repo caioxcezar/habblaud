@@ -19,6 +19,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { CLAUDE_PERMISSION_MODES, CODEX_APPROVAL_POLICIES, isCodexApprovalPolicy } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
@@ -48,6 +49,7 @@ const ERROR_MAX = 300;
 export interface SpawnRequest {
   folder: string;
   prompt: string;
+  permissionChoice?: string;
 }
 
 /** Ferramentas que o Novo agente sabe começar. */
@@ -102,7 +104,12 @@ export function parseSpawn(raw: unknown): SpawnRequest | { error: string } {
     return { error: tr('escolha uma pasta (caminho absoluto, ex.: /Users/voce/projeto)') };
   }
   if (prompt.length > PROMPT_MAX || prompt.includes('\0')) return { error: tr('o pedido passa de {0} caracteres', [PROMPT_MAX]) };
-  return { folder, prompt };
+  const choice = r.permissionChoice;
+  if (choice === undefined) return { folder, prompt };
+  const valid = parseProvider(raw) === 'codex' ? isCodexApprovalPolicy(choice)
+    : parseProvider(raw) === 'claude' && (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(choice);
+  if (!valid || typeof choice !== 'string') return { error: tr('opção de permissão inválida') };
+  return { folder, prompt, permissionChoice: choice };
 }
 
 /** O link que o app do Claude entende (claude://code/new; `q` = pedido já escrito). */
@@ -124,6 +131,7 @@ export function sessionName(prompt: string): string {
 /** Argumentos do `claude`: o pedido depois de `--` (um pedido "doctor" ou "-x" continua sendo pedido). */
 export function cliArgs(req: SpawnRequest): string[] {
   const args = ['--bg', '-n', sessionName(req.prompt)];
+  if (req.permissionChoice) args.push('--permission-mode', req.permissionChoice);
   return req.prompt.trim() ? [...args, '--', req.prompt] : args;
 }
 
@@ -161,6 +169,10 @@ export async function launch(req: SpawnRequest, open: Opener, cli?: CliRunner): 
     const r = await cli(req).catch((err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err) }));
     if (r.ok) return { ok: true, how: 'cli' };
     note = cliNote(r.error);
+  }
+  if (req.permissionChoice) {
+    const unsupported = tr('o app do Claude não aceita o modo de permissão escolhido na abertura');
+    note = note ? `${unsupported} (${note})` : unsupported;
   }
   const o = await open(spawnUrl(req)).catch(() => ({ ok: false as const, error: tr('falhou ao abrir o app') }));
   if (!o.ok) return note ? { ok: false, error: tr('{0}; e o app não abriu ({1})', [note, o.error]).slice(0, ERROR_MAX) } : o;
@@ -220,6 +232,7 @@ export interface SpawnServiceOptions {
   /** Docker: executa o Codex no host, onde também são gravados os anexos. */
   hostCodex?: {
     available: () => boolean;
+    supportsPermissionChoice?: () => boolean;
     launch: (req: SpawnRequest, files: readonly Attachment[]) => Promise<LaunchResult>;
   };
   /** Confere a pasta antes de abrir no modo direto (padrão: statSync). */
@@ -237,6 +250,7 @@ export type SpawnSubmit = { spawn: SpawnInfo } | { error: 'invalid' | 'unavailab
 export class SpawnService {
   private readonly entries = new Map<string, Entry>();
   private hostSeenAt = -Infinity;
+  private hostClaudeModes = false;
   private readonly now: () => number;
 
   constructor(private readonly opts: SpawnServiceOptions = {}) {
@@ -261,6 +275,13 @@ export class SpawnService {
     return out;
   }
 
+  permissionChoices(): Partial<Record<SpawnProvider, readonly string[]>> {
+    const choices: Partial<Record<SpawnProvider, readonly string[]>> = {};
+    if (this.opts.opener ? this.opts.cli : this.available() && this.hostClaudeModes) choices.claude = CLAUDE_PERMISSION_MODES;
+    if (this.opts.launchers?.codex || this.opts.hostCodex?.supportsPermissionChoice?.()) choices.codex = CODEX_APPROVAL_POLICIES;
+    return choices;
+  }
+
   submit(raw: unknown): SpawnSubmit {
     this.prune();
     const req = parseSpawn(raw);
@@ -272,6 +293,9 @@ export class SpawnService {
       return { error: 'unavailable', reason: tr('o auxiliar do computador não está rodando: deixe npm run codex:bridge no ar (o Habblaud está no Docker)') };
     }
     if (!this.providers().includes(provider)) return { error: 'unavailable', reason: tr('o {0} não está disponível para o Novo agente neste computador', [providerName(provider)]) };
+    if (req.permissionChoice && !this.permissionChoices()[provider]) {
+      return { error: 'unavailable', reason: tr('este modo de abertura não aceita uma escolha de permissão') };
+    }
     let open = 0;
     for (const e of this.entries.values()) if (e.info.status === 'queued' || e.info.status === 'sent') open++;
     if (open >= MAX_OPEN) return { error: 'too-many', reason: tr('já há {0} agentes novos esperando para abrir', [MAX_OPEN]) };
@@ -305,17 +329,18 @@ export class SpawnService {
   }
 
   /** Rodada do auxiliar: marca presença e entrega os pedidos na fila (ele monta o link: não abre um vindo de fora). */
-  poll(): PolledSpawn[] {
+  poll(claudeModes = false): PolledSpawn[] {
     this.hostSeenAt = this.now();
+    this.hostClaudeModes = claudeModes;
     this.prune();
     const out: PolledSpawn[] = [];
     for (const e of this.entries.values()) {
-      if (e.info.status !== 'queued' || e.provider !== 'claude') continue;
+      if (e.info.status !== 'queued' || e.provider !== 'claude' || (e.req.permissionChoice && !claudeModes)) continue;
       e.info.status = 'sent';
       e.at = this.now();
       const files = e.files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString('base64') }));
       this.dropFiles(e);
-      out.push({ id: e.info.id, folder: e.req.folder, prompt: e.req.prompt, files });
+      out.push({ id: e.info.id, ...e.req, files });
     }
     return out;
   }
@@ -348,7 +373,7 @@ export class SpawnService {
     } finally {
       this.dropFiles(e);
     }
-    const req = { folder: e.req.folder, prompt: promptWithAttachments(e.req.prompt, paths) };
+    const req = { ...e.req, prompt: promptWithAttachments(e.req.prompt, paths) };
     const other = e.provider === 'claude' ? undefined : this.opts.launchers?.[e.provider];
     const r = other
       ? await other(req).catch((err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err).slice(0, ERROR_MAX) }))

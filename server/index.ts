@@ -3,6 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
+import { isCodexApprovalPolicy } from '../shared/permission-options';
 import type { AgentInfo } from '../shared/types';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -56,7 +57,7 @@ import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
-import { createCodexExecRunner, createCodexLauncher, type CodexExecRunner } from './spawn/codex';
+import { createCodexExecRunner, createCodexLauncher, managedApprovalSnapshot, runManagedCodexTurn, type CodexExecRunner } from './spawn/codex';
 import { CodexExecBridge } from './spawn/codex-bridge';
 import { HeadlessHost, type HeldConversation } from './spawn/headless';
 import type { HeadlessOutcome } from './spawn/headless-run';
@@ -157,6 +158,7 @@ const office = new Office({
   terminal: config.terminal,
   modInstall: !!modService,
   permissions: () => late.permissions?.snapshot() ?? new Map(),
+  approval: approvalState,
   fresh: (a) => late.messages?.freshState(a) ?? {},
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
@@ -398,7 +400,11 @@ const spawn = spawnOn
         ? {
             attachments,
             hostCodex: codexExecBridge && codexLauncher
-              ? { available: () => !!codexHome() && codexExecBridge.available(), launch: codexLauncher }
+              ? {
+                  available: () => !!codexHome() && codexExecBridge.available(),
+                  supportsPermissionChoice: () => codexExecBridge.supportsPermissionChoice(),
+                  launch: codexLauncher,
+                }
               : undefined,
           }
         : {
@@ -421,6 +427,29 @@ function heldAgent(a: AgentInfo): Readonly<HeldConversation> | undefined {
   return held && held.home === home ? held : undefined;
 }
 
+function codexPolicyControlsAvailable(): boolean {
+  return !!codexExec || !!codexExecBridge?.supportsPermissionChoice();
+}
+
+function setApprovalPolicy(body: unknown): boolean {
+  const request = body as { agentId?: unknown; sessionId?: unknown; approvalChoice?: unknown } | null;
+  const choice = request?.approvalChoice;
+  if (!codexPolicyControlsAvailable() || typeof request?.agentId !== 'string' || !isCodexApprovalPolicy(choice)) return false;
+  const a = office.get(request.agentId);
+  if (!a || a.kind !== 'main' || a.provider !== 'codex' || a.sessionId !== request.sessionId) return false;
+  const approval = heldAgent(a)?.approval;
+  if (!approval) return false;
+  approval.desired = choice;
+  office.markDirty();
+  return true;
+}
+
+function approvalState(a: AgentInfo, observedAt: number | undefined) {
+  const state = a.kind === 'main' && a.provider === 'codex' ? heldAgent(a)?.approval : undefined;
+  if (!state) return;
+  return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable());
+}
+
 const messages = config.messages
   ? new MessageRegistry({
       office,
@@ -439,7 +468,7 @@ const messages = config.messages
         run: (a, text) => {
           const held = heldAgent(a)!;
           return held.provider === 'codex'
-            ? runCodex!({ cwd: held.cwd, codexHome: held.home, text })
+            ? runManagedCodexTurn(runCodex!, { cwd: held.cwd, codexHome: held.home, text }, held.approval, () => office.markDirty())
             : agyStart!({ cwd: held.cwd, prompt: text });
         },
         commit: (a, run, next) => {
@@ -466,7 +495,11 @@ const messages = config.messages
                 if (codexExecBridge && !codexExecBridge.available()) return 'unavailable';
                 return { thread: held.id, cwd: held.cwd, codexHome: held.home };
               },
-              run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, runCodex(job), 'message'),
+              run: (job) => {
+                const held = headless.get('codex', job.thread!)!;
+                const run = runManagedCodexTurn(runCodex, job, held.approval, () => office.markDirty());
+                return headless.track('codex', held.id, held, run, 'message');
+              },
             }
           : undefined,
       },
@@ -598,6 +631,7 @@ const api = createApiHandler({
   ptyAvailability,
   spawn,
   codexExecBridge,
+  setApprovalPolicy,
   attachments,
   dictation,
   deliveries,

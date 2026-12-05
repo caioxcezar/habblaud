@@ -7,7 +7,9 @@ import type { AgentInfo, Notice } from '../../../shared/types';
 import { AccountsService } from '../../accounts/service';
 import { log, setQuiet } from '../../log';
 import { NameStore } from '../../model/names';
-import { Office } from '../../model/office';
+import { Office, type OfficeDeps } from '../../model/office';
+import { managedApprovalSnapshot } from '../../spawn/codex';
+import type { ManagedApproval } from '../../spawn/headless';
 import { codexHome, R, SOURCES, threadId } from '../../test/codex-fixtures';
 import { MAX_LINE_BYTES } from '../tail';
 import { CodexSource, scanPrefix } from './source';
@@ -24,7 +26,7 @@ afterEach(() => {
   cleanups = [];
 });
 
-function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[]; expiredTurnAt?: () => number | undefined } = {}) {
+function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[]; expiredTurnAt?: () => number | undefined; approval?: OfficeDeps['approval'] } = {}) {
   const homes = (opts.names ?? ['.codex']).map((n) => codexHome(n));
   const home = homes[0];
   cleanups.push(...homes.map((h) => h.cleanup));
@@ -35,6 +37,7 @@ function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[
   const accounts = new AccountsService({ dirs: [], home: home.home, env: {}, now, onChange: () => late.office?.markDirty() });
   const office = new Office({
     names: new NameStore(null),
+    approval: opts.approval,
     version: 'teste',
     startedAt: clock,
     accounts: (s) => accounts.list(s),
@@ -359,6 +362,34 @@ describe('fonte do Codex: conversas sem tela do Habblaud (Novo agente)', () => {
     ctx.advance(10_000);
     ctx.poll();
     expect(ctx.source.threadOf(KEY)).toBeUndefined();
+  });
+
+  it('mostra a política da retomada externa e preserva a escolha pendente do Habblaud', () => {
+    const approval: ManagedApproval = { applied: 'on-request', desired: 'never' };
+    const ctx = setup({ held: () => [T], approval: (_agent, observedAt) => managedApprovalSnapshot(approval, observedAt, true) });
+    const now = ctx.now();
+    approval.effective = { policy: 'on-request', turnRequestedAt: now - 2_000 };
+    const path = ctx.home.rollout(T, [
+      R.meta(T, { at: now - 10_000 }),
+      R.turnContext({ at: now - 9_000, approvalPolicy: 'untrusted' }),
+      R.taskStarted('managed', now - 1_900),
+      R.taskComplete('managed', now - 1_000),
+    ]);
+    ctx.source.boot();
+    expect(ctx.agent()).toMatchObject({
+      status: 'idle', permissionMode: 'on-request', approvalChoice: 'never', approvalPending: true,
+    });
+
+    ctx.advance(1_000);
+    ctx.home.lock(T, ctx.now());
+    ctx.home.append(path, [
+      R.turnContext({ at: ctx.now(), approvalPolicy: 'untrusted' }),
+      R.taskStarted('external', ctx.now()),
+    ]);
+    ctx.poll();
+    expect(ctx.agent()).toMatchObject({
+      permissionMode: 'untrusted', approvalChoice: 'never', approvalPending: true,
+    });
   });
 
   it('turno curto demais para o lock ser visto: o thread entra mesmo assim, pelo rollout', () => {

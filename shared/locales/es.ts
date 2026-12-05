@@ -5,6 +5,25 @@ export const ES: Readonly<Record<string, string>> = {
   // client/src/main.ts
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Oficina virtual en pixel art que muestra, en tiempo real, lo que están haciendo tus agentes de Claude Code.",
 
+  // Seletores de permissão e aprovação
+  "Não foi possível salvar a política de aprovação: {0}": "No se pudo guardar la política de aprobación: {0}",
+  "Selecione uma política": "Selecciona una política",
+  "Aplica no próximo turno": "Se aplica en el próximo turno",
+  "Política de aprovação": "Política de aprobación",
+  "Modo de permissão": "Modo de permisos",
+  "Em vigor: {0}": "En vigor: {0}",
+  "Usar configurações do provedor": "Usar la configuración del proveedor",
+  "Pendente: {0}": "Pendiente: {0}",
+  "Altere o modo de permissão no Claude Code.": "Cambia el modo de permisos en Claude Code.",
+  "Este modo de abertura usa as configurações do provedor.": "Este método de inicio usa la configuración del proveedor.",
+  "O app do Claude usa as próprias configurações se for aberto como alternativa.": "Si se abre la aplicación de Claude como alternativa, usa su propia configuración.",
+  "a política de aprovação só pode ser alterada pelo próprio computador": "la política de aprobación solo se puede cambiar desde este equipo",
+  "a política de aprovação deste agente não pôde ser alterada": "no se pudo cambiar la política de aprobación de este agente",
+  "o Codex não confirmou a política de aprovação escolhida": "Codex no confirmó la política de aprobación elegida",
+  "opção de permissão inválida": "opción de permisos no válida",
+  "o app do Claude não aceita o modo de permissão escolhido na abertura": "la aplicación de Claude no admite aplicar el modo de permisos elegido al abrirse",
+  "este modo de abertura não aceita uma escolha de permissão": "este método de inicio no admite seleccionar permisos",
+
   // client/src/net/store.ts
   "Este pedido já foi respondido.": "Esta solicitud ya fue respondida.",
   "Não foi possível responder (erro {0}).": "No se pudo responder (error {0}).",
@@ -282,7 +301,6 @@ export const ES: Readonly<Record<string, string>> = {
   "; \"Assumir daqui\" continua nela aqui": "; \"Tomar el control aquí\" la continúa aquí",
   "Abrir o terminal desta sessão, que roda aqui no Habblaud (T)": "Abrir la terminal de esta sesión, que se ejecuta aquí en Habblaud (T)",
   "Abrir o terminal: a sessão roda em outro terminal; dá para assumir daqui (T)": "Abrir la terminal: la sesión se ejecuta en otra terminal; puedes tomar el control aquí (T)",
-  "Aprovações": "Aprobaciones",
   "Em segundo plano": "En segundo plano",
   "Renomear sala": "Renombrar sala",
   "Levar a câmera até a sala": "Llevar la cámara hasta la sala",
