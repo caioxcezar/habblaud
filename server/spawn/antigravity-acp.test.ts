@@ -50,6 +50,12 @@ rl.on('line', (line) => {
     return;
   }
   if (msg.method === 'session/set_mode') {
+    const malformed = process.env.FAKE_ACP_MODE_RESULT;
+    if (malformed) {
+      const fields = malformed === 'missing' ? {} : { result: JSON.parse(malformed) };
+      send({ jsonrpc: '2.0', id: msg.id, ...fields });
+      return;
+    }
     const response = msg.params.modeId === 'plan'
       ? { error: { code: -32602, message: 'mode unavailable' } }
       : { result: {} };
@@ -244,6 +250,17 @@ describe.skipIf(!FAKE_RUNS)('modo ACP', () => {
       'initialize', conversation ? 'session/resume' : 'session/new', 'session/set_mode', 'session/prompt', 'session/close',
     ]);
     expect(requests[2]?.params).toEqual({ sessionId: CONV, modeId: 'auto' });
+  });
+
+  it.each(['missing', 'null', '[]', 'true'])('rejeita a confirmação de modo inválida (%s) antes do prompt', async (result) => {
+    const run = runAgyAcp(bin, { cwd: tmp.dir, prompt: 'oi', mode: 'plan' }, {
+      env: { ...process.env, FAKE_ACP_LOG: logFile, FAKE_ACP_MODE_RESULT: result },
+    });
+    expect(await run.started).toEqual({ ok: false, error: 'o Antigravity não confirmou o modo de execução escolhido' });
+    expect(await run.finished).toMatchObject({ ok: false });
+    expect(logs().map((entry) => entry.msg?.method).filter(Boolean)).toEqual([
+      'initialize', 'session/new', 'session/set_mode', 'session/close',
+    ]);
   });
 
   it('encerra a sessão sem enviar o prompt se o modo for recusado', async () => {

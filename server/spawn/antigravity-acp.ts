@@ -208,6 +208,7 @@ export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?:
       }
 
       const fail = (error: string): void => {
+        settingMode = false;
         state.error = cutError(error);
         requestClose(io);
       };
@@ -223,6 +224,12 @@ export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?:
           return fail(msg);
         }
         const result = rec(ev.result);
+        if (ev.id === 5) {
+          settingMode = false;
+          if (ev.jsonrpc !== '2.0' || !result || 'error' in ev) {
+            return fail(tr('o Antigravity não confirmou o modo de execução escolhido'));
+          }
+        }
         if (ev.id === 1) {
           if (job.conversation) {
             io.send({
@@ -252,7 +259,6 @@ export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?:
           }
         }
         if (ev.id === 5 || ev.id === 2) {
-          settingMode = false;
           state.id = sessionId;
           io.send({
             jsonrpc: '2.0',

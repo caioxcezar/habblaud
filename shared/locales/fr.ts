@@ -6,6 +6,7 @@ export const FR: Readonly<Record<string, string>> = {
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Bureau virtuel en pixel art qui montre, en temps réel, ce que font vos agents Claude Code.",
 
   // Seletores de permissão e aprovação
+  "o Antigravity não confirmou o modo de execução escolhido": "Antigravity n’a pas confirmé le mode d’exécution choisi",
   "Modo de execução ACP": "Mode d’exécution ACP",
   "Vale no próximo turno": "S’applique au prochain tour",
   "default: pede aprovação para edições e comandos. accept-edits: aprova edições no projeto. auto: também aprova comandos que o Antigravity considera seguros. plan: planeja antes de alterar. As demais aprovações aparecem no Habblaud conforme suas regras.": "default demande une approbation avant les modifications et les commandes. accept-edits approuve les modifications dans le projet. auto approuve aussi les commandes jugées sûres par Antigravity. plan prépare un plan avant toute modification. Les autres demandes apparaissent dans Habblaud selon vos règles.",
