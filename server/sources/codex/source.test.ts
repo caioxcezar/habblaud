@@ -26,7 +26,7 @@ afterEach(() => {
   cleanups = [];
 });
 
-function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[]; approval?: OfficeDeps['approval'] } = {}) {
+function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[]; expiredTurnAt?: () => number | undefined; approval?: OfficeDeps['approval'] } = {}) {
   const homes = (opts.names ?? ['.codex']).map((n) => codexHome(n));
   const home = homes[0];
   cleanups.push(...homes.map((h) => h.cleanup));
@@ -47,7 +47,7 @@ function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[
   });
   late.office = office;
   const dirs = homes.map((h) => h.dir);
-  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false, held: opts.held });
+  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false, held: opts.held, expiredTurnAt: opts.expiredTurnAt });
   // Para antes de apagar as pastas (nenhum ciclo agendado roda depois).
   cleanups.unshift(() => source.stop());
   const notices: Notice[] = [];
@@ -345,6 +345,22 @@ describe('fonte do Codex: conversas sem tela do Habblaud (Novo agente)', () => {
     ctx.advance(2_000);
     ctx.poll();
     expect(ctx.agent()?.status).toBe('offline');
+    expect(ctx.source.threadOf(KEY)).toBeUndefined();
+  });
+
+  it('encerra na hora a conversa liberada mesmo quando o rollout ainda é recente', () => {
+    let finishedAt: number | undefined;
+    const ctx = setup({ noLocks: true, held: () => finishedAt === undefined ? [T] : [], expiredTurnAt: () => finishedAt });
+    const at = ctx.now() - 5_000;
+    ctx.home.rollout(T, [R.meta(T, { at }), R.user(T, 't1', 'u1', 'Novo agente', at), R.taskComplete('t1', at + 1)], { mtime: at + 1 });
+    ctx.source.boot();
+    expect(ctx.agent()?.status).toBe('idle');
+    finishedAt = ctx.now();
+    ctx.advance(60_000);
+    ctx.poll();
+    expect(ctx.agent()?.status).toBe('offline');
+    ctx.advance(10_000);
+    ctx.poll();
     expect(ctx.source.threadOf(KEY)).toBeUndefined();
   });
 

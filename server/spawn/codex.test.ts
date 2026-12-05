@@ -323,6 +323,31 @@ describe('HeadlessHost', () => {
     expect(host.holds('codex', NEW)).toBe(false);
     expect(host.get('codex', NEW)).toBeUndefined();
   });
+
+  it('recalcula o prazo de conversas ociosas do Codex e do Antigravity a partir do fim do turno', async () => {
+    let clock = 0;
+    const host = new HeadlessHost({ now: () => clock, holdMs: 60_000 });
+    const providers = ['codex', 'antigravity'] as const;
+    for (const provider of providers) {
+      const turn = fakeRun();
+      host.track(provider, NEW, { cwd: '/p', home: '/h' }, turn.run, 'spawn');
+      turn.end({ ok: true, denied: [] });
+      await turn.run.finished;
+    }
+    const running = fakeRun();
+    host.track('codex', 'running', { cwd: '/p', home: '/h' }, running.run, 'spawn');
+    clock = 59_000;
+    host.setHoldMs(120_000);
+    clock = 90_000;
+    for (const provider of providers) expect(host.holds(provider, NEW)).toBe(true);
+    host.setHoldMs(60_000);
+    for (const provider of providers) expect(host.holds(provider, NEW)).toBe(false);
+    expect(host.holds('codex', 'running')).toBe(true);
+    running.end({ ok: true, denied: [] });
+    await running.run.finished;
+    clock += 60_000;
+    expect(host.holds('codex', 'running')).toBe(false);
+  });
 });
 
 describe('lançador do Codex', () => {

@@ -110,6 +110,7 @@ export interface CodexSourceOptions {
    * dos threads seguros da conta (`configDir` = a pasta da conta).
    */
   held?: (configDir: string) => readonly string[];
+  expiredTurnAt?: (configDir: string, threadId: string) => number | undefined;
 }
 
 /**
@@ -376,7 +377,8 @@ export class CodexSource implements AgentSource, CodexLive {
     for (const [key, t] of [...this.threads]) {
       if (seen.has(key)) continue;
       t.missingSince ??= now;
-      if (!boot && now - t.missingSince < CLOSE_AFTER_MISSING_MS) continue;
+      if (!boot && this.opts.expiredTurnAt?.(t.acc.configDir, t.threadId) === undefined &&
+          now - t.missingSince < CLOSE_AFTER_MISSING_MS) continue;
       this.leave(t);
       this.unwatch(t);
       this.threads.delete(key);
@@ -409,12 +411,14 @@ export class CodexSource implements AgentSource, CodexLive {
       for (const [threadId, mtime] of acc.recent) {
         const t = this.threads.get(`${acc.id}:${threadId}`);
         const last = Math.max(mtime, t?.lastWriteAt ?? 0);
-        if (now - last <= FALLBACK_RECENT_MS) out.set(threadId, 'recent');
+        const expiredAt = this.opts.expiredTurnAt?.(acc.configDir, threadId) ?? -Infinity;
+        if (last > expiredAt && now - last <= FALLBACK_RECENT_MS) out.set(threadId, 'recent');
       }
     }
     for (const t of this.threads.values()) {
       if (t.acc !== acc || out.has(t.threadId)) continue;
-      if (t.lastHookAt !== undefined && now - t.lastHookAt < HOOK_PRESENCE_MS) out.set(t.threadId, 'hook');
+      const expiredAt = this.opts.expiredTurnAt?.(acc.configDir, t.threadId) ?? -Infinity;
+      if (t.lastHookAt !== undefined && t.lastHookAt > expiredAt && now - t.lastHookAt < HOOK_PRESENCE_MS) out.set(t.threadId, 'hook');
     }
     // Conversas sem tela do Habblaud: presentes mesmo que o lock tenha durado pouco demais para ser visto.
     for (const threadId of this.opts.held?.(acc.configDir) ?? []) {

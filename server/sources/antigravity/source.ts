@@ -107,6 +107,7 @@ export interface AntigravitySourceOptions {
    * do projeto: ficam no escritório mesmo sem a trava de presença, que o `agy -p` só segura durante o turno.
    */
   held?: (configDir: string) => ReadonlyArray<{ id: string; cwd: string }>;
+  expiredTurnAt?: (configDir: string, conversationId: string) => number | undefined;
 }
 
 /** Teto padrão do começo de um transcript lido de uma vez. */
@@ -505,6 +506,8 @@ export class AntigravitySource implements AgentSource, HookLive {
         if (locked || heldCwd !== undefined) {
           this.closedAtMtime.delete(agentId);
         } else if (!existing) {
+          const expiredAt = this.opts.expiredTurnAt?.(acc.configDir, ent.name);
+          if (expiredAt !== undefined && st.mtimeMs <= expiredAt) continue;
           // Conversa com arquivo de trava em presence/ mas sem trava ativa: já foi encerrada.
           if (accLocks !== undefined && hasPresenceLockFile(acc.dir, ent.name)) continue;
           const closedMtime = this.closedAtMtime.get(agentId);
@@ -537,6 +540,7 @@ export class AntigravitySource implements AgentSource, HookLive {
       const accLocks = allLocks?.get(t.account.dir);
       const lockPid = accLocks?.get(t.conversationId);
       const lastActivity = Math.max(t.lastSeenAt, t.lastHookAt);
+      const expiredAt = this.opts.expiredTurnAt?.(t.account.configDir, t.conversationId);
       t.lockPid = lockPid;
       t.locksKnown = accLocks !== undefined;
 
@@ -547,6 +551,10 @@ export class AntigravitySource implements AgentSource, HookLive {
       } else if (this.heldOf(t.account).has(t.conversationId)) {
         // Conversa sem tela do Habblaud entre um turno e outro: continua no escritório.
         t.missingSince = undefined;
+      } else if (expiredAt !== undefined && lastActivity <= expiredAt &&
+                 (this.inDocker || t.pid === undefined || !this.isAlive(t.pid))) {
+        this.closeTracked(t);
+        continue;
       } else if (accLocks !== undefined && (t.hadLock || hasPresenceLockFile(t.account.dir, t.conversationId))) {
         if (t.missingSince === undefined) t.missingSince = now;
         if (boot || now - t.missingSince >= CLOSE_AFTER_MISSING_MS) {

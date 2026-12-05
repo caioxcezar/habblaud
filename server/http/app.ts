@@ -19,7 +19,7 @@ import { handleStatsRoute } from './stats';
 import type { TerminalStreams } from './terminal';
 import { tr } from '../../shared/i18n';
 import { parseProvider, type SpawnService } from '../spawn/spawn';
-import type { ServerSettingsResponse } from '../../shared/server-settings';
+import { HOLD_SETTING, isHoldMinutes, type ServerSettingsResponse } from '../../shared/server-settings';
 import type { CodexExecBridge } from '../spawn/codex-bridge';
 import { ATTACHMENT_BODY_MAX, parseAttachment, type AttachmentStore } from '../spawn/attachments';
 import type { SpawnFolder } from '../spawn/folders';
@@ -123,6 +123,7 @@ export interface ApiDeps {
    * local com Host local: os valores mostram caminhos e nomes do computador.
    */
   serverSettings?: () => ServerSettingsResponse;
+  setHoldMin?: (value: number | null) => void;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -451,6 +452,31 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req)) {
         sendJson(res, 403, { error: { code: 'local_only', message: tr('as configurações do servidor só aparecem no próprio computador (http://localhost)') } });
       } else sendJson(res, 200, deps.serverSettings());
+      return true;
+    }
+    if (path.startsWith('/api/server-settings/')) {
+      const { serverSettings, setHoldMin } = deps;
+      if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req) || deps.fullView?.(req) === false) {
+        req.resume();
+        sendJson(res, 403, { error: tr('as configurações do servidor só aparecem no próprio computador (http://localhost)') });
+      } else if (method !== 'PUT') {
+        req.resume();
+        methodNotAllowed(res, 'PUT');
+      } else if (!serverSettings || !setHoldMin || path !== `/api/server-settings/${HOLD_SETTING.name}`) {
+        req.resume();
+        sendJson(res, 400, { error: tr('Esta configuração do servidor é somente leitura.') });
+      } else {
+        void readJson(req)
+          .then((body) => {
+            const value = (body as { value?: unknown } | null)?.value;
+            if (value !== null && !isHoldMinutes(value)) {
+              throw new HttpError(400, tr('Informe um número inteiro de minutos entre {0} e {1}.', [HOLD_SETTING.min, HOLD_SETTING.max]));
+            }
+            setHoldMin(value);
+            sendJson(res, 200, serverSettings());
+          })
+          .catch((err) => fail(res, err));
+      }
       return true;
     }
     if (path === '/api/mod/summary') {
