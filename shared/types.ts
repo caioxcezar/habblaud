@@ -164,8 +164,8 @@ export interface AgentInfo {
   model?: string;
   gitBranch?: string;
   permissionMode?: string;
-  /** Escolha de aprovação do Codex em conversas do Novo agente. null usa as configurações do Codex. */
-  approvalChoice?: import('./permission-options').CodexApprovalPolicy | null;
+  /** Escolha para o próximo turno de uma conversa gerenciada. null usa as configurações do Codex. */
+  approvalChoice?: import('./permission-options').CodexApprovalPolicy | import('./permission-options').AgyAcpMode | null;
   approvalPending?: boolean;
   startedAt: number;
   lastEventAt: number;

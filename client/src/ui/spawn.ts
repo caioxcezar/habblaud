@@ -352,13 +352,13 @@ export class SpawnPanel {
 
   private renderPermissionChoices(): void {
     const provider = this.provider;
-    setHidden(this.permissionField, provider === 'antigravity');
-    if (provider === 'antigravity') return;
     const choices = this.choices[provider] ?? [];
+    setHidden(this.permissionField, provider === 'antigravity' && !choices.length);
     this.permissionSelect.replaceChildren(...permissionChoices(provider, choices));
     this.permissionSelect.disabled = !choices.length;
-    setText(this.permissionLabel, provider === 'claude' ? tr('Modo de permissão') : tr('Política de aprovação'));
+    setText(this.permissionLabel, provider === 'codex' ? tr('Política de aprovação') : provider === 'antigravity' ? tr('Modo de execução ACP') : tr('Modo de permissão'));
     const hint = !choices.length ? tr('Este modo de abertura usa as configurações do provedor.')
+      : provider === 'antigravity' ? tr('default: pede aprovação para edições e comandos. accept-edits: aprova edições no projeto. auto: também aprova comandos que o Antigravity considera seguros. plan: planeja antes de alterar. As demais aprovações aparecem no Habblaud conforme suas regras.')
       : provider === 'claude' ? tr('O app do Claude usa as próprias configurações se for aberto como alternativa.') : '';
     setText(this.permissionHint, hint);
     setHidden(this.permissionHint, !hint);
@@ -468,7 +468,7 @@ export class SpawnPanel {
     const folder = (this.typing ? this.folder.value : this.selected).trim();
     if (!folder) return this.say(tr('Escolha o projeto.'), true);
     const provider = this.provider;
-    const choice = provider === 'antigravity' ? '' : this.permissionSelect.value;
+    const choice = this.permissionSelect.value;
     if (provider !== 'claude' && !this.prompt.value.trim()) return this.say(tr('Escreva o pedido: o {0} começa a trabalhar nele sozinho.', [providerLabel(provider)]), true);
     this.busy = true;
     this.submitBtn.disabled = true;

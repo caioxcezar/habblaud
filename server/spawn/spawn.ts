@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { CLAUDE_PERMISSION_MODES, CODEX_APPROVAL_POLICIES, isCodexApprovalPolicy } from '../../shared/permission-options';
+import { AGY_ACP_MODES, CLAUDE_PERMISSION_MODES, CODEX_APPROVAL_POLICIES, isAgyAcpMode, isCodexApprovalPolicy } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
@@ -106,8 +106,10 @@ export function parseSpawn(raw: unknown): SpawnRequest | { error: string } {
   if (prompt.length > PROMPT_MAX || prompt.includes('\0')) return { error: tr('o pedido passa de {0} caracteres', [PROMPT_MAX]) };
   const choice = r.permissionChoice;
   if (choice === undefined) return { folder, prompt };
-  const valid = parseProvider(raw) === 'codex' ? isCodexApprovalPolicy(choice)
-    : parseProvider(raw) === 'claude' && (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(choice);
+  const provider = parseProvider(raw);
+  const valid = provider === 'codex' ? isCodexApprovalPolicy(choice)
+    : provider === 'antigravity' ? isAgyAcpMode(choice)
+    : provider === 'claude' && (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(choice);
   if (!valid || typeof choice !== 'string') return { error: tr('opção de permissão inválida') };
   return { folder, prompt, permissionChoice: choice };
 }
@@ -279,6 +281,7 @@ export class SpawnService {
     const choices: Partial<Record<SpawnProvider, readonly string[]>> = {};
     if (this.opts.opener ? this.opts.cli : this.available() && this.hostClaudeModes) choices.claude = CLAUDE_PERMISSION_MODES;
     if (this.opts.launchers?.codex || this.opts.hostCodex?.supportsPermissionChoice?.()) choices.codex = CODEX_APPROVAL_POLICIES;
+    if (this.opts.launchers?.antigravity) choices.antigravity = AGY_ACP_MODES;
     return choices;
   }
 

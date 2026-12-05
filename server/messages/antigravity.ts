@@ -6,6 +6,7 @@
 // Só com a conversa FECHADA (nenhum `agy` a mantém aberta: AntigravitySource.closedConversation). Com ela aberta num
 // `agy` interativo, o histórico bifurcaria (issue #18). Por isso, um turno por vez por conversa.
 // Nunca usa `--dangerously-skip-permissions`, `--settings`, `--mode` nem `--model`.
+import type { AgyAcpMode } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { AGY_ACP_START_TIMEOUT_MS, AGY_ACP_TURN_TIMEOUT_MS, runAgyAcp, type AgyAcpPermissionHandler } from '../spawn/antigravity-acp';
 
@@ -22,6 +23,7 @@ export interface AgyPromptJob {
   cwd: string;
   /** O texto como foi digitado. */
   text: string;
+  mode?: AgyAcpMode;
 }
 
 export type AgyPromptResult = { ok: true } | { ok: false; error: string };
@@ -67,7 +69,7 @@ export function createAgyPromptRunner(bin: string, opts: AgyPromptRunnerOptions 
   const run = ((job: AgyPromptJob): AgyPromptRun => {
     const h = runAgyAcp(
       bin,
-      { conversation: job.conversation, cwd: job.cwd, prompt: job.text },
+      { conversation: job.conversation, cwd: job.cwd, prompt: job.text, mode: job.mode },
       { env: opts.env, startTimeoutMs, timeoutMs, requestPermission: opts.requestPermission },
     );
     const pid = h.pid;

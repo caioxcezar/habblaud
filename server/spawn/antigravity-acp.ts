@@ -11,6 +11,7 @@
 import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { tr } from '../../shared/i18n';
+import type { AgyAcpMode } from '../../shared/permission-options';
 import { firstLine } from '../messages/codex';
 import { isConversationId } from '../sources/antigravity/transcript';
 import { addDenied, cutError, runHeadless, type HeadlessInput, type HeadlessRun, type HeadlessState } from './headless-run';
@@ -50,6 +51,7 @@ export interface AgyAcpJob {
   prompt: string;
   /** Conversa existente a retomar (`session/resume`); ausente = conversa nova (`session/new`). */
   conversation?: string;
+  mode?: AgyAcpMode;
 }
 
 export interface AgyAcpOptions {
@@ -117,9 +119,10 @@ function deniedLabel(tool: string, title?: string): string {
   return (title && title.trim()) || tool || tr('Permissões');
 }
 
-/** Protocolo JSON-RPC 2.0 do `agy acp` (1 turno: initialize -> session/new|resume -> session/prompt -> session/close). */
+/** Protocolo JSON-RPC 2.0 do `agy acp` (1 turno: initialize -> session/new|resume -> [session/set_mode] -> session/prompt -> session/close). */
 export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?: AgyAcpPermissionHandler; signal: AbortSignal }) {
   let sessionId: string | undefined;
+  let settingMode = false;
   let closing = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -209,7 +212,7 @@ export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?:
         requestClose(io);
       };
 
-      if (ev.id === 1 || ev.id === 2 || ev.id === 3 || ev.id === 4) {
+      if (ev.id === 1 || ev.id === 2 || ev.id === 3 || ev.id === 4 || (ev.id === 5 && settingMode)) {
         if (ev.id === 4) {
           finishClose(io);
           return;
@@ -242,7 +245,15 @@ export function createAgyAcpProtocol(job: AgyAcpJob, opts: { requestPermission?:
             return fail(tr('id de conversa do Antigravity inválido'));
           }
           sessionId = id;
-          state.id = id;
+          if (job.mode !== undefined) {
+            settingMode = true;
+            io.send({ jsonrpc: '2.0', id: 5, method: 'session/set_mode', params: { sessionId, modeId: job.mode } });
+            return;
+          }
+        }
+        if (ev.id === 5 || ev.id === 2) {
+          settingMode = false;
+          state.id = sessionId;
           io.send({
             jsonrpc: '2.0',
             id: 3,

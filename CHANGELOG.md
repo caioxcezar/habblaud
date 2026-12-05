@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Modo de execução do Antigravity.** Escolha entre `default`, `accept-edits`, `auto` e `plan` no Novo agente.
+  A gaveta mostra o modo ativo e permite escolher o modo do próximo turno das conversas gerenciadas. (#106)
+
 ## [1.9.0] - 2026-12-04
 
 ### Adicionado

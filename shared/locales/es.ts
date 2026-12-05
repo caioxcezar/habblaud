@@ -6,9 +6,11 @@ export const ES: Readonly<Record<string, string>> = {
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Oficina virtual en pixel art que muestra, en tiempo real, lo que están haciendo tus agentes de Claude Code.",
 
   // Seletores de permissão e aprovação
+  "Modo de execução ACP": "Modo de ejecución ACP",
+  "Vale no próximo turno": "Se aplica en el próximo turno",
+  "default: pede aprovação para edições e comandos. accept-edits: aprova edições no projeto. auto: também aprova comandos que o Antigravity considera seguros. plan: planeja antes de alterar. As demais aprovações aparecem no Habblaud conforme suas regras.": "default: pide permiso antes de editar o ejecutar comandos. accept-edits: aprueba las ediciones del proyecto. auto: también aprueba los comandos que Antigravity considera seguros. plan: planifica antes de hacer cambios. Las demás solicitudes aparecen en Habblaud según tus reglas.",
   "Não foi possível salvar a política de aprovação: {0}": "No se pudo guardar la política de aprobación: {0}",
   "Selecione uma política": "Selecciona una política",
-  "Aplica no próximo turno": "Se aplica en el próximo turno",
   "Política de aprovação": "Política de aprobación",
   "Modo de permissão": "Modo de permisos",
   "Em vigor: {0}": "En vigor: {0}",

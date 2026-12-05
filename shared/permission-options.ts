@@ -12,3 +12,10 @@ export function codexPolicyName(value: unknown): string | undefined {
   if (typeof value === 'string' && value.length && value.length <= 60) return value;
   if (value && typeof value === 'object' && 'granular' in value) return 'granular';
 }
+
+export const AGY_ACP_MODES = ['default', 'accept-edits', 'auto', 'plan'] as const;
+export type AgyAcpMode = (typeof AGY_ACP_MODES)[number];
+
+export function isAgyAcpMode(value: unknown): value is AgyAcpMode {
+  return (AGY_ACP_MODES as readonly unknown[]).includes(value);
+}

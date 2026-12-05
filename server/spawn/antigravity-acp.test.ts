@@ -49,6 +49,13 @@ rl.on('line', (line) => {
     send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: msg.params.sessionId } });
     return;
   }
+  if (msg.method === 'session/set_mode') {
+    const response = msg.params.modeId === 'plan'
+      ? { error: { code: -32602, message: 'mode unavailable' } }
+      : { result: {} };
+    send({ jsonrpc: '2.0', id: msg.id, ...response });
+    return;
+  }
   if (msg.method === 'session/prompt') {
     const text = msg.params?.prompt?.[0]?.text ?? '';
     if (text === 'erro') {
@@ -222,5 +229,29 @@ describe('runAgyAcp (servidor ACP falso)', () => {
       error: 'a mensagem tem caracteres que não dá para mandar ao Antigravity',
     });
     expect(logs()).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!FAKE_RUNS)('modo ACP', () => {
+  it.each([undefined, CONV])('configura o modo antes do prompt (conversa: %s)', async (conversation) => {
+    const run = runAgyAcp(bin, { cwd: tmp.dir, prompt: 'oi', conversation, mode: 'auto' }, {
+      env: { ...process.env, FAKE_ACP_LOG: logFile },
+    });
+    expect(await run.started).toEqual({ ok: true, id: CONV });
+    expect(await run.finished).toMatchObject({ ok: true });
+    const requests = logs().map((entry) => entry.msg).filter((msg) => msg?.method);
+    expect(requests.map((msg) => msg?.method)).toEqual([
+      'initialize', conversation ? 'session/resume' : 'session/new', 'session/set_mode', 'session/prompt', 'session/close',
+    ]);
+    expect(requests[2]?.params).toEqual({ sessionId: CONV, modeId: 'auto' });
+  });
+
+  it('encerra a sessão sem enviar o prompt se o modo for recusado', async () => {
+    const run = runAgyAcp(bin, { cwd: tmp.dir, prompt: 'oi', mode: 'plan' }, {
+      env: { ...process.env, FAKE_ACP_LOG: logFile },
+    });
+    expect(await run.started).toMatchObject({ ok: false, error: 'mode unavailable' });
+    expect(await run.finished).toMatchObject({ ok: false });
+    expect(logs().map((entry) => entry.msg?.method)).not.toContain('session/prompt');
   });
 });

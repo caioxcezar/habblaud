@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { AGY_ACP_MODES } from '../../../shared/permission-options';
+import { permissionChoices } from './permission-options';
 import { ago, formatBytes, providerLabel, shortPath, spawnFolders, spawnHint, spawnProviders } from './spawn';
 import { insertDictation, pickMimeType } from './dictation';
 
@@ -12,6 +14,26 @@ describe('ferramenta do Novo agente', () => {
     expect(providerLabel('codex')).toBe('Codex');
     expect(spawnHint('codex')).toMatch(/repositório Git/);
     expect(spawnHint('claude')).toMatch(/Claude Code em segundo plano/);
+  });
+
+  it('oferece os quatro modos ACP e coloca o modo padrão primeiro', () => {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        textContent: '',
+        value: '',
+        setAttribute(name: string, value: string) {
+          if (name === 'value') this.value = value;
+        },
+      }),
+    });
+    try {
+      const options = permissionChoices('antigravity', AGY_ACP_MODES);
+      expect(options.map(({ value, textContent }) => [value, textContent])).toEqual([
+        ['default', 'default'], ['accept-edits', 'accept-edits'], ['auto', 'auto'], ['plan', 'plan'],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -3,7 +3,8 @@ import { h } from './dom';
 import { permissionLabel } from './format';
 import { codexApprovalLabel } from './provider';
 
-export function permissionChoices(provider: 'claude' | 'codex', choices: readonly string[], launching = true): HTMLOptionElement[] {
+export function permissionChoices(provider: 'claude' | 'codex' | 'antigravity', choices: readonly string[], launching = true): HTMLOptionElement[] {
+  if (provider === 'antigravity') return choices.map((value) => h('option', { attrs: { value }, text: value }));
   const label = provider === 'codex' ? codexApprovalLabel : permissionLabel;
   return [
     h('option', {

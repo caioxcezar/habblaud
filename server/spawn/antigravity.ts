@@ -9,15 +9,16 @@
 // - o host (spawn/headless.ts) mantém a conversa no escritório entre os turnos e garante um turno por vez.
 // Nunca usa `--dangerously-skip-permissions`, `--mode`, `--settings` nem `--model`.
 import { tr } from '../../shared/i18n';
+import { isAgyAcpMode, type AgyAcpMode } from '../../shared/permission-options';
 import { AGY_ACP_START_TIMEOUT_MS, AGY_ACP_TURN_TIMEOUT_MS, runAgyAcp, type AgyAcpPermissionHandler } from './antigravity-acp';
-import type { HeadlessHost } from './headless';
+import type { HeadlessHost, ManagedAgyMode } from './headless';
 import type { HeadlessRun } from './headless-run';
 import type { ProviderLauncher } from './spawn';
 
 /** Prazo para o agy subir o servidor de linguagem e criar a sessão. */
 export const AGY_START_TIMEOUT_MS = AGY_ACP_START_TIMEOUT_MS;
 
-export type AgyStartRunner = (job: { cwd: string; prompt: string }) => HeadlessRun;
+export type AgyStartRunner = (job: { cwd: string; prompt: string; mode?: AgyAcpMode }) => HeadlessRun;
 
 export interface AgyStartRunnerOptions {
   env?: NodeJS.ProcessEnv;
@@ -35,7 +36,7 @@ export function createAgyStartRunner(bin: string, opts: AgyStartRunnerOptions = 
     }
     return runAgyAcp(
       bin,
-      { cwd: job.cwd, prompt: job.prompt },
+      job,
       {
         env: opts.env,
         startTimeoutMs: opts.startTimeoutMs ?? AGY_START_TIMEOUT_MS,
@@ -54,10 +55,29 @@ export function createAgyLauncher(opts: { run: AgyStartRunner; home: () => strin
   return async (req) => {
     const home = opts.home();
     if (!home) return { ok: false, error: tr('a pasta do Antigravity CLI (~/.gemini/antigravity-cli) não foi encontrada') };
-    const run = opts.run({ cwd: req.folder, prompt: req.prompt });
+    const mode = isAgyAcpMode(req.permissionChoice) ? req.permissionChoice : 'default';
+    const run = opts.run({ cwd: req.folder, prompt: req.prompt, mode });
     const s = await run.started;
     if (!s.ok) return { ok: false, error: s.error };
-    opts.host.track('antigravity', s.id, { cwd: req.folder, home }, run, 'spawn');
+    opts.host.track('antigravity', s.id, { cwd: req.folder, home, agyMode: { desired: mode, active: mode } }, run, 'spawn');
     return { ok: true, how: 'cli' };
   };
+}
+
+/** Captura a escolha deste turno e só atualiza o modo ativo após a confirmação do ACP. */
+export function runManagedAgyTurn<R extends { started: Promise<{ ok: boolean }> }>(
+  launch: (mode: AgyAcpMode | undefined) => R,
+  state: ManagedAgyMode | undefined,
+  onApplied: () => void,
+): R {
+  const mode = state?.desired;
+  const run = launch(mode);
+  if (state && mode) {
+    void run.started.then((result) => {
+      if (!result.ok) return;
+      state.active = mode;
+      onApplied();
+    });
+  }
+  return run;
 }
