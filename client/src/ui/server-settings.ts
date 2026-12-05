@@ -1,8 +1,8 @@
-// Configurações › Servidor (issue #117): modal com as variáveis HABBLAUD_* que o servidor usa, o valor em uso e de onde
-// veio. Fala com GET /api/server-settings (só a página local; server/settings/view.ts). Nesta versão é somente leitura:
-// cada linha tem o botão de copiar a linha da variável, para colar no .env ou no ambiente.
+// Configurações › Servidor (issue #117): mostra as variáveis HABBLAUD_* em uso e suas origens via GET /api/server-settings.
+// O modal local edita HABBLAUD_HOLD_MIN via PUT /api/server-settings/:nome. Nas linhas somente leitura, o botão copia
+// a atribuição da variável para uso no .env ou no ambiente.
 import { tr } from '../../../shared/i18n';
-import type { ServerSettingsResponse } from '../../../shared/server-settings';
+import { HOLD_SETTING, type ServerSettingsResponse } from '../../../shared/server-settings';
 import { copyText, h, iconButton, setHidden, setText } from './dom';
 import { ICONS } from './icons';
 import type { UiContext } from './context';
@@ -14,6 +14,11 @@ export class ServerSettingsDialog {
   private statusBox: HTMLElement;
   private search: HTMLInputElement;
   private list: HTMLElement;
+  private refreshId = 0;
+  private saving = false;
+  private refreshAfterSave = false;
+  private holdDraft = false;
+  private holdForm = this.createHoldEditor();
   private data: ServerSettingsResponse | null = null;
 
   constructor(private ctx: UiContext) {
@@ -43,32 +48,108 @@ export class ServerSettingsDialog {
   }
 
   open(): void {
-    if (!this.el.open) this.el.showModal();
-    void this.refresh();
+    if (!this.el.open) {
+      this.holdDraft = false;
+      this.renderList();
+      this.el.showModal();
+    }
+    this.refreshIfOpen();
+  }
+
+  refreshIfOpen(): void {
+    if (!this.isOpen) return;
+    if (this.saving) this.refreshAfterSave = true;
+    else void this.refresh();
+  }
+
+  private async request(init?: RequestInit): Promise<ServerSettingsResponse> {
+    const path = init ? `/api/server-settings/${HOLD_SETTING.name}` : '/api/server-settings';
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init });
+    const body = (await res.json().catch(() => ({}))) as ServerSettingsResponse & { error?: string | { message?: string } };
+    if (!res.ok) {
+      const err = typeof body.error === 'string' ? body.error : body.error?.message;
+      throw new Error(err ?? tr('erro {0}', [res.status]));
+    }
+    return body;
+  }
+
+  private showError(err: unknown): void {
+    setHidden(this.statusBox, false);
+    this.statusBox.className = 'ui-srv__status is-error';
+    setText(this.statusBox, err instanceof Error && err.message ? err.message : tr('Não foi possível falar com o servidor local do Habblaud.'));
   }
 
   private async refresh(): Promise<void> {
+    const id = ++this.refreshId;
     setHidden(this.statusBox, false);
     this.statusBox.className = 'ui-srv__status';
     setText(this.statusBox, tr('Consultando o servidor…'));
     try {
-      const res = await fetch('/api/server-settings', { credentials: 'same-origin', cache: 'no-store' });
-      const body = (await res.json().catch(() => ({}))) as ServerSettingsResponse & { error?: string | { message?: string } };
-      if (!res.ok) {
-        const err = typeof body.error === 'string' ? body.error : body.error?.message;
-        throw new Error(err ?? tr('erro {0}', [res.status]));
-      }
-      this.data = body;
+      const data = await this.request();
+      if (id !== this.refreshId) return;
+      this.data = data;
       setHidden(this.statusBox, true);
     } catch (err) {
-      this.data = null;
-      this.statusBox.className = 'ui-srv__status is-error';
-      setText(this.statusBox, err instanceof Error && err.message ? err.message : tr('Não foi possível falar com o servidor local do Habblaud.'));
+      if (id !== this.refreshId) return;
+      this.showError(err);
+      return;
     }
-    this.renderList();
+    this.renderList(true);
   }
 
-  private renderList(): void {
+  private async save(value: number | null, form: HTMLFieldSetElement): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    ++this.refreshId;
+    form.disabled = true;
+    setHidden(this.statusBox, true);
+    try {
+      this.data = await this.request({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value }),
+      });
+      this.holdDraft = false;
+      this.renderList(true);
+      this.ctx.announce(tr('Configuração do servidor salva.'));
+    } catch (err) {
+      this.showError(err);
+    } finally {
+      this.saving = false;
+      form.disabled = false;
+      if (this.refreshAfterSave) {
+        this.refreshAfterSave = false;
+        this.refreshIfOpen();
+      }
+    }
+  }
+
+  private createHoldEditor() {
+    const input = h('input', {
+      class: 'ui-srv__search ui-srv__minutes',
+      type: 'number',
+      attrs: { min: HOLD_SETTING.min, max: HOLD_SETTING.max, step: 1, required: true, 'aria-label': tr('Tempo de ociosidade em minutos') },
+    });
+    input.addEventListener('input', () => { this.holdDraft = true; });
+    const reset = h('button', {
+      class: 'ui-btn ui-btn--sm',
+      type: 'button',
+      text: tr('Voltar ao padrão'),
+      on: { click: () => void this.save(null, fields) },
+    });
+    const fields = h('fieldset', { class: 'ui-srv__edit' },
+      input,
+      h('button', { class: 'ui-btn ui-btn--sm ui-btn--primary', type: 'submit', text: tr('Salvar') }),
+      reset,
+    );
+    const form = h('form', { on: { submit: (event) => {
+      event.preventDefault();
+      void this.save(input.valueAsNumber, fields);
+    } } }, fields);
+    return { input, reset, form };
+  }
+
+  private renderList(keepEditor = false): void {
     const data = this.data;
     setText(this.intro, data ? serverSettingsIntro(data.docker) : '');
     setHidden(this.intro, !data);
@@ -77,7 +158,11 @@ export class ServerSettingsDialog {
       this.list.replaceChildren();
       return;
     }
-    const sections = serverSettingSections(data, this.search.value);
+    const { form } = this.holdForm;
+    const active = document.activeElement;
+    const focusedControl = active instanceof HTMLElement && form.contains(active) ? active : null;
+    const keepHold = keepEditor && this.list.contains(form) && (this.holdDraft || focusedControl !== null);
+    const sections = serverSettingSections(data, this.search.value, keepHold);
     if (!sections.length) {
       this.list.replaceChildren(h('p', { class: 'ui-srv__empty', text: tr('Nenhuma configuração com esse filtro.') }));
       return;
@@ -85,13 +170,21 @@ export class ServerSettingsDialog {
     this.list.replaceChildren(
       ...sections.map((s) => h('section', { class: 'ui-srv__group' }, h('h3', { text: s.title }), ...s.rows.map((r) => this.row(r)))),
     );
+    if (focusedControl && this.list.contains(focusedControl)) focusedControl.focus({ preventScroll: true });
   }
 
   private row(r: ServerSettingRow): HTMLElement {
     const copy = iconButton(ICONS.copy, tr('Copiar a linha de {0}', [r.name]), () => {
       void copyText(r.line).then((ok) => this.ctx.announce(ok ? tr('Copiado: {0}', [r.line]) : tr('Não foi possível copiar.')));
     }, 'ui-icon-btn--sm');
-    const source = r.source === 'env' ? tr('definida') : tr('padrão');
+    const { input, reset, form } = this.holdForm;
+    if (r.editable) {
+      if (!this.holdDraft) input.value = r.value;
+      reset.disabled = r.source !== 'saved';
+    }
+    const source = r.source === 'saved' ? tr('salvo pelo escritório') : r.source === 'env' ? tr('definida') : tr('padrão');
+    const sourceTitle = r.source === 'saved' ? source : r.source === 'env'
+      ? tr('Valor da variável de ambiente') : tr('A variável não está definida: vale o padrão');
     return h(
       'div',
       { class: 'ui-srv__row' },
@@ -102,12 +195,17 @@ export class ServerSettingsDialog {
           'div',
           { class: 'ui-srv__head' },
           h('code', { class: 'ui-srv__name', text: r.name }),
-          h('span', { class: `ui-srv__src is-${r.source}`, text: source, attrs: { title: r.source === 'env' ? tr('Valor da variável de ambiente') : tr('A variável não está definida: vale o padrão') } }),
+          h('span', { class: 'ui-srv__src', text: r.editable ? tr('Vale na hora') : tr('Após reiniciar') }),
+          h('span', { class: `ui-srv__src is-${r.source}`, text: source, attrs: { title: sourceTitle } }),
         ),
-        h('span', { class: `ui-srv__value${r.literal ? ' is-literal' : ''}${r.secret ? ' is-secret' : ''}`, text: r.value }),
+        h('span', {
+          class: `ui-srv__value${r.literal && !r.editable ? ' is-literal' : ''}${r.secret ? ' is-secret' : ''}`,
+          text: r.editable ? tr('Valor em uso: {0}', [r.value]) : r.value,
+        }),
         h('span', { class: 'ui-srv__desc', text: r.desc }),
+        r.editable ? form : null,
       ),
-      copy,
+      r.editable ? null : copy,
     );
   }
 }

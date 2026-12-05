@@ -816,7 +816,11 @@ se reinició desde la recolección aparece como **—** hasta que lleguen númer
 ## Configuración
 
 Todo funciona sin configurar nada. Si necesitas ajustar algo, usa variables de entorno. **Configuración › Servidor**
-muestra cada una con el valor en uso y de dónde viene (solo en el propio equipo, en `localhost`):
+muestra cada una con el valor en uso y de dónde viene (solo en el propio equipo, en `localhost`).
+En **Nuevo agente**, ajusta `HABBLAUD_HOLD_MIN` para definir cuánto tiempo permanecen las conversaciones en la oficina
+tras el último turno. El nuevo valor también se aplica a las conversaciones que ya están inactivas. El valor guardado
+en `<dataDir>/settings.json` prevalece sobre la variable de entorno. **Restablecer valor predeterminado** borra el valor
+guardado y recupera el de la variable o 120 minutos.
 
 | Variable | Por defecto | Para qué |
 | --- | --- | --- |
@@ -840,6 +844,7 @@ muestra cada una con el valor en uso y de dónde viene (solo en el propio equipo
 | `HABBLAUD_CODEX_BIN` | `codex` del PATH (en Windows, `codex.exe`) | El binario de Codex que entrega los mensajes (`codex queue`), en modo Node o en `npm run codex:bridge`. |
 | `HABBLAUD_ANTIGRAVITY` | activado | `0` apaga Antigravity en la oficina. |
 | `HABBLAUD_ANTIGRAVITY_DIRS` | detección automática | Carpetas de Antigravity, separadas por coma (en lugar de `~/.gemini/antigravity*`); una cuenta por carpeta. |
+| `HABBLAUD_HOLD_MIN` | `120` | Inactividad en minutos tras el último turno del Nuevo agente (Codex y Antigravity, 1–1440). |
 | `HABBLAUD_ANTIGRAVITY_TIMEOUT` | `1800` | Tiempo de inactividad (en segundos, mínimo 60) para sesiones de Antigravity cuando no son visibles ni los bloqueos de presencia ni los PIDs del host (p. ej., Docker o Antigravity App). |
 | `HABBLAUD_ANTIGRAVITY_MENSAGENS` | activado (con los mensajes) | `0` desactiva solo los mensajes a conversaciones de `agy` (`agy --conversation <id> -p`). |
 | `HABBLAUD_AGY_USAGE_POLL` | `300` | Cada cuántos segundos el servidor lee el `/usage` de `agy` (mínimo 60); `0` lo apaga (queda el statusline). |

@@ -286,6 +286,10 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   help = new HelpDialog(ctx);
   modDialog = new ModDialog(ctx);
   serverSettings = new ServerSettingsDialog(ctx);
+  store.on('serverSettings', () => serverSettings.refreshIfOpen());
+  store.on('connection', (state) => {
+    if (state === 'open') serverSettings.refreshIfOpen();
+  });
   const day = new DayLauncher(ctx, (el) => root.append(el));
   topbar.addPanelButton(day.button);
   // Botão direito numa sala (lista lateral ou escritório): renomear.

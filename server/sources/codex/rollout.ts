@@ -12,6 +12,7 @@
 // andamento, o hook PreToolUse e o item concluído caem na mesma atividade.
 // Tokens: o `total_token_usage` do token_count é cumulativo e o cache JÁ está dentro de input (não soma de novo).
 // Tipos de linha desconhecidos são ignorados; uma linha inválida nunca derruba a leitura.
+import { codexPolicyName } from '../../../shared/permission-options';
 import { fileURLToPath } from 'node:url';
 import { describePrompt, describeTool, maskSecrets, SPECIAL, truncate, type ActivityDescription } from '../../../shared/activity';
 import type { GitHubEvent } from '../../../shared/github';
@@ -377,6 +378,8 @@ export interface CodexState {
   /** Formato: o do session_meta; sem ele, deduzido (o primeiro item paginated ou evento legacy decide). */
   mode?: HistoryMode;
   model?: string;
+  approvalPolicy?: string;
+  approvalPolicyAt?: number;
   gitBranch?: string;
   /** Primeira instrução (título da sessão), já mascarada e cortada. */
   title?: string;
@@ -488,15 +491,17 @@ function firstLine(s: string, max = 140): string | undefined {
 class RolloutLineParser {
   readonly out: CodexLineResult;
   private readonly withActivities: boolean;
+  private readonly at: number;
 
   constructor(
     private readonly s: CodexState,
     private readonly ctx: CodexParseContext,
     private readonly j: Rec,
-    private readonly at: number,
+    private readonly timestamp: number | undefined,
   ) {
     this.withActivities = ctx.activities !== false;
-    this.out = { activities: [], signals: [], changed: false, at };
+    this.at = timestamp ?? ctx.now;
+    this.out = { activities: [], signals: [], changed: false, at: this.at };
   }
 
   /**
@@ -549,7 +554,7 @@ class RolloutLineParser {
         return;
       }
       case 'turn_context':
-        return this.model(p.model);
+        return this.settings(p);
       case 'event_msg':
         return this.event(p);
       case 'response_item':
@@ -560,6 +565,15 @@ class RolloutLineParser {
       default:
         return;
     }
+  }
+
+  private settings(settings: Record<string, unknown> | undefined): void {
+    this.model(settings?.model);
+    const approval = codexPolicyName(settings?.approval_policy);
+    if (!approval) return;
+    this.s.approvalPolicy = approval;
+    this.s.approvalPolicyAt = this.timestamp;
+    this.changed();
   }
 
   private model(v: unknown): void {
@@ -597,7 +611,7 @@ class RolloutLineParser {
       case 'token_count':
         return this.tokens(p);
       case 'thread_settings_applied':
-        return this.model(rec(p.thread_settings)?.model);
+        return this.settings(rec(p.thread_settings));
       // ---- legacy (threads antigos): só o básico
       case 'user_message':
         if (this.paginated()) return;
@@ -915,7 +929,7 @@ export function parseRolloutLine(state: CodexState, raw: string, ctx: CodexParse
     if (state.firstAt === undefined || at < state.firstAt) state.firstAt = at;
     if (state.lastAt === undefined || at > state.lastAt) state.lastAt = at;
   }
-  const p = new RolloutLineParser(state, ctx, r, at ?? ctx.now);
+  const p = new RolloutLineParser(state, ctx, r, at);
   try {
     p.run();
   } catch {

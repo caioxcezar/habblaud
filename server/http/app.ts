@@ -19,7 +19,7 @@ import { handleStatsRoute } from './stats';
 import type { TerminalStreams } from './terminal';
 import { tr } from '../../shared/i18n';
 import { parseProvider, type SpawnService } from '../spawn/spawn';
-import type { ServerSettingsResponse } from '../../shared/server-settings';
+import { HOLD_SETTING, isHoldMinutes, type ServerSettingsResponse } from '../../shared/server-settings';
 import type { CodexExecBridge } from '../spawn/codex-bridge';
 import { ATTACHMENT_BODY_MAX, parseAttachment, type AttachmentStore } from '../spawn/attachments';
 import type { SpawnFolder } from '../spawn/folders';
@@ -83,6 +83,7 @@ export interface ApiDeps {
   /** Novo agente pelo escritório (/api/spawn e, para o auxiliar do host, /api/host/spawn/*; server/spawn/spawn.ts). */
   spawn?: SpawnService;
   codexExecBridge?: CodexExecBridge;
+  setApprovalPolicy?: (body: unknown) => boolean;
   /** Pastas sugeridas no "Novo agente" (GET /api/spawn/folders; spawn/folders.ts): projetos recentes. */
   spawnFolders?: () => Promise<SpawnFolder[]>;
   /** Anexos do "Novo agente" (POST /api/spawn/attachments; spawn/attachments.ts). */
@@ -122,6 +123,7 @@ export interface ApiDeps {
    * local com Host local: os valores mostram caminhos e nomes do computador.
    */
   serverSettings?: () => ServerSettingsResponse;
+  setHoldMin?: (value: number | null) => void;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -452,6 +454,31 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else sendJson(res, 200, deps.serverSettings());
       return true;
     }
+    if (path.startsWith('/api/server-settings/')) {
+      const { serverSettings, setHoldMin } = deps;
+      if (isRemote(req) || !isLoopbackHost(req.headers.host) || !localPeer(req) || deps.fullView?.(req) === false) {
+        req.resume();
+        sendJson(res, 403, { error: tr('as configurações do servidor só aparecem no próprio computador (http://localhost)') });
+      } else if (method !== 'PUT') {
+        req.resume();
+        methodNotAllowed(res, 'PUT');
+      } else if (!serverSettings || !setHoldMin || path !== `/api/server-settings/${HOLD_SETTING.name}`) {
+        req.resume();
+        sendJson(res, 400, { error: tr('Esta configuração do servidor é somente leitura.') });
+      } else {
+        void readJson(req)
+          .then((body) => {
+            const value = (body as { value?: unknown } | null)?.value;
+            if (value !== null && !isHoldMinutes(value)) {
+              throw new HttpError(400, tr('Informe um número inteiro de minutos entre {0} e {1}.', [HOLD_SETTING.min, HOLD_SETTING.max]));
+            }
+            setHoldMin(value);
+            sendJson(res, 200, serverSettings());
+          })
+          .catch((err) => fail(res, err));
+      }
+      return true;
+    }
     if (path === '/api/mod/summary') {
       // Lido a cada 5 s por sessão com o mod: só contagens e quem espera (nada que o snapshot já não mostre).
       if (!isRead) methodNotAllowed(res, 'GET');
@@ -553,6 +580,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       if (!spawn) sendJson(res, 403, { error: tr('novo agente pelo escritório desligado') });
       else if (!trusted(req, 'spawn')) sendJson(res, 403, { error: denied(req, tr('agentes novos só são abertos pelo próprio computador (http://localhost)')) });
       else if (path === '/api/spawn' && isRead) sendJson(res, 200, {
+        permissionChoices: isRemote(req) ? { claude: spawn.permissionChoices().claude } : spawn.permissionChoices(),
         available: spawn.available(), mode: spawn.mode(), providers: spawn.providers().filter((p) => p !== 'codex' || !isRemote(req)),
       });
       else if (path === '/api/spawn/folders') {
@@ -685,8 +713,9 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else if (path === '/api/host/spawn/poll') {
         readJson(req)
           .then((body) => {
-            const codex = (body as { codex?: unknown } | null)?.codex === true ? deps.codexExecBridge?.poll() : undefined;
-            sendJson(res, 200, { spawns: spawn.poll(), ...(codex ? { codex } : {}) });
+            const caps = body as { codex?: unknown; codexApprovalPolicy?: unknown; claudePermissionMode?: unknown } | null;
+            const codex = caps?.codex === true ? deps.codexExecBridge?.poll(caps.codexApprovalPolicy === true) : undefined;
+            sendJson(res, 200, { spawns: spawn.poll(caps?.claudePermissionMode === true), ...(codex ? { codex } : {}) });
           })
           .catch((err) => fail(res, err));
       } else {
@@ -708,6 +737,13 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
         });
       } else if (!trusted(req, 'messages')) {
         sendJson(res, 403, { error: denied(req, tr('mensagens só são mandadas pelo próprio computador (http://localhost ou http://127.0.0.1)')) });
+      } else if (path === '/api/messages/approval-policy') {
+        if (isRemote(req)) sendJson(res, 403, { error: tr('a política de aprovação só pode ser alterada pelo próprio computador') });
+        else if (method !== 'POST') methodNotAllowed(res, 'POST');
+        else readJson(req).then((body) => {
+          if (deps.setApprovalPolicy?.(body)) sendJson(res, 200, { ok: true });
+          else sendJson(res, 409, { error: tr('a política de aprovação deste agente não pôde ser alterada') });
+        }).catch((err) => fail(res, err));
       } else {
         deps.messages(req, res, path);
       }

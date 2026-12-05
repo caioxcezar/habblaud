@@ -3,6 +3,8 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
+import { isCodexApprovalPolicy } from '../shared/permission-options';
+import type { AgentInfo } from '../shared/types';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
 import { AccountsService } from './accounts/service';
@@ -55,7 +57,7 @@ import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
 import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
-import { createCodexExecRunner, createCodexLauncher, type CodexExecRunner } from './spawn/codex';
+import { createCodexExecRunner, createCodexLauncher, managedApprovalSnapshot, runManagedCodexTurn, type CodexExecRunner } from './spawn/codex';
 import { CodexExecBridge } from './spawn/codex-bridge';
 import { HeadlessHost, type HeldConversation } from './spawn/headless';
 import type { HeadlessOutcome } from './spawn/headless-run';
@@ -75,6 +77,7 @@ import { OwnerSocial } from './world/social';
 import { BuildingTokens } from './world/tokens';
 import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
+import { ServerSettingsStore } from './settings/store';
 import { serverSettingsView } from './settings/view';
 
 const config = loadConfig();
@@ -90,6 +93,7 @@ if (!config.inDocker) {
 const legacyEnv = legacyEnvWarning(Object.keys(process.env));
 if (legacyEnv) log.warn(legacyEnv);
 
+const serverSettings = new ServerSettingsStore(join(config.dataDir, 'settings.json'));
 const names = new NameStore(join(config.dataDir, 'names.json'));
 names.load();
 // Nomes de sala escolhidos pelo usuário (botão direito > Renomear).
@@ -154,6 +158,8 @@ const office = new Office({
   terminal: config.terminal,
   modInstall: !!modService,
   permissions: () => late.permissions?.snapshot() ?? new Map(),
+  approval: approvalState,
+  fresh: (a) => late.messages?.freshState(a) ?? {},
   messages: config.messages ? () => late.messages?.reachable() ?? new Set() : undefined,
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
@@ -170,6 +176,7 @@ const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [
 // registro de mensagens conta). Um turno curto pode terminar antes de a fonte ler o rollout pela primeira vez.
 const spawnNotices = new Map<string, { c: Readonly<HeldConversation>; o: HeadlessOutcome; at: number }>();
 const headless = new HeadlessHost({
+  holdMs: (serverSettings.holdMin ?? config.holdMin) * 60_000,
   onFinished: (c, o, kind) => {
     if (c.provider === 'antigravity') antigravity?.finishTurn(c.id);
     if (kind !== 'spawn') return;
@@ -198,7 +205,15 @@ function publishSpawnNotices(): void {
   }
 }
 const codex = codexDirs.length
-  ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home, held: (configDir) => headless.heldIds('codex', configDir) })
+  ? new CodexSource({
+      accounts,
+      office,
+      dirs: codexDirs,
+      env: process.env,
+      home: config.home,
+      held: (configDir) => headless.heldIds('codex', configDir),
+      expiredTurnAt: (configDir, id) => headless.expiredTurnAt('codex', id, configDir),
+    })
   : undefined;
 if (codex) agents.add(codex);
 const antigravityDirs = config.antigravity ? discoverAntigravityDirs(process.env, config.home) : [];
@@ -213,6 +228,7 @@ const antigravity = antigravityDirs.length
       usageFile: join(config.usageDir, 'antigravity-quota.json'),
       prefixCacheDir: join(config.dataDir, 'antigravity-prefix'),
       held: (configDir) => headless.heldList('antigravity', configDir),
+      expiredTurnAt: (configDir, id) => headless.expiredTurnAt('antigravity', id, configDir),
     })
   : undefined;
 if (antigravity) agents.add(antigravity);
@@ -371,9 +387,12 @@ const codexLauncher = runCodex
 // Antigravity no Novo agente (issue #37 / ACP, issue #111): `agy acp` neste computador, numa conversa nova do
 // Antigravity CLI, com aprovações encaminhadas ao escritório.
 const agyCliDir = antigravity?.cliConfigDir();
+const agyStart = spawnOn && agyBin && agyPrompt && agyCliDir
+  ? createAgyStartRunner(agyBin, { requestPermission: agyRequestPermission })
+  : undefined;
 const agyLauncher =
-  spawnOn && agyBin && agyPrompt && agyCliDir
-    ? createAgyLauncher({ run: createAgyStartRunner(agyBin, { requestPermission: agyRequestPermission }), home: () => antigravity?.cliConfigDir(), host: headless })
+  agyStart
+    ? createAgyLauncher({ run: agyStart, home: () => antigravity?.cliConfigDir(), host: headless })
     : undefined;
 const spawn = spawnOn
   ? new SpawnService(
@@ -381,7 +400,11 @@ const spawn = spawnOn
         ? {
             attachments,
             hostCodex: codexExecBridge && codexLauncher
-              ? { available: () => !!codexHome() && codexExecBridge.available(), launch: codexLauncher }
+              ? {
+                  available: () => !!codexHome() && codexExecBridge.available(),
+                  supportsPermissionChoice: () => codexExecBridge.supportsPermissionChoice(),
+                  launch: codexLauncher,
+                }
               : undefined,
           }
         : {
@@ -397,33 +420,93 @@ const whisper = config.messages && !config.inDocker ? findWhisper() : undefined;
 const dictation = config.messages
   ? new DictationService(whisper && !('missing' in whisper) ? { transcriber: createWhisperTranscriber(whisper) } : {})
   : undefined;
+function heldAgent(a: AgentInfo): Readonly<HeldConversation> | undefined {
+  if (a.provider !== 'codex' && a.provider !== 'antigravity') return undefined;
+  const held = headless.get(a.provider, a.sessionId);
+  const home = accounts.entriesOf(a.provider).find((e) => e.id === a.account)?.detected.configDir;
+  return held && held.home === home ? held : undefined;
+}
+
+function codexPolicyControlsAvailable(): boolean {
+  return !!codexExec || !!codexExecBridge?.supportsPermissionChoice();
+}
+
+function setApprovalPolicy(body: unknown): boolean {
+  const request = body as { agentId?: unknown; sessionId?: unknown; approvalChoice?: unknown } | null;
+  const choice = request?.approvalChoice;
+  if (!codexPolicyControlsAvailable() || typeof request?.agentId !== 'string' || !isCodexApprovalPolicy(choice)) return false;
+  const a = office.get(request.agentId);
+  if (!a || a.kind !== 'main' || a.provider !== 'codex' || a.sessionId !== request.sessionId) return false;
+  const approval = heldAgent(a)?.approval;
+  if (!approval) return false;
+  approval.desired = choice;
+  office.markDirty();
+  return true;
+}
+
+function approvalState(a: AgentInfo, observedAt: number | undefined) {
+  const state = a.kind === 'main' && a.provider === 'codex' ? heldAgent(a)?.approval : undefined;
+  if (!state) return;
+  return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable());
+}
+
 const messages = config.messages
   ? new MessageRegistry({
       office,
       demoAgent: (id) => office.demoAgent(id),
       demoDeliver: (id, text) => office.deliverDemoMessage(id, text),
+      fresh: {
+        available: (a) => {
+          const held = heldAgent(a);
+          if (!held) return false;
+          return held.provider === 'codex'
+            ? !!runCodex && (!codexExecBridge || codexExecBridge.available())
+            : !!agyStart && (held.running || !!antigravity?.closedConversation(a.id, (pid) => headless.isOwnPid(pid) || !!agyPrompt?.isOwn(pid)));
+        },
+        busy: (a) => !!heldAgent(a)?.running ||
+          (a.provider === 'codex' && a.status !== 'idle' && !!codex?.threadOf(a.id)?.locked),
+        run: (a, text) => {
+          const held = heldAgent(a)!;
+          return held.provider === 'codex'
+            ? runManagedCodexTurn(runCodex!, { cwd: held.cwd, codexHome: held.home, text }, held.approval, () => office.markDirty())
+            : agyStart!({ cwd: held.cwd, prompt: text });
+        },
+        commit: (a, run, next) => {
+          const held = heldAgent(a);
+          if (!held || office.get(a.id)?.sessionId !== a.sessionId) throw new Error(tr('a conversa do agente mudou (/clear ou /resume) antes da entrega'));
+          const provider = held.provider;
+          if (provider === 'codex') codex!.replaceThread(a.account, a.id, a.sessionId, next);
+          else antigravity!.replaceConversation(a.account, a.id, a.sessionId, next, held.cwd);
+          headless.track(provider, next, held, run, 'message');
+          headless.release(provider, a.sessionId);
+          office.replaceSession(a.id, next, `${a.account}:${next}`);
+        },
+      },
       codex: {
         run: codexBin ? createCodexQueueRunner(codexBin) : undefined,
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
         exec: runCodex
           ? {
               target: (agentId) => {
-                const t = codex?.threadOf(agentId);
-                if (!t || !headless.holds('codex', t.threadId, t.configDir)) return undefined;
-                if (headless.busy('codex', t.threadId)) return 'busy';
-                const held = headless.get('codex', t.threadId);
-                if (!held) return undefined;
+                const a = office.get(agentId);
+                const held = a && heldAgent(a);
+                if (held?.provider !== 'codex') return undefined;
+                if (held.running) return 'busy';
                 if (codexExecBridge && !codexExecBridge.available()) return 'unavailable';
-                return { thread: t.threadId, cwd: held.cwd, codexHome: held.home };
+                return { thread: held.id, cwd: held.cwd, codexHome: held.home };
               },
-              run: (job) => headless.track('codex', job.thread!, { cwd: job.cwd, home: job.codexHome }, runCodex(job), 'message'),
+              run: (job) => {
+                const held = headless.get('codex', job.thread!)!;
+                const run = runManagedCodexTurn(runCodex, job, held.approval, () => office.markDirty());
+                return headless.track('codex', held.id, held, run, 'message');
+              },
             }
           : undefined,
       },
       antigravity:
         agyPrompt && antigravity
           ? {
-              // Turno numa conversa do Novo agente: o host a segura por mais HOLD_MS depois dele.
+              // Turno numa conversa do Novo agente: o host a segura por mais um prazo de ociosidade depois dele.
               run: Object.assign(
                 (job: AgyPromptJob) => {
                   const run = agyPrompt(job);
@@ -548,6 +631,7 @@ const api = createApiHandler({
   ptyAvailability,
   spawn,
   codexExecBridge,
+  setApprovalPolicy,
   attachments,
   dictation,
   deliveries,
@@ -567,7 +651,19 @@ const api = createApiHandler({
   fullView,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
   modInstall: modService ? createModRoutes(modService) : undefined,
-  serverSettings: () => serverSettingsView(config),
+  serverSettings: () => serverSettingsView(config, process.env, serverSettings.holdMin),
+  setHoldMin: (value) => {
+    serverSettings.setHoldMin(value);
+    headless.setHoldMs((serverSettings.holdMin ?? config.holdMin) * 60_000);
+    hub.serverSettingsChanged();
+    for (const source of [codex, antigravity]) {
+      try {
+        source?.poll();
+      } catch (err) {
+        log.warn(tr('Falha ao atualizar as conversas do Novo agente ({0}).', [errMsg(err)]));
+      }
+    }
+  },
 });
 
 const server = http.createServer();

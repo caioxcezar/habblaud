@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
-import { approvalPrompt, createCodexExecRunner, createCodexLauncher, patchOf, type CodexApprovalHandler, type CodexApprovalPrompt, type CodexExecJob } from './codex';
-import { HeadlessHost, HOLD_MS } from './headless';
+import { approvalPrompt, createCodexExecRunner, createCodexLauncher, patchOf, runManagedCodexTurn, type CodexApprovalHandler, type CodexApprovalPrompt, type CodexExecJob } from './codex';
+import { HeadlessHost, HOLD_MS, type ManagedApproval } from './headless';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
 setQuiet(true);
@@ -35,7 +35,8 @@ read.on('line', (line) => {
       out({ id: r.id, error: { code: -32600, message: process.env.RESUME_ERROR } });
       return;
     }
-    out({ id: r.id, result: { thread: { id: thread }, approvalsReviewer: process.env.REVIEWER || 'user' } });
+    out({ id: r.id, result: { thread: { id: thread }, approvalsReviewer: process.env.REVIEWER || 'user',
+      approvalPolicy: process.env.EFFECTIVE_POLICY || r.params.approvalPolicy } });
   } else if (r.method === 'turn/start') {
     const text = r.params.input[0].text;
     out({ id: r.id, result: { turn: { id: 'turn-1' } } });
@@ -102,6 +103,54 @@ describe('app-server do Codex (binário de teste)', () => {
       { id: 2, method: 'thread/start', params: { approvalsReviewer: 'user', cwd: tmp.dir, threadSource: 'habblaud' } },
       { id: 3, method: 'turn/start', params: { approvalsReviewer: 'user', threadId: NEW, input: [{ type: 'text', text, text_elements: [] }] } },
     ]);
+  });
+
+  it.runIf(FAKE_RUNS)('confirma a política antes do primeiro turno e ao retomar, sem alterar o sandbox', async () => {
+    for (const thread of [undefined, OLD]) {
+      const r = runner()(job({ thread, approvalPolicy: 'on-request' }));
+      expect(await r.started).toEqual({ ok: true, id: thread ?? NEW, approvalPolicy: 'on-request' });
+      expect(await r.finished).toEqual({ ok: true, denied: [] });
+    }
+    const requests = calls().filter((c) => c.id === 2);
+    expect(requests.map((c) => c.method)).toEqual(['thread/start', 'thread/resume']);
+    for (const c of requests) {
+      expect(c.params).toMatchObject({ approvalPolicy: 'on-request', approvalsReviewer: 'user' });
+      expect(c.params).not.toHaveProperty('sandbox');
+    }
+  });
+
+  it.runIf(FAKE_RUNS)('usa a política efetiva informada pelo provedor quando a escolha está vazia', async () => {
+    const r = runner({ env: { EFFECTIVE_POLICY: 'untrusted' } })(job());
+    expect(await r.started).toEqual({ ok: true, id: NEW, approvalPolicy: 'untrusted' });
+    expect(await r.finished).toEqual({ ok: true, denied: [] });
+    expect(calls().find((c) => c.id === 2)?.params).not.toHaveProperty('approvalPolicy');
+  });
+
+  it.runIf(FAKE_RUNS)('a mudança durante o turno fica pendente e o próximo turno usa a escolha', async () => {
+    const state: ManagedApproval = { applied: 'untrusted', desired: 'untrusted' };
+    const inFlight = runManagedCodexTurn(runner(), job({ thread: OLD }), state, () => {});
+    state.desired = 'on-request';
+    expect(await inFlight.started).toMatchObject({ ok: true, approvalPolicy: 'untrusted' });
+    expect(await inFlight.finished).toMatchObject({ ok: true });
+    expect(state).toEqual({ applied: 'untrusted', desired: 'on-request', effective: { policy: 'untrusted', turnRequestedAt: expect.any(Number) } });
+
+    const next = runManagedCodexTurn(runner(), job({ thread: OLD }), state, () => {});
+    expect(await next.started).toMatchObject({ ok: true, approvalPolicy: 'on-request' });
+    expect(await next.finished).toMatchObject({ ok: true });
+    expect(state).toEqual({ applied: 'on-request', desired: 'on-request', effective: { policy: 'on-request', turnRequestedAt: expect.any(Number) } });
+  });
+
+  it.runIf(FAKE_RUNS)('se a política for recusada, a instrução não chega ao turno nem à fila', async () => {
+    const refused = runner({ env: { EFFECTIVE_POLICY: 'on-request' } })(job({ approvalPolicy: 'never' }));
+    expect(await refused.started).toMatchObject({ ok: false, error: expect.stringContaining('política de aprovação') });
+    await refused.finished;
+    const locked = runner({ env: { RESUME_ERROR: `thread ${OLD} already has an active writer` } })(
+      job({ thread: OLD, approvalPolicy: 'on-request' }),
+    );
+    expect(await locked.started).toMatchObject({ ok: false });
+    await locked.finished;
+    expect(calls()).not.toContainEqual(expect.objectContaining({ method: 'turn/start' }));
+    expect(calls()).not.toContainEqual(expect.objectContaining({ args: expect.arrayContaining(['queue']) }));
   });
 
   it.runIf(FAKE_RUNS)('retoma o mesmo thread; falha do turno (limite de uso) conta no fim', async () => {
@@ -273,6 +322,31 @@ describe('HeadlessHost', () => {
     clock += 1;
     expect(host.holds('codex', NEW)).toBe(false);
     expect(host.get('codex', NEW)).toBeUndefined();
+  });
+
+  it('recalcula o prazo de conversas ociosas do Codex e do Antigravity a partir do fim do turno', async () => {
+    let clock = 0;
+    const host = new HeadlessHost({ now: () => clock, holdMs: 60_000 });
+    const providers = ['codex', 'antigravity'] as const;
+    for (const provider of providers) {
+      const turn = fakeRun();
+      host.track(provider, NEW, { cwd: '/p', home: '/h' }, turn.run, 'spawn');
+      turn.end({ ok: true, denied: [] });
+      await turn.run.finished;
+    }
+    const running = fakeRun();
+    host.track('codex', 'running', { cwd: '/p', home: '/h' }, running.run, 'spawn');
+    clock = 59_000;
+    host.setHoldMs(120_000);
+    clock = 90_000;
+    for (const provider of providers) expect(host.holds(provider, NEW)).toBe(true);
+    host.setHoldMs(60_000);
+    for (const provider of providers) expect(host.holds(provider, NEW)).toBe(false);
+    expect(host.holds('codex', 'running')).toBe(true);
+    running.end({ ok: true, denied: [] });
+    await running.run.finished;
+    clock += 60_000;
+    expect(host.holds('codex', 'running')).toBe(false);
   });
 });
 

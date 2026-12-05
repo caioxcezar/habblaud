@@ -10,6 +10,22 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Permissões no Novo agente.** Escolha o modo de permissão do Claude Code pelo CLI ou a política de aprovação do
+  Codex. A gaveta mostra a configuração em vigor e permite agendar uma política para o próximo turno do Codex
+  criado pelo Habblaud. Ao retomar a conversa pelo CLI, a gaveta acompanha a política registrada no novo turno.
+  (#125, #126)
+
+- **Tempo de ociosidade do Novo agente.** Em **Configurações › Servidor**, ajuste quantos minutos as conversas do
+  Codex e do Antigravity ficam no escritório após o último turno. O valor é salvo no servidor e vale na hora para as
+  conversas já ociosas. Atualizações feitas em outra aba preservam a edição em andamento.
+
+- **Começar do zero.** Agentes do Codex e do Antigravity criados pelo Habblaud podem iniciar uma nova conversa com a
+  próxima mensagem sem trocar de personagem ou pasta. O turno atual termina normalmente e a gaveta dá acesso à
+  conversa anterior. Se o início falhar, a fila espera um novo envio. Ao retomar a conversa anterior pelo CLI,
+  ela aparece separadamente no escritório. (#127)
+
 ### Alterado
 
 - **Escritório mais leve.** O ritmo de desenho acompanha o movimento e o foco da janela, e a opção **Economia de energia**
@@ -25,6 +41,10 @@ do meio (0.**3**.0).
   exemplo, um `npm start` aberto antes do aplicativo), o item da bandeja vira **Reiniciar servidor (servidor externo)** e
   fica desabilitado. Antes, ele recarregava a janela sem reiniciar nada. Se o servidor externo cair, ou se o app não
   conseguir iniciar o próprio, o item volta a ficar habilitado e sobe o servidor do app. (#15)
+
+- **Terminal do Antigravity: saída sob a chamada certa.** No terminal do Antigravity, a saída de uma ferramenta não
+  aparece mais sob outra chamada quando falta o resultado de uma chamada anterior ou quando a leitura começa no meio de
+  um transcript longo. (#4)
 
 - **Antigravity: espera em segundo plano.** Ao encerrar um turno com tarefas pendentes em segundo plano,
   o agente aparece aguardando o shell. As estatísticas do dia registram esse período como espera pelo shell. (#5)

@@ -2285,6 +2285,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ui-fresh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+
 .ui-now {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);
@@ -7748,6 +7755,16 @@ html.is-replay #world {
   color: var(--ui-muted);
 }
 
+.ui-permission-field {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.ui-permission-field[hidden] {
+  display: none;
+}
+
 .ui-spawn__providers {
   margin: 4px 0 2px;
 }
@@ -11475,10 +11492,25 @@ html.is-replay #world {
   font-size: 11px;
 }
 
-.ui-srv__src.is-env {
+.ui-srv__src.is-env,
+.ui-srv__src.is-saved {
   border-color: var(--ui-accent);
   background: var(--ui-accent-soft);
   color: var(--ui-text);
+}
+
+.ui-srv__edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.ui-srv__minutes {
+  width: 6em;
 }
 
 .ui-srv__value {

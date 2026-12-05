@@ -1,5 +1,5 @@
 // Integração da fonte do Codex: um CODEX_HOME temporário (rollouts e locks sintéticos), o AccountsService e o Office.
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,9 @@ import type { AgentInfo, Notice } from '../../../shared/types';
 import { AccountsService } from '../../accounts/service';
 import { log, setQuiet } from '../../log';
 import { NameStore } from '../../model/names';
-import { Office } from '../../model/office';
+import { Office, type OfficeDeps } from '../../model/office';
+import { managedApprovalSnapshot } from '../../spawn/codex';
+import type { ManagedApproval } from '../../spawn/headless';
 import { codexHome, R, SOURCES, threadId } from '../../test/codex-fixtures';
 import { MAX_LINE_BYTES } from '../tail';
 import { CodexSource, scanPrefix } from './source';
@@ -24,7 +26,7 @@ afterEach(() => {
   cleanups = [];
 });
 
-function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[] } = {}) {
+function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[]) => NodeJS.ProcessEnv; held?: (configDir: string) => readonly string[]; expiredTurnAt?: () => number | undefined; approval?: OfficeDeps['approval'] } = {}) {
   const homes = (opts.names ?? ['.codex']).map((n) => codexHome(n));
   const home = homes[0];
   cleanups.push(...homes.map((h) => h.cleanup));
@@ -35,6 +37,7 @@ function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[
   const accounts = new AccountsService({ dirs: [], home: home.home, env: {}, now, onChange: () => late.office?.markDirty() });
   const office = new Office({
     names: new NameStore(null),
+    approval: opts.approval,
     version: 'teste',
     startedAt: clock,
     accounts: (s) => accounts.list(s),
@@ -44,7 +47,7 @@ function setup(opts: { names?: string[]; noLocks?: boolean; env?: (dirs: string[
   });
   late.office = office;
   const dirs = homes.map((h) => h.dir);
-  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false, held: opts.held });
+  const source = new CodexSource({ accounts, office, dirs, env: opts.env?.(dirs) ?? {}, home: home.home, now, watch: false, held: opts.held, expiredTurnAt: opts.expiredTurnAt });
   // Para antes de apagar as pastas (nenhum ciclo agendado roda depois).
   cleanups.unshift(() => source.stop());
   const notices: Notice[] = [];
@@ -343,6 +346,50 @@ describe('fonte do Codex: conversas sem tela do Habblaud (Novo agente)', () => {
     ctx.poll();
     expect(ctx.agent()?.status).toBe('offline');
     expect(ctx.source.threadOf(KEY)).toBeUndefined();
+  });
+
+  it('encerra na hora a conversa liberada mesmo quando o rollout ainda é recente', () => {
+    let finishedAt: number | undefined;
+    const ctx = setup({ noLocks: true, held: () => finishedAt === undefined ? [T] : [], expiredTurnAt: () => finishedAt });
+    const at = ctx.now() - 5_000;
+    ctx.home.rollout(T, [R.meta(T, { at }), R.user(T, 't1', 'u1', 'Novo agente', at), R.taskComplete('t1', at + 1)], { mtime: at + 1 });
+    ctx.source.boot();
+    expect(ctx.agent()?.status).toBe('idle');
+    finishedAt = ctx.now();
+    ctx.advance(60_000);
+    ctx.poll();
+    expect(ctx.agent()?.status).toBe('offline');
+    ctx.advance(10_000);
+    ctx.poll();
+    expect(ctx.source.threadOf(KEY)).toBeUndefined();
+  });
+
+  it('mostra a política da retomada externa e preserva a escolha pendente do Habblaud', () => {
+    const approval: ManagedApproval = { applied: 'on-request', desired: 'never' };
+    const ctx = setup({ held: () => [T], approval: (_agent, observedAt) => managedApprovalSnapshot(approval, observedAt, true) });
+    const now = ctx.now();
+    approval.effective = { policy: 'on-request', turnRequestedAt: now - 2_000 };
+    const path = ctx.home.rollout(T, [
+      R.meta(T, { at: now - 10_000 }),
+      R.turnContext({ at: now - 9_000, approvalPolicy: 'untrusted' }),
+      R.taskStarted('managed', now - 1_900),
+      R.taskComplete('managed', now - 1_000),
+    ]);
+    ctx.source.boot();
+    expect(ctx.agent()).toMatchObject({
+      status: 'idle', permissionMode: 'on-request', approvalChoice: 'never', approvalPending: true,
+    });
+
+    ctx.advance(1_000);
+    ctx.home.lock(T, ctx.now());
+    ctx.home.append(path, [
+      R.turnContext({ at: ctx.now(), approvalPolicy: 'untrusted' }),
+      R.taskStarted('external', ctx.now()),
+    ]);
+    ctx.poll();
+    expect(ctx.agent()).toMatchObject({
+      permissionMode: 'untrusted', approvalChoice: 'never', approvalPending: true,
+    });
   });
 
   it('turno curto demais para o lock ser visto: o thread entra mesmo assim, pelo rollout', () => {
@@ -675,4 +722,43 @@ describe('scanPrefix do Codex', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it.each(['hook', 'lock'])('acompanha o novo thread e detecta retomada do anterior por %s', (via) => {
+  let held = T;
+  const ctx = setup({ held: () => [held] });
+  const old = ctx.home.rollout(T, [R.meta(T, { at: ctx.now(), cwd: '/projetos/loja' })]);
+  const next = ctx.home.rollout(C, [
+    R.meta(C, { at: ctx.now(), cwd: '/projetos/loja' }),
+    R.taskStarted('fresh', ctx.now()),
+    R.user(C, 'fresh', 'u', 'Primeira mensagem', ctx.now()),
+  ]);
+  ctx.poll();
+  const original = ctx.agent()!;
+  expect(original.sessionId).toBe(T);
+
+  held = C;
+  ctx.source.replaceThread('.codex', KEY, T, C);
+  ctx.office.replaceSession(KEY, C, `.codex:${C}`);
+  ctx.poll();
+
+  expect(ctx.agents()).toHaveLength(1);
+  expect(ctx.agent()).toMatchObject({ id: KEY, sessionId: C, name: original.name, title: 'Primeira mensagem' });
+  expect(ctx.source.transcriptPathOf(KEY)).toBe(next);
+  expect(ctx.source.threadOf(KEY)?.threadId).toBe(C);
+  expect(ctx.hook({ hook_event_name: 'SessionEnd', session_id: T })).toBe(false);
+  expect(ctx.agent()?.status).toBe('working');
+  expect(existsSync(old)).toBe(true);
+  if (via === 'hook') {
+    expect(ctx.hook({ hook_event_name: 'SessionStart', session_id: T, cwd: '/projetos/loja' })).toBe(true);
+  } else {
+    ctx.home.lock(T, ctx.now());
+    ctx.advance(60_000);
+  }
+  ctx.poll();
+  const resumed = ctx.agents().find((a) => a.sessionId === T)!;
+  expect(resumed.id).not.toBe(KEY);
+  expect(ctx.source.threadOf(resumed.id)?.threadId).toBe(T);
+  expect(ctx.source.transcriptPathOf(resumed.id)).toBe(old);
+  expect(ctx.agent()?.sessionId).toBe(C);
 });

@@ -7,10 +7,11 @@
 // usuário. Sem ele, ou para o resto (ex.: formulário MCP), o Habblaud recusa sozinho. Nunca aprova sozinho.
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { codexPolicyName, isCodexApprovalPolicy, type CodexApprovalPolicy } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { createCodexQueueRunner, firstLine, THREAD_ID } from '../messages/codex';
 import type { Attachment } from './attachments';
-import type { HeadlessHost } from './headless';
+import type { HeadlessHost, ManagedApproval } from './headless';
 import { addDenied, cutError, runHeadless, type HeadlessInput, type HeadlessRun, type HeadlessState } from './headless-run';
 import type { LaunchResult, SpawnRequest } from './spawn';
 
@@ -21,6 +22,7 @@ export interface CodexExecJob {
   codexHome: string;
   cwd: string;
   thread?: string;
+  approvalPolicy?: CodexApprovalPolicy;
   text: string;
 }
 
@@ -151,6 +153,7 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
   let turn: string | undefined;
   let activeWriter = false;
   const reviewer = { approvalsReviewer: 'user' };
+  const policy = job.approvalPolicy ? { approvalPolicy: job.approvalPolicy } : {};
   const fileChanges = new Map<string, unknown>();
 
   /** Leva o pedido ao escritório; recusa (com ⛔) se o usuário recusar, se ninguém responder ou se a ponte falhar. */
@@ -200,8 +203,8 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
         if (ev.id === 1) {
           io.send({ method: 'initialized' });
           io.send(job.thread
-            ? { id: 2, method: 'thread/resume', params: { threadId: job.thread, cwd: job.cwd, excludeTurns: true, ...reviewer } }
-            : { id: 2, method: 'thread/start', params: { cwd: job.cwd, threadSource: 'habblaud', ...reviewer } });
+            ? { id: 2, method: 'thread/resume', params: { threadId: job.thread, cwd: job.cwd, excludeTurns: true, ...reviewer, ...policy } }
+            : { id: 2, method: 'thread/start', params: { cwd: job.cwd, threadSource: 'habblaud', ...reviewer, ...policy } });
         } else if (ev.id === 2) {
           const id = record(result?.thread)?.id;
           if (typeof id !== 'string' || !THREAD_ID.test(id) || (job.thread && id.toLowerCase() !== job.thread.toLowerCase())) {
@@ -209,6 +212,11 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
           }
           // Uma versão ou política que não confirme o revisor humano não deve executar o pedido.
           if (result?.approvalsReviewer !== 'user') return fail(tr('o Codex não confirmou que as aprovações serão encaminhadas ao Habblaud'));
+          const effective = codexPolicyName(result.approvalPolicy);
+          if (job.approvalPolicy && effective !== job.approvalPolicy) {
+            return fail(tr('o Codex não confirmou a política de aprovação escolhida'));
+          }
+          state.approvalPolicy = effective;
           thread = id;
           io.send({ id: 3, method: 'turn/start', params: { threadId: thread, ...reviewer, input: [{ type: 'text', text: job.text, text_elements: [] }] } });
         } else {
@@ -271,7 +279,7 @@ export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}):
     if (!thread) return run;
     // Só enfileira se a retomada foi recusada antes de enviar o pedido ao Codex.
     const queued = run.started.then((start) => {
-      if (!start.ok && hasActiveWriter()) return queue({ thread, codexHome, text });
+      if (!start.ok && hasActiveWriter() && !job.approvalPolicy) return queue({ thread, codexHome, text });
     });
     return {
       pid: run.pid,
@@ -284,6 +292,39 @@ export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}):
   };
 }
 
+/** Usa a confirmação do app-server enquanto o rollout ainda descreve um turno anterior. */
+export function managedApprovalSnapshot(state: ManagedApproval, observedAt: number | undefined, controlsAvailable: boolean) {
+  const effective = state.effective;
+  return {
+    ...(effective && (observedAt === undefined || observedAt < effective.turnRequestedAt)
+      ? { permissionMode: effective.policy } : {}),
+    ...(controlsAvailable ? { approvalChoice: state.desired, approvalPending: state.desired !== state.applied } : {}),
+  };
+}
+
+/** Congela a escolha deste envio e só a marca como ativa após o app-server aceitar o turno. */
+export function runManagedCodexTurn(
+  launch: CodexExecRunner,
+  job: CodexExecJob,
+  state: ManagedApproval | undefined,
+  onApplied: () => void,
+): HeadlessRun {
+  if (!state) return launch(job);
+  const selection = state.desired;
+  const turnRequestedAt = Date.now();
+  const run = launch({
+    ...job,
+    ...(selection ? { approvalPolicy: selection } : {}),
+  });
+  void run.started.then((start) => {
+    if (!start.ok || !start.approvalPolicy) return;
+    state.applied = selection;
+    state.effective = { policy: start.approvalPolicy, turnRequestedAt };
+    onApplied();
+  });
+  return run;
+}
+
 export function createCodexLauncher(opts: {
   run: (job: CodexExecJob, files?: readonly Attachment[]) => HeadlessRun;
   codexHome: () => string | undefined;
@@ -292,10 +333,19 @@ export function createCodexLauncher(opts: {
   return async (req, files) => {
     const home = opts.codexHome();
     if (!home) return { ok: false, error: tr('nenhuma conta do Codex encontrada neste computador') };
-    const run = opts.run({ codexHome: home, cwd: req.folder, text: req.prompt }, files);
+    const approvalPolicy = isCodexApprovalPolicy(req.permissionChoice) ? req.permissionChoice : undefined;
+    const turnRequestedAt = Date.now();
+    const run = opts.run({ codexHome: home, cwd: req.folder, text: req.prompt, ...(approvalPolicy ? { approvalPolicy } : {}) }, files);
     const start = await run.started;
     if (!start.ok) return start;
-    opts.host.track('codex', start.id, { cwd: req.folder, home }, run, 'spawn');
+    opts.host.track('codex', start.id, {
+      cwd: req.folder, home,
+      approval: {
+        desired: approvalPolicy ?? null,
+        applied: approvalPolicy ?? null,
+        effective: start.approvalPolicy ? { policy: start.approvalPolicy, turnRequestedAt } : undefined,
+      },
+    }, run, 'spawn');
     return { ok: true, how: 'cli' };
   };
 }

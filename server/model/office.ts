@@ -71,10 +71,13 @@ export interface OfficeDeps {
   modInstall?: boolean;
   /** Pedidos de permissão pendentes por agente (PermissionRegistry.snapshot), postos no snapshot. */
   permissions?: () => ReadonlyMap<string, PermissionRequestInfo>;
+  /** Estado da política de aprovação na gaveta do Codex. */
+  approval?: (agent: AgentInfo, permissionModeAt: number | undefined) => Pick<AgentInfo, 'approvalChoice' | 'approvalPending' | 'permissionMode'> | undefined;
   /**
    * Agentes cuja sessão o registro de mensagens vê conectada (MessageRegistry.reachable): viram AgentInfo.canMessage.
    * Ausente = mensagens pelo escritório desligadas (OfficeSnapshot.meta.messages).
    */
+  fresh?: (agent: AgentInfo) => { canStartFresh?: boolean; freshQueued?: boolean };
   messages?: () => ReadonlySet<string>;
   /** Verificação de versão nova no GitHub (ver OfficeSnapshot.meta.updates). */
   updates?: () => UpdateStatus;
@@ -93,6 +96,7 @@ export interface TranscriptSummary {
   model?: string;
   gitBranch?: string;
   permissionMode?: string;
+  permissionModeAt?: number;
   /** Primeiro evento conhecido (subagentes: o início real, depois de ler o começo do arquivo). */
   firstAt?: number;
   lastAt?: number;
@@ -123,6 +127,7 @@ export interface SubInput {
 
 interface AgentRecord {
   info: AgentInfo;
+  permissionModeAt?: number;
   history: Activity[];
   removeAt?: number;
   /** Início do turno atual (para "Concluiu em X"). */
@@ -376,11 +381,25 @@ export class Office {
       this.deps.names.remember(sessionId, { name: info.name, look: info.look });
     }
     info.sessionId = sessionId;
+    if (info.provider === 'codex') {
+      delete rec.permissionModeAt;
+      delete info.permissionMode;
+    }
     info.tasks = [];
     info.stats = zeroStats();
     delete info.title;
     this.addActivity(id, { id: `${id}#clear:${++this.seq}`, at: this.now(), ...SPECIAL.cleared() }, true);
     this.markDirty();
+  }
+
+  replaceSession(id: string, sessionId: string, provisionalId: string): void {
+    const rec = this.agents.get(id);
+    if (!rec) return;
+    const info = rec.info;
+    if (info.sessionId === sessionId) return;
+    info.previousSession = { sessionId: info.sessionId, title: info.title, firstAt: info.startedAt, lastAt: info.lastEventAt };
+    if (provisionalId !== id) this.agents.delete(provisionalId);
+    this.switchSession(id, sessionId);
   }
 
   setStatus(id: string, status: AgentStatus, waitingFor?: string): void {
@@ -676,6 +695,10 @@ export class Office {
     set('model', t.model);
     set('gitBranch', t.gitBranch);
     set('permissionMode', t.permissionMode);
+    if (rec.permissionModeAt !== t.permissionModeAt) {
+      rec.permissionModeAt = t.permissionModeAt;
+      changed = true;
+    }
     if (info.kind === 'sub' && t.firstAt !== undefined && t.firstAt < info.startedAt) {
       info.startedAt = t.firstAt;
       changed = true;
@@ -974,7 +997,10 @@ export class Office {
       if (effect) room.effect = { ...effect };
     }
     const perms = this.deps.permissions?.();
-    const real = [...this.agents.values()].map((r) => applyPermission(cloneAgent(r.info), perms?.get(r.info.id)));
+    const real = [...this.agents.values()].map(({ info, permissionModeAt }) => {
+      const a = applyPermission(cloneAgent(info), perms?.get(info.id));
+      return Object.assign(a, this.deps.fresh?.(a), this.deps.approval?.(a, permissionModeAt));
+    });
     const reach = this.deps.messages?.();
     // Mensagens pelo escritório: principais presentes cuja sessão está com o plugin conectado. No demo quem decide é
     // o simulador; com o recurso desligado, ninguém recebe.

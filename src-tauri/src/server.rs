@@ -131,8 +131,6 @@ impl ServerPaths {
 
 struct ServerState {
     child: Option<Child>,
-    /// `true` quando o próprio app desktop subiu o servidor; `false` se conectou a um servidor já ativo.
-    owned: bool,
     /// Escolha opt-in salva na bandeja (só vale quando `HABBLAUD_PTY` não está definido no ambiente).
     pty_enabled: bool,
 }
@@ -149,7 +147,6 @@ impl ManagedServer {
             paths,
             state: Arc::new(Mutex::new(ServerState {
                 child: None,
-                owned: false,
                 pty_enabled,
             })),
         }
@@ -164,7 +161,14 @@ impl ManagedServer {
     }
 
     pub fn is_owned(&self) -> bool {
-        self.state.lock().map(|g| g.owned).unwrap_or(false)
+        let Ok(mut guard) = self.state.lock() else {
+            return false;
+        };
+        // try_wait preserva o status de saída para o diagnóstico durante o startup.
+        guard
+            .child
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
     }
 
     pub fn pty_enabled(&self) -> bool {
@@ -181,9 +185,6 @@ impl ManagedServer {
     /// Se já existir um rodando, reaproveita-o sem duplicar o processo.
     pub fn ensure_started(&self) -> Result<(), String> {
         if check_health(self.paths.port) {
-            if let Ok(mut guard) = self.state.lock() {
-                guard.owned = guard.child.is_some();
-            }
             return Ok(());
         }
         self.spawn_and_wait()
@@ -236,7 +237,6 @@ impl ManagedServer {
                 .lock()
                 .map_err(|_| "Mutex do servidor corrompido")?;
             guard.child = Some(child);
-            guard.owned = true;
         }
 
         let deadline = Instant::now() + HEALTH_TIMEOUT;
@@ -249,7 +249,6 @@ impl ManagedServer {
                 if let Some(child) = guard.child.as_mut() {
                     if let Ok(Some(status)) = child.try_wait() {
                         guard.child = None;
-                        guard.owned = false;
                         return Err(tr().fmt("errorExited", &[&status]));
                     }
                 }
@@ -273,14 +272,13 @@ impl ManagedServer {
             let Ok(mut guard) = self.state.lock() else {
                 return;
             };
-            if !guard.owned {
-                return;
-            }
-            guard.owned = false;
             guard.child.take()
         };
 
         if let Some(ref mut proc) = child {
+            if matches!(proc.try_wait(), Ok(Some(_))) {
+                return;
+            }
             #[cfg(unix)]
             {
                 let pid = proc.id().to_string();
@@ -527,6 +525,44 @@ pub fn format_tray_tooltip(summary: &ModSummary, t: &Tr) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn restart_menu_recognizes_external_server_after_managed_child_exits() {
+        use crate::tray::resolve_restart_menu_state;
+
+        let server = ManagedServer::new(
+            ServerPaths {
+                root_dir: PathBuf::new(),
+                entry_script: PathBuf::new(),
+                port: DEFAULT_PORT,
+            },
+            false,
+        );
+        let child = Command::new("sh")
+            .args(["-c", "read -r line"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("start child");
+        server.state.lock().unwrap().child = Some(child);
+
+        let health = serde_json::from_str(r#"{"ok":true}"#).unwrap();
+        let t = Tr::for_locale("en");
+        assert!(resolve_restart_menu_state(&t, server.is_owned(), Some(&health)).enabled);
+
+        // wait fecha o stdin, liberando o filho, e try_wait ainda consegue ler o status.
+        server
+            .state
+            .lock()
+            .unwrap()
+            .child
+            .as_mut()
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert!(!resolve_restart_menu_state(&t, server.is_owned(), Some(&health)).enabled);
+        assert!(resolve_restart_menu_state(&t, server.is_owned(), None).enabled);
+    }
 
     #[test]
     fn parses_plain_and_chunked_http() {

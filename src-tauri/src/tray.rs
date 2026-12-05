@@ -144,10 +144,11 @@ impl TrayControls {
     /// Atualiza o item na bandeja usando uma leitura já obtida de `/api/health` (sem I/O).
     pub fn sync_with_health(&self, server: &ManagedServer, health: Option<&HealthStatus>) {
         let t = tr();
+        let owned = server.is_owned();
         let state = resolve_pty_menu_state(
             &t,
             env_pty_override(),
-            server.is_owned(),
+            owned,
             server.pty_enabled(),
             self.restarting.load(Ordering::SeqCst),
             health,
@@ -157,7 +158,7 @@ impl TrayControls {
         let _ = self.pty_item.set_checked(state.checked);
 
         // Item "Reiniciar servidor": desabilitado só com um servidor externo respondendo.
-        let restart = resolve_restart_menu_state(&t, server.is_owned(), health);
+        let restart = resolve_restart_menu_state(&t, owned, health);
         let _ = self.restart_item.set_text(&restart.text);
         let _ = self.restart_item.set_enabled(restart.enabled);
 

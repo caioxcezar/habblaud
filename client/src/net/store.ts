@@ -15,6 +15,7 @@ export interface StoreEvents {
   snapshot: OfficeSnapshot;
   feed: FeedItem[];
   notice: Notice;
+  serverSettings: undefined;
   connection: ConnectionState;
   /** O servidor está servindo outro build do cliente: esta página está desatualizada. Emitido uma vez. */
   update: { build: string; current: string };
@@ -453,6 +454,9 @@ export class OfficeStore {
       } else {
         this.setConnection('connecting');
       }
+    });
+    es.addEventListener('server-settings', () => {
+      if (current()) this.emit('serverSettings', undefined);
     });
     es.addEventListener('snapshot', (ev) => {
       if (!current()) return;
