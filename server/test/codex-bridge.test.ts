@@ -64,6 +64,8 @@ async function serve(enabled = true, codexExecBridge?: CodexExecBridge) {
   const spawn = codexExecBridge ? new SpawnService({
     hostCodex: {
       available: () => codexExecBridge.available(),
+      supportsPermissionChoice: () => codexExecBridge.supportsPermissionChoice(),
+      supportsFullAccess: () => codexExecBridge.supportsFullAccess(),
       launch: createCodexLauncher({ run: codexExecBridge.run.bind(codexExecBridge), codexHome: () => codexHome, host: headless }),
     },
   }) : undefined;
@@ -312,6 +314,34 @@ describe('spawnRound (agentes novos pelo auxiliar)', () => {
     expect((await request(s.base, `/api/messages/${(second.json as { id: string }).id}`)).json).toMatchObject({ status: 'delivered' });
     expect(readFileSync(rollout, 'utf8')).toContain(JSON.stringify(text));
     expect(queue).not.toHaveBeenCalled();
+  });
+
+  it('oferece acesso total em Docker apenas com auxiliar compatível e envia a escolha ao host', async () => {
+    const s = await serve(true, new CodexExecBridge());
+    const post = httpPost(s.port);
+    const requestBody = { provider: 'codex', folder: tmp.dir, prompt: 'oi', permissionChoice: 'full-access' };
+    const start = () => request(s.base, '/api/spawn', { method: 'POST', body: requestBody });
+    await post('/api/host/spawn/poll', { codex: true, codexApprovalPolicy: true });
+    expect((await request(s.base, '/api/spawn')).json).toMatchObject({
+      permissionChoices: { codex: ['untrusted', 'on-request', 'never'] },
+    });
+    expect((await start()).status).toBe(409);
+
+    const exec = vi.fn((job: CodexExecJob) => ({
+      started: Promise.resolve({ ok: true as const, id: job.thread ?? THREAD, approvalPolicy: 'full-access' }),
+      finished: Promise.resolve({ ok: true, denied: [] }),
+    }));
+    const opened = vi.fn(async () => ({ ok: true as const }));
+    const poll = () => spawnRound(post, opened, undefined, undefined, undefined, undefined, { exec, once: true });
+    await poll();
+    expect((await request(s.base, '/api/spawn')).json).toMatchObject({
+      permissionChoices: { codex: ['untrusted', 'on-request', 'never', 'full-access'] },
+    });
+    expect((await start()).status).toBe(201);
+    expect((await post('/api/host/spawn/poll', { codex: true, codexApprovalPolicy: true }))?.json).toMatchObject({ codex: [] });
+    await poll();
+    expect(exec).toHaveBeenCalledExactlyOnceWith({ codexHome, cwd: tmp.dir, text: 'oi', fullAccess: true });
+    expect(s.headless.get('codex', THREAD)?.approval).toMatchObject({ desired: 'full-access', applied: 'full-access' });
   });
 
   it('com o claude: roda em segundo plano; pasta não confiável cai no app e diz por quê', async () => {

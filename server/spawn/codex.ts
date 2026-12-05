@@ -7,7 +7,8 @@
 // usuário. Sem ele, ou para o resto (ex.: formulário MCP), o Habblaud recusa sozinho. Nunca aprova sozinho.
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { codexPolicyName, isCodexApprovalPolicy, type CodexApprovalPolicy } from '../../shared/permission-options';
+import { isDeepStrictEqual } from 'node:util';
+import { CODEX_FULL_ACCESS, codexPolicyName, isCodexPermissionChoice, type CodexApprovalPolicy, type CodexPermissionChoice } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { createCodexQueueRunner, firstLine, THREAD_ID } from '../messages/codex';
 import type { Attachment } from './attachments';
@@ -23,6 +24,8 @@ export interface CodexExecJob {
   cwd: string;
   thread?: string;
   approvalPolicy?: CodexApprovalPolicy;
+  fullAccess?: boolean;
+  restorePermissions?: boolean;
   text: string;
 }
 
@@ -153,7 +156,19 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
   let turn: string | undefined;
   let activeWriter = false;
   const reviewer = { approvalsReviewer: 'user' };
-  const policy = job.approvalPolicy ? { approvalPolicy: job.approvalPolicy } : {};
+  const approvalPolicy = job.fullAccess ? 'never' : job.approvalPolicy;
+  const permissions = {
+    ...(approvalPolicy ? { approvalPolicy } : {}),
+    ...(job.fullAccess ? { sandbox: 'danger-full-access' } : {}),
+  };
+  let restoredSandbox: Record<string, unknown> | undefined;
+  let restoredApproval: unknown;
+  const openThread = (io: HeadlessInput): void => {
+    const options = restoredApproval === undefined ? permissions : { ...permissions, approvalPolicy: restoredApproval };
+    io.send(job.thread
+      ? { id: 2, method: 'thread/resume', params: { threadId: job.thread, cwd: job.cwd, excludeTurns: true, ...reviewer, ...options } }
+      : { id: 2, method: 'thread/start', params: { cwd: job.cwd, threadSource: 'habblaud', ...reviewer, ...options } });
+  };
   const fileChanges = new Map<string, unknown>();
 
   /** Leva o pedido ao escritório; recusa (com ⛔) se o usuário recusar, se ninguém responder ou se a ponte falhar. */
@@ -191,7 +206,7 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
         state.error = cutError(error);
         io.close();
       };
-      if (ev.id === 1 || ev.id === 2 || ev.id === 3) {
+      if (ev.id === 1 || ev.id === 2 || ev.id === 3 || ev.id === 4) {
         const result = record(ev.result);
         const rpcError = record(ev.error);
         if (typeof rpcError?.message === 'string') {
@@ -202,9 +217,20 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
         }
         if (ev.id === 1) {
           io.send({ method: 'initialized' });
-          io.send(job.thread
-            ? { id: 2, method: 'thread/resume', params: { threadId: job.thread, cwd: job.cwd, excludeTurns: true, ...reviewer, ...policy } }
-            : { id: 2, method: 'thread/start', params: { cwd: job.cwd, threadSource: 'habblaud', ...reviewer, ...policy } });
+          if (job.restorePermissions) {
+            // A retomada pode herdar a política de aprovação do último turno.
+            io.send({ id: 4, method: 'thread/start', params: { cwd: job.cwd, ephemeral: true, ...reviewer } });
+          } else {
+            openThread(io);
+          }
+        } else if (ev.id === 4) {
+          const sandbox = record(result?.sandbox);
+          if (!job.restorePermissions || typeof sandbox?.type !== 'string' || !codexPolicyName(result?.approvalPolicy)) {
+            return fail(tr('o Codex não confirmou as permissões configuradas para a conta'));
+          }
+          restoredSandbox = sandbox;
+          if (!approvalPolicy) restoredApproval = result?.approvalPolicy;
+          openThread(io);
         } else if (ev.id === 2) {
           const id = record(result?.thread)?.id;
           if (typeof id !== 'string' || !THREAD_ID.test(id) || (job.thread && id.toLowerCase() !== job.thread.toLowerCase())) {
@@ -213,10 +239,17 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
           // Uma versão ou política que não confirme o revisor humano não deve executar o pedido.
           if (result?.approvalsReviewer !== 'user') return fail(tr('o Codex não confirmou que as aprovações serão encaminhadas ao Habblaud'));
           const effective = codexPolicyName(result.approvalPolicy);
-          if (job.approvalPolicy && effective !== job.approvalPolicy) {
+          if (approvalPolicy && effective !== approvalPolicy) {
             return fail(tr('o Codex não confirmou a política de aprovação escolhida'));
           }
-          state.approvalPolicy = effective;
+          if (job.fullAccess && record(result.sandbox)?.type !== 'dangerFullAccess') {
+            return fail(tr('o Codex não confirmou o acesso total'));
+          }
+          if (job.restorePermissions && (!restoredSandbox || !isDeepStrictEqual(result.sandbox, restoredSandbox)
+            || (restoredApproval !== undefined && !isDeepStrictEqual(result.approvalPolicy, restoredApproval)))) {
+            return fail(tr('o Codex não confirmou as permissões configuradas para a conta'));
+          }
+          state.approvalPolicy = job.fullAccess ? CODEX_FULL_ACCESS : effective;
           thread = id;
           io.send({ id: 3, method: 'turn/start', params: { threadId: thread, ...reviewer, input: [{ type: 'text', text: job.text, text_elements: [] }] } });
         } else {
@@ -253,7 +286,7 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
   };
 }
 
-/** Roda um turno no app-server do Codex, sem opções que modifiquem o sandbox ou a confiança. */
+/** Roda um turno no app-server do Codex. O acesso total é aplicado pelo protocolo quando solicitado. */
 export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}): CodexExecRunner {
   const queue = createCodexQueueRunner(bin, { env: opts.env });
   return (job) => {
@@ -279,7 +312,7 @@ export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}):
     if (!thread) return run;
     // Só enfileira se a retomada foi recusada antes de enviar o pedido ao Codex.
     const queued = run.started.then((start) => {
-      if (!start.ok && hasActiveWriter() && !job.approvalPolicy) return queue({ thread, codexHome, text });
+      if (!start.ok && hasActiveWriter() && !job.approvalPolicy && !job.fullAccess && !job.restorePermissions) return queue({ thread, codexHome, text });
     });
     return {
       pid: run.pid,
@@ -293,12 +326,12 @@ export function createCodexExecRunner(bin: string, opts: CodexExecOptions = {}):
 }
 
 /** Usa a confirmação do app-server enquanto o rollout ainda descreve um turno anterior. */
-export function managedApprovalSnapshot(state: ManagedApproval, observedAt: number | undefined, controlsAvailable: boolean) {
+export function managedApprovalSnapshot(state: ManagedApproval, observedAt: number | undefined, controlsAvailable: boolean, fullAccessAvailable = false) {
   const effective = state.effective;
   return {
     ...(effective && (observedAt === undefined || observedAt < effective.turnRequestedAt)
       ? { permissionMode: effective.policy } : {}),
-    ...(controlsAvailable ? { approvalChoice: state.desired, approvalPending: state.desired !== state.applied } : {}),
+    ...(controlsAvailable ? { approvalChoice: state.desired, approvalPending: state.desired !== state.applied, ...(fullAccessAvailable ? { codexFullAccessAvailable: true } : {}) } : {}),
   };
 }
 
@@ -312,17 +345,25 @@ export function runManagedCodexTurn(
   if (!state) return launch(job);
   const selection = state.desired;
   const turnRequestedAt = Date.now();
+  const restorePermissions = state.applied !== selection && (state.applied === CODEX_FULL_ACCESS || selection === null);
   const run = launch({
     ...job,
-    ...(selection ? { approvalPolicy: selection } : {}),
+    ...permissionOverrides(selection),
+    ...(restorePermissions ? { restorePermissions } : {}),
   });
   void run.started.then((start) => {
-    if (!start.ok || !start.approvalPolicy) return;
+    if (!start.ok || (selection !== null && !start.approvalPolicy)) return;
+    if (selection === CODEX_FULL_ACCESS && start.approvalPolicy !== CODEX_FULL_ACCESS) return;
     state.applied = selection;
-    state.effective = { policy: start.approvalPolicy, turnRequestedAt };
+    state.effective = start.approvalPolicy ? { policy: start.approvalPolicy, turnRequestedAt } : undefined;
     onApplied();
   });
   return run;
+}
+
+function permissionOverrides(choice: CodexPermissionChoice | null): Pick<CodexExecJob, 'approvalPolicy' | 'fullAccess'> {
+  if (choice === CODEX_FULL_ACCESS) return { fullAccess: true };
+  return choice ? { approvalPolicy: choice } : {};
 }
 
 export function createCodexLauncher(opts: {
@@ -333,16 +374,16 @@ export function createCodexLauncher(opts: {
   return async (req, files) => {
     const home = opts.codexHome();
     if (!home) return { ok: false, error: tr('nenhuma conta do Codex encontrada neste computador') };
-    const approvalPolicy = isCodexApprovalPolicy(req.permissionChoice) ? req.permissionChoice : undefined;
+    const choice = isCodexPermissionChoice(req.permissionChoice) ? req.permissionChoice : null;
     const turnRequestedAt = Date.now();
-    const run = opts.run({ codexHome: home, cwd: req.folder, text: req.prompt, ...(approvalPolicy ? { approvalPolicy } : {}) }, files);
+    const run = opts.run({ codexHome: home, cwd: req.folder, text: req.prompt, ...permissionOverrides(choice) }, files);
     const start = await run.started;
     if (!start.ok) return start;
     opts.host.track('codex', start.id, {
       cwd: req.folder, home,
       approval: {
-        desired: approvalPolicy ?? null,
-        applied: approvalPolicy ?? null,
+        desired: choice,
+        applied: choice,
         effective: start.approvalPolicy ? { policy: start.approvalPolicy, turnRequestedAt } : undefined,
       },
     }, run, 'spawn');

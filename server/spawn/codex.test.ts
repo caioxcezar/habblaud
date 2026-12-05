@@ -35,8 +35,11 @@ read.on('line', (line) => {
       out({ id: r.id, error: { code: -32600, message: process.env.RESUME_ERROR } });
       return;
     }
+    const sandboxOverride = r.params.ephemeral ? process.env.BASELINE_SANDBOX : process.env.RESUMED_SANDBOX;
+    const sandbox = sandboxOverride ? JSON.parse(sandboxOverride)
+      : { type: process.env.EFFECTIVE_SANDBOX || (r.params.sandbox ? 'dangerFullAccess' : 'readOnly') };
     out({ id: r.id, result: { thread: { id: thread }, approvalsReviewer: process.env.REVIEWER || 'user',
-      approvalPolicy: process.env.EFFECTIVE_POLICY || r.params.approvalPolicy } });
+      approvalPolicy: process.env.EFFECTIVE_POLICY || r.params.approvalPolicy, sandbox } });
   } else if (r.method === 'turn/start') {
     const text = r.params.input[0].text;
     out({ id: r.id, result: { turn: { id: 'turn-1' } } });
@@ -119,6 +122,29 @@ describe('app-server do Codex (binário de teste)', () => {
     }
   });
 
+  it.runIf(FAKE_RUNS)('confirma acesso total antes de enviar o prompt de uma conversa nova ou retomada', async () => {
+    for (const thread of [undefined, OLD]) {
+      const r = runner()(job({ thread, fullAccess: true }));
+      expect(await r.started).toEqual({ ok: true, id: thread ?? NEW, approvalPolicy: 'full-access' });
+      expect(await r.finished).toEqual({ ok: true, denied: [] });
+    }
+    const requests = calls().filter((request) => request.id === 2);
+    expect(requests.map((request) => request.method)).toEqual(['thread/start', 'thread/resume']);
+    for (const request of requests) {
+      expect(request.params).toMatchObject({ approvalPolicy: 'never', sandbox: 'danger-full-access' });
+    }
+  });
+
+  it.runIf(FAKE_RUNS).each([{ EFFECTIVE_POLICY: 'on-request' }, { EFFECTIVE_SANDBOX: 'readOnly' }])(
+    'não envia o prompt quando o Codex não confirma o acesso total (%j)',
+    async (env) => {
+      const r = runner({ env })(job({ fullAccess: true }));
+      expect(await r.started).toMatchObject({ ok: false });
+      expect(await r.finished).toMatchObject({ ok: false });
+      expect(calls().map((request) => request.method)).not.toContain('turn/start');
+    },
+  );
+
   it.runIf(FAKE_RUNS)('usa a política efetiva informada pelo provedor quando a escolha está vazia', async () => {
     const r = runner({ env: { EFFECTIVE_POLICY: 'untrusted' } })(job());
     expect(await r.started).toEqual({ ok: true, id: NEW, approvalPolicy: 'untrusted' });
@@ -139,6 +165,42 @@ describe('app-server do Codex (binário de teste)', () => {
     expect(await next.finished).toMatchObject({ ok: true });
     expect(state).toEqual({ applied: 'on-request', desired: 'on-request', effective: { policy: 'on-request', turnRequestedAt: expect.any(Number) } });
   });
+
+  it.runIf(FAKE_RUNS)('ao sair do acesso total retoma sem sobrescrever o sandbox da conta', async () => {
+    const state: ManagedApproval = { applied: 'full-access', desired: 'full-access' };
+    const inFlight = runManagedCodexTurn(runner(), job({ thread: OLD }), state, () => {});
+    state.desired = null;
+    expect(await inFlight.started).toMatchObject({ ok: true, approvalPolicy: 'full-access' });
+    await inFlight.finished;
+    expect(state.applied).toBe('full-access');
+
+    const restore = runManagedCodexTurn(runner({ env: { EFFECTIVE_POLICY: 'on-request' } }), job({ thread: OLD }), state, () => {});
+    expect(await restore.started).toMatchObject({ ok: true, approvalPolicy: 'on-request' });
+    await restore.finished;
+    expect(state.applied).toBeNull();
+    const resumes = calls().filter((request) => request.method === 'thread/resume');
+    expect(resumes[0].params).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'never' });
+    expect(resumes[1].params).not.toHaveProperty('sandbox');
+    expect(resumes[1].params).toHaveProperty('approvalPolicy', 'on-request');
+    expect(calls().find((request) => request.id === 4)?.params).toMatchObject({ ephemeral: true });
+  });
+
+  it.runIf(FAKE_RUNS).each([{ networkAccess: true }, { writableRoots: ['/extra'] }])(
+    'bloqueia o prompt se a retomada alterar as restrições do mesmo tipo de sandbox (%j)',
+    async (changed) => {
+      const baseline = { type: 'workspaceWrite', networkAccess: false, writableRoots: [] };
+      const state: ManagedApproval = { applied: 'full-access', desired: null };
+      const run = runManagedCodexTurn(runner({ env: {
+        EFFECTIVE_POLICY: 'on-request',
+        BASELINE_SANDBOX: JSON.stringify(baseline),
+        RESUMED_SANDBOX: JSON.stringify({ ...baseline, ...changed }),
+      } }), job({ thread: OLD }), state, () => {});
+      expect(await run.started).toEqual({ ok: false, error: 'o Codex não confirmou as permissões configuradas para a conta' });
+      expect(await run.finished).toMatchObject({ ok: false });
+      expect(state.applied).toBe('full-access');
+      expect(calls().map((request) => request.method).filter(Boolean)).toEqual(['initialize', 'initialized', 'thread/start', 'thread/resume']);
+    },
+  );
 
   it.runIf(FAKE_RUNS)('se a política for recusada, a instrução não chega ao turno nem à fila', async () => {
     const refused = runner({ env: { EFFECTIVE_POLICY: 'on-request' } })(job({ approvalPolicy: 'never' }));

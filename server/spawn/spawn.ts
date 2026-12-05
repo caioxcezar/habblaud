@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { AGY_ACP_MODES, CLAUDE_PERMISSION_MODES, CODEX_APPROVAL_POLICIES, isAgyAcpMode, isCodexApprovalPolicy } from '../../shared/permission-options';
+import { AGY_ACP_MODES, CLAUDE_PERMISSION_MODES, CODEX_APPROVAL_POLICIES, CODEX_FULL_ACCESS, isAgyAcpMode, isCodexPermissionChoice } from '../../shared/permission-options';
 import { tr } from '../../shared/i18n';
 import { resolveClaudeLaunch, type ClaudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
@@ -107,7 +107,7 @@ export function parseSpawn(raw: unknown): SpawnRequest | { error: string } {
   const choice = r.permissionChoice;
   if (choice === undefined) return { folder, prompt };
   const provider = parseProvider(raw);
-  const valid = provider === 'codex' ? isCodexApprovalPolicy(choice)
+  const valid = provider === 'codex' ? isCodexPermissionChoice(choice)
     : provider === 'antigravity' ? isAgyAcpMode(choice)
     : provider === 'claude' && (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(choice);
   if (!valid || typeof choice !== 'string') return { error: tr('opção de permissão inválida') };
@@ -235,6 +235,7 @@ export interface SpawnServiceOptions {
   hostCodex?: {
     available: () => boolean;
     supportsPermissionChoice?: () => boolean;
+    supportsFullAccess?: () => boolean;
     launch: (req: SpawnRequest, files: readonly Attachment[]) => Promise<LaunchResult>;
   };
   /** Confere a pasta antes de abrir no modo direto (padrão: statSync). */
@@ -280,7 +281,11 @@ export class SpawnService {
   permissionChoices(): Partial<Record<SpawnProvider, readonly string[]>> {
     const choices: Partial<Record<SpawnProvider, readonly string[]>> = {};
     if (this.opts.opener ? this.opts.cli : this.available() && this.hostClaudeModes) choices.claude = CLAUDE_PERMISSION_MODES;
-    if (this.opts.launchers?.codex || this.opts.hostCodex?.supportsPermissionChoice?.()) choices.codex = CODEX_APPROVAL_POLICIES;
+    if (this.opts.launchers?.codex || this.opts.hostCodex?.supportsFullAccess?.()) {
+      choices.codex = [...CODEX_APPROVAL_POLICIES, CODEX_FULL_ACCESS];
+    } else if (this.opts.hostCodex?.supportsPermissionChoice?.()) {
+      choices.codex = CODEX_APPROVAL_POLICIES;
+    }
     if (this.opts.launchers?.antigravity) choices.antigravity = AGY_ACP_MODES;
     return choices;
   }
@@ -296,7 +301,7 @@ export class SpawnService {
       return { error: 'unavailable', reason: tr('o auxiliar do computador não está rodando: deixe npm run codex:bridge no ar (o Habblaud está no Docker)') };
     }
     if (!this.providers().includes(provider)) return { error: 'unavailable', reason: tr('o {0} não está disponível para o Novo agente neste computador', [providerName(provider)]) };
-    if (req.permissionChoice && !this.permissionChoices()[provider]) {
+    if (req.permissionChoice && !this.permissionChoices()[provider]?.includes(req.permissionChoice)) {
       return { error: 'unavailable', reason: tr('este modo de abertura não aceita uma escolha de permissão') };
     }
     let open = 0;

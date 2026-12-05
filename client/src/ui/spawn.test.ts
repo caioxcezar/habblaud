@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AGY_ACP_MODES } from '../../../shared/permission-options';
-import { permissionChoices } from './permission-options';
+import { confirmPermissionChoice, permissionChoices } from './permission-options';
 import { ago, formatBytes, providerLabel, shortPath, spawnFolders, spawnHint, spawnProviders } from './spawn';
 import { insertDictation, pickMimeType } from './dictation';
 
@@ -31,6 +31,19 @@ describe('ferramenta do Novo agente', () => {
       expect(options.map(({ value, textContent }) => [value, textContent])).toEqual([
         ['default', 'default'], ['accept-edits', 'accept-edits'], ['auto', 'auto'], ['plan', 'plan'],
       ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('restaura a escolha anterior ao cancelar a confirmação de acesso total', () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('window', { confirm });
+    try {
+      const select = { value: 'full-access' } as HTMLSelectElement;
+      expect(confirmPermissionChoice(select, 'never')).toBe(false);
+      expect(select.value).toBe('never');
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('os comandos rodam no host'));
     } finally {
       vi.unstubAllGlobals();
     }
