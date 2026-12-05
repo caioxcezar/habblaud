@@ -161,7 +161,7 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
     ...(approvalPolicy ? { approvalPolicy } : {}),
     ...(job.fullAccess ? { sandbox: 'danger-full-access' } : {}),
   };
-  let restoredSandbox: string | undefined;
+  let restoredSandbox: Record<string, unknown> | undefined;
   let restoredApproval: unknown;
   const openThread = (io: HeadlessInput): void => {
     const options = restoredApproval === undefined ? permissions : { ...permissions, approvalPolicy: restoredApproval };
@@ -224,8 +224,8 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
             openThread(io);
           }
         } else if (ev.id === 4) {
-          const sandbox = record(result?.sandbox)?.type;
-          if (!job.restorePermissions || typeof sandbox !== 'string' || !codexPolicyName(result?.approvalPolicy)) {
+          const sandbox = record(result?.sandbox);
+          if (!job.restorePermissions || typeof sandbox?.type !== 'string' || !codexPolicyName(result?.approvalPolicy)) {
             return fail(tr('o Codex não confirmou as permissões configuradas para a conta'));
           }
           restoredSandbox = sandbox;
@@ -245,7 +245,7 @@ function createProtocol(job: CodexExecJob, approvals: { request?: CodexApprovalH
           if (job.fullAccess && record(result.sandbox)?.type !== 'dangerFullAccess') {
             return fail(tr('o Codex não confirmou o acesso total'));
           }
-          if (job.restorePermissions && (!restoredSandbox || record(result.sandbox)?.type !== restoredSandbox
+          if (job.restorePermissions && (!restoredSandbox || !isDeepStrictEqual(result.sandbox, restoredSandbox)
             || (restoredApproval !== undefined && !isDeepStrictEqual(result.approvalPolicy, restoredApproval)))) {
             return fail(tr('o Codex não confirmou as permissões configuradas para a conta'));
           }
