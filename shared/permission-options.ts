@@ -7,6 +7,13 @@ export function isCodexApprovalPolicy(value: unknown): value is CodexApprovalPol
   return (CODEX_APPROVAL_POLICIES as readonly unknown[]).includes(value);
 }
 
+export const CODEX_FULL_ACCESS = 'full-access';
+export type CodexPermissionChoice = CodexApprovalPolicy | typeof CODEX_FULL_ACCESS;
+
+export function isCodexPermissionChoice(value: unknown): value is CodexPermissionChoice {
+  return value === CODEX_FULL_ACCESS || isCodexApprovalPolicy(value);
+}
+
 /** Inclui políticas observadas que o escritório não oferece no seletor. */
 export function codexPolicyName(value: unknown): string | undefined {
   if (typeof value === 'string' && value.length && value.length <= 60) return value;

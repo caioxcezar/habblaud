@@ -17,6 +17,8 @@ export interface PolledCodexTurn {
   prompt: string;
   thread?: string;
   approvalPolicy?: CodexApprovalPolicy;
+  fullAccess?: true;
+  restorePermissions?: true;
   files: Array<{ name: string; type: string; data: string }>;
 }
 
@@ -36,6 +38,7 @@ export class CodexExecBridge {
   private readonly pending = new Map<string, PendingTurn>();
   private seenAt = -Infinity;
   private supportsPolicy = false;
+  private fullAccess = false;
 
   available(): boolean {
     return Date.now() - this.seenAt < HOST_PRESENCE_MS;
@@ -45,6 +48,10 @@ export class CodexExecBridge {
     return this.available() && this.supportsPolicy;
   }
 
+  supportsFullAccess(): boolean {
+    return this.supportsPermissionChoice() && this.fullAccess;
+  }
+
   run(job: CodexExecJob, files: readonly Attachment[] = []): HeadlessRun {
     const id = randomUUID();
     let start!: (result: HeadlessStart) => void;
@@ -52,7 +59,7 @@ export class CodexExecBridge {
     const started = new Promise<HeadlessStart>((resolve) => { start = resolve; });
     const finished = new Promise<HeadlessOutcome>((resolve) => { finish = resolve; });
     const error = tr('o auxiliar do Codex não confirmou a entrega');
-    if (!this.available() || (job.approvalPolicy && !this.supportsPolicy)) {
+    if (!this.available() || (job.approvalPolicy && !this.supportsPolicy) || ((job.fullAccess || job.restorePermissions) && !this.supportsFullAccess())) {
       start({ ok: false, error });
       finish({ ok: false, error, denied: [] });
       return { started, finished };
@@ -61,6 +68,8 @@ export class CodexExecBridge {
       id, provider: 'codex', codexHome: job.codexHome, folder: job.cwd, prompt: job.text,
       ...(job.thread ? { thread: job.thread } : {}),
       ...(job.approvalPolicy ? { approvalPolicy: job.approvalPolicy } : {}),
+      ...(job.fullAccess ? { fullAccess: true as const } : {}),
+      ...(job.restorePermissions ? { restorePermissions: true as const } : {}),
       files: files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString('base64') })),
     };
     const timeout = setTimeout(() => this.end(id, { ok: false, error, denied: [] }), HOST_PRESENCE_MS).unref();
@@ -68,12 +77,13 @@ export class CodexExecBridge {
     return { started, finished };
   }
 
-  poll(supportsPolicy = false): PolledCodexTurn[] {
+  poll(supportsPolicy = false, supportsFullAccess = false): PolledCodexTurn[] {
     this.seenAt = Date.now();
     this.supportsPolicy = supportsPolicy;
+    this.fullAccess = supportsFullAccess;
     const turns: PolledCodexTurn[] = [];
     for (const [id, entry] of this.pending) {
-      if (!entry.request || (!supportsPolicy && entry.request.approvalPolicy)) continue;
+      if (!entry.request || (!supportsPolicy && entry.request.approvalPolicy) || ((entry.request.fullAccess || entry.request.restorePermissions) && !this.supportsFullAccess())) continue;
       turns.push(entry.request);
       entry.request = undefined;
       clearTimeout(entry.timeout);

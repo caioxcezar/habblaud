@@ -6,12 +6,16 @@ export const FR: Readonly<Record<string, string>> = {
   "Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo.": "Bureau virtuel en pixel art qui montre, en temps réel, ce que font vos agents Claude Code.",
 
   // Seletores de permissão e aprovação
+  "o Codex não confirmou as permissões configuradas para a conta": "Codex n’a pas confirmé les permissions configurées pour le compte",
+  "Acesso total (sem sandbox nem aprovações)": "Accès complet (sans bac à sable ni approbation)",
+  "O Codex pode executar comandos com as permissões da conta no computador que o executa. Se o Habblaud estiver no Docker, os comandos rodam no host. O sandbox e os pedidos de aprovação do Codex ficam desativados para este modo. Ativar acesso total?": "Codex peut exécuter des commandes avec les permissions du compte qui l’exécute. Si Habblaud tourne dans Docker, les commandes s’exécutent sur l’hôte. Ce mode désactive le bac à sable et les demandes d’approbation de Codex. Activer l’accès complet ?",
+  "o Codex não confirmou o acesso total": "Codex n’a pas confirmé l’accès complet",
   "o Antigravity não confirmou o modo de execução escolhido": "Antigravity n’a pas confirmé le mode d’exécution choisi",
   "Modo de execução ACP": "Mode d’exécution ACP",
+  "Selecione uma política": "Sélectionnez une politique",
   "Vale no próximo turno": "S’applique au prochain tour",
   "default: pede aprovação para edições e comandos. accept-edits: aprova edições no projeto. auto: também aprova comandos que o Antigravity considera seguros. plan: planeja antes de alterar. As demais aprovações aparecem no Habblaud conforme suas regras.": "default demande une approbation avant les modifications et les commandes. accept-edits approuve les modifications dans le projet. auto approuve aussi les commandes jugées sûres par Antigravity. plan prépare un plan avant toute modification. Les autres demandes apparaissent dans Habblaud selon vos règles.",
   "Não foi possível salvar a política de aprovação: {0}": "Impossible d’enregistrer la politique d’approbation : {0}",
-  "Selecione uma política": "Sélectionnez une politique",
   "Política de aprovação": "Politique d’approbation",
   "Modo de permissão": "Mode d’autorisation",
   "Em vigor: {0}": "En vigueur : {0}",

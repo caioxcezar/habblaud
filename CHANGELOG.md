@@ -12,6 +12,9 @@ do meio (0.**3**.0).
 
 ### Adicionado
 
+- **Acesso total do Codex.** O Novo agente e a gaveta oferecem acesso total com confirmação no acesso local.
+  A alteração na gaveta vale no próximo turno. No Docker, a opção requer um auxiliar do host compatível. (#134)
+
 - **Modo de execução do Antigravity.** Escolha entre `default`, `accept-edits`, `auto` e `plan` no Novo agente.
   A gaveta mostra o modo ativo e permite escolher o modo do próximo turno das conversas gerenciadas. (#106)
 

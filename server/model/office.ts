@@ -72,7 +72,7 @@ export interface OfficeDeps {
   /** Pedidos de permissão pendentes por agente (PermissionRegistry.snapshot), postos no snapshot. */
   permissions?: () => ReadonlyMap<string, PermissionRequestInfo>;
   /** Estado da política de aprovação na gaveta do Codex. */
-  approval?: (agent: AgentInfo, permissionModeAt: number | undefined) => Pick<AgentInfo, 'approvalChoice' | 'approvalPending' | 'permissionMode'> | undefined;
+  approval?: (agent: AgentInfo, permissionModeAt: number | undefined) => Pick<AgentInfo, 'approvalChoice' | 'approvalPending' | 'permissionMode' | 'codexFullAccessAvailable'> | undefined;
   /**
    * Agentes cuja sessão o registro de mensagens vê conectada (MessageRegistry.reachable): viram AgentInfo.canMessage.
    * Ausente = mensagens pelo escritório desligadas (OfficeSnapshot.meta.messages).

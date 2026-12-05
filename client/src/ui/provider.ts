@@ -126,6 +126,7 @@ const CODEX_APPROVALS: Record<string, string> = {
   'on-request': tr('Pergunta quando precisa'),
   'on-failure': tr('Pergunta quando um comando falha'),
   never: tr('Nunca pergunta'),
+  'full-access': tr('Acesso total (sem sandbox nem aprovações)'),
 };
 
 /** Aprovação de um agente do Codex em português (valor desconhecido passa como veio). */

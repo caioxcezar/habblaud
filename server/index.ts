@@ -3,7 +3,7 @@
 //   npm run dev    -> tsx server/index.ts --dev (Vite em middleware mode, HMR no mesmo servidor)
 //   npm start      -> node dist/server/index.js (serve dist/client)
 import http from 'node:http';
-import { isAgyAcpMode, isCodexApprovalPolicy } from '../shared/permission-options';
+import { CODEX_FULL_ACCESS, isAgyAcpMode, isCodexPermissionChoice } from '../shared/permission-options';
 import type { AgentInfo } from '../shared/types';
 import { join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -403,6 +403,7 @@ const spawn = spawnOn
               ? {
                   available: () => !!codexHome() && codexExecBridge.available(),
                   supportsPermissionChoice: () => codexExecBridge.supportsPermissionChoice(),
+                  supportsFullAccess: () => codexExecBridge.supportsFullAccess(),
                   launch: codexLauncher,
                 }
               : undefined,
@@ -431,6 +432,10 @@ function codexPolicyControlsAvailable(): boolean {
   return !!codexExec || !!codexExecBridge?.supportsPermissionChoice();
 }
 
+function codexFullAccessAvailable(): boolean {
+  return !!codexExec || !!codexExecBridge?.supportsFullAccess();
+}
+
 function setApprovalPolicy(body: unknown): boolean {
   const request = body as { agentId?: unknown; sessionId?: unknown; approvalChoice?: unknown } | null;
   const choice = request?.approvalChoice;
@@ -440,7 +445,9 @@ function setApprovalPolicy(body: unknown): boolean {
   const held = heldAgent(a);
   if (a.provider === 'antigravity' && held?.agyMode && isAgyAcpMode(choice)) {
     held.agyMode.desired = choice;
-  } else if (a.provider === 'codex' && held?.approval && codexPolicyControlsAvailable() && isCodexApprovalPolicy(choice)) {
+  } else if (a.provider === 'codex' && held?.approval && codexPolicyControlsAvailable() &&
+    (choice === null || isCodexPermissionChoice(choice)) &&
+    ((choice !== null && choice !== CODEX_FULL_ACCESS) || codexFullAccessAvailable())) {
     held.approval.desired = choice;
   } else {
     return false;
@@ -458,7 +465,7 @@ function approvalState(a: AgentInfo, observedAt: number | undefined) {
   }
   const state = a.provider === 'codex' ? held?.approval : undefined;
   if (!state) return;
-  return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable());
+  return managedApprovalSnapshot(state, observedAt, codexPolicyControlsAvailable(), codexFullAccessAvailable());
 }
 
 const messages = config.messages
