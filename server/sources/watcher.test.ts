@@ -868,4 +868,55 @@ describe('ClaudeWatcher — sessão que troca de worktree', () => {
     c.poll();
     expect(c.office.commit().snapshot.rooms.map((r) => r.id)).toEqual([NEW]);
   });
+
+  it('muda de sala quando sessionId e cwd mudam juntos no mesmo poll', () => {
+    const NEW = '/projetos/outro-repo';
+    writeLines(c.transcript('sess-a'), [L.prompt('Oi', { at: c.now() - 2000 })]);
+    c.openSession(100, 'sess-a');
+    c.watcher.boot();
+    expect(c.agent('.claude:100')?.roomId).toBe(CWD);
+
+    c.openSession(100, 'sess-b', { cwd: NEW });
+    c.advance(1_000);
+    c.poll();
+
+    expect(c.agent('.claude:100')).toMatchObject({ sessionId: 'sess-b', roomId: NEW });
+  });
+
+  it('retoma subagente mesmo quando a primeira escrita chega antes dos 3 s após concluir', () => {
+    writeLines(c.transcript('sess-r'), [
+      L.prompt('Analise', { at: c.now() - 10_000 }),
+      L.assistant([L.tool('toolu_sub', 'Agent', { description: 'Revisar', subagent_type: 'Explore', prompt: 'x' })], { at: c.now() - 9_000 }),
+    ]);
+    const subPath = c.subFile('sess-r', 's1', { agentType: 'Explore', description: 'Revisar', toolUseId: 'toolu_sub', spawnDepth: 1, requestShape: 'foreground' }, [
+      L.prompt('Revise', { agentId: 's1', at: c.now() - 8_000 }),
+      L.assistant([L.tool('r1', 'Read', { file_path: `${CWD}/a.ts` })], { agentId: 's1', at: c.now() - 7_000 }),
+    ]);
+    c.openSession(101, 'sess-r');
+    c.watcher.boot();
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('working');
+
+    // Conclui o subagente (meta com finished: true).
+    const metaPath = subPath.replace(/\.jsonl$/, '.meta.json');
+    writeFileSync(metaPath, JSON.stringify({ agentType: 'Explore', description: 'Revisar', finished: true }));
+    c.advance(1_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('done');
+
+    // 1 s depois (antes dos 3 s): remove finished e grava novo pedido + Read.
+    writeFileSync(metaPath, JSON.stringify({ agentType: 'Explore', description: 'Revisar' }));
+    appendLines(subPath, [
+      L.prompt('Continue a análise', { agentId: 's1', at: c.now() + 1_000 }),
+      L.assistant([L.tool('r2', 'Read', { file_path: `${CWD}/b.ts` })], { agentId: 's1', at: c.now() + 1_000 }),
+    ]);
+    c.advance(1_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('done');
+
+    // Passados mais 4 s sem novas linhas: o sinal preservado reativa o subagente.
+    c.advance(4_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('working');
+  });
 });

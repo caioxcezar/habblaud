@@ -5,7 +5,7 @@ import { statSync } from 'node:fs';
 import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RecentSession } from '../../../shared/types';
-import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS } from '../history';
+import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS, isTestSession } from '../history';
 import type { HistoryProvider, HistoryResolveResult } from '../source';
 import { encodeCwd } from '../watcher';
 import {
@@ -117,10 +117,12 @@ export class AntigravityHistory implements HistoryProvider {
     }
 
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    const picked = candidates.slice(0, this.limit);
+    const keep = new Set<string>();
     const sessions: RecentSession[] = [];
 
-    for (const c of picked) {
+    for (const c of candidates) {
+      if (sessions.length >= this.limit) break;
+      keep.add(c.path);
       let cached = this.cache.get(c.path);
       if (!cached || cached.mtimeMs !== c.mtimeMs || cached.size !== c.size) {
         try {
@@ -133,7 +135,7 @@ export class AntigravityHistory implements HistoryProvider {
       }
       const s = cached.summary;
       const agentId = this.opts.openAgentOf(c.account, c.sessionId);
-      sessions.push({
+      const entry: RecentSession = {
         account: c.account,
         provider: 'antigravity',
         sessionId: c.sessionId,
@@ -145,8 +147,11 @@ export class AntigravityHistory implements HistoryProvider {
         size: c.size,
         open: agentId !== undefined,
         ...(agentId ? { agentId } : {}),
-      });
+      };
+      if (isTestSession(entry)) continue;
+      sessions.push(entry);
     }
+    for (const path of this.cache.keys()) if (!keep.has(path)) this.cache.delete(path);
 
     return sessions.sort((a, b) => b.lastAt - a.lastAt).slice(0, this.limit);
   }

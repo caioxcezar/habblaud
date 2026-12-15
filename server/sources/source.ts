@@ -14,7 +14,7 @@
 // que nunca chamasse endBoot calaria os avisos de todas).
 import type { Provider, RecentSession, SourceInfo } from '../../shared/types';
 import { errMsg, log } from '../log';
-import { HISTORY_LIMIT } from './history';
+import { HISTORY_LIMIT, isTestSession } from './history';
 import { createTerminalParser, type TerminalParser } from './terminal';
 import { tr } from '../../shared/i18n';
 
@@ -174,7 +174,10 @@ export class HistorySet implements SessionLookup {
     for (const f of failures) {
       log.warnOnce(`history-list:${f.provider}:${errMsg(f.err)}`, tr('Histórico de sessões ({0}): falha ao listar ({1}).', [f.provider, errMsg(f.err)]));
     }
-    return out.sort((a, b) => b.lastAt - a.lastAt).slice(0, this.limit);
+    return out
+      .filter((s) => !isTestSession(s))
+      .sort((a, b) => b.lastAt - a.lastAt)
+      .slice(0, this.limit);
   }
 
   resolve(account: string, sessionId: string): HistoryResolveResult {

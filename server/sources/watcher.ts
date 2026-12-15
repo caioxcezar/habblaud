@@ -97,6 +97,8 @@ interface SubTracker {
   meta?: SubagentMeta;
   tail: FileTail;
   state: TranscriptState;
+  /** Houve escrita nova enquanto o subagente ainda estava em período de graça após concluir. */
+  resumedWrite?: boolean;
 }
 
 interface SessionTracker {
@@ -306,6 +308,7 @@ export class ClaudeWatcher implements AgentSource {
   private syncSession(key: string, accountId: string, dir: string, entry: RegistryEntry, boot: boolean): void {
     const office = this.opts.office;
     let t = this.sessions.get(key);
+    let prevCwd: string | undefined;
     if (!t) {
       t = this.newTracker(key, accountId, dir, entry);
       this.sessions.set(key, t);
@@ -321,6 +324,7 @@ export class ClaudeWatcher implements AgentSource {
         waitingFor: st.waitingFor,
       });
     } else if (t.sessionId !== entry.sessionId) {
+      prevCwd = t.entry.cwd;
       // /clear ou /resume no mesmo processo: mesmo personagem, transcript novo.
       for (const sub of t.subs.values()) office.completeSub(sub.id, { notify: false });
       this.closeWatchers(t);
@@ -328,8 +332,10 @@ export class ClaudeWatcher implements AgentSource {
       this.sessions.set(key, fresh);
       office.switchSession(key, entry.sessionId);
       t = fresh;
+    } else {
+      prevCwd = t.entry.cwd;
     }
-    if (t.entry.cwd !== entry.cwd) office.moveMain(key, entry.cwd);
+    if (prevCwd !== undefined && prevCwd !== entry.cwd) office.moveMain(key, entry.cwd);
     t.entry = entry;
     this.pumpMain(t);
     this.scanSubagents(t, boot);
@@ -858,8 +864,11 @@ export class ClaudeWatcher implements AgentSource {
       }
       if (office.isSubDone(sub.id)) {
         const since = office.get(sub.id)?.statusSince ?? now;
-        if (fresh > 0 && now - since > 3_000 && !sub.meta?.finished) {
+        if (sub.meta?.finished) sub.resumedWrite = false;
+        else if (fresh > 0) sub.resumedWrite = true;
+        if (sub.resumedWrite && now - since > 3_000 && !sub.meta?.finished) {
           // Escreveu de novo depois de concluir (retomado ainda no período de graça).
+          sub.resumedWrite = false;
           addBounded(t.resumed, sub.agentId);
           office.reactivateSub(sub.id);
         }

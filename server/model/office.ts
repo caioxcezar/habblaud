@@ -427,7 +427,9 @@ export class Office {
     }
     info.tasks = [];
     info.stats = zeroStats();
+    const hadTitle = info.title !== undefined;
     delete info.title;
+    if (hadTitle && this.deps.roomTitles) this.recomputeRoomNames();
     this.addActivity(id, { id: `${id}#clear:${++this.seq}`, at: this.now(), ...SPECIAL.cleared() }, true);
     this.markDirty();
   }

@@ -886,4 +886,16 @@ describe('Office: aparência por sessão', () => {
     names.assign('s1', new Set(['Ana']));
     expect(names.appearance('s1')).toEqual({ seed: 99, parts: { hairStyle: 'bob' } });
   });
+
+  it('switchSession (/clear) com roomTitles ligado volta o nome da sala para o da pasta', () => {
+    const { office, now, advance } = makeOffice(undefined, { roomTitles: true });
+    office.addMain({ id: 'acc:1', account: 'acc', sessionId: 's1', cwd: '/p/minha-loja', role: 'x', startedAt: now(), status: 'working' });
+    office.applyTranscript('acc:1', { title: 'Ajustar checkout', tasks: [], stats: office.get('acc:1')!.stats });
+    expect(office.commit().snapshot.rooms[0].name).toBe('Ajustar checkout');
+
+    advance(1_000);
+    office.switchSession('acc:1', 's2');
+    expect(office.get('acc:1')?.title).toBeUndefined();
+    expect(office.commit().snapshot.rooms[0].name).toBe('minha-loja');
+  });
 });
