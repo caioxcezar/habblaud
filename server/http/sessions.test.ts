@@ -5,6 +5,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RecentSessionsResponse, TerminalEntry, TerminalInit } from '../../shared/types';
@@ -17,6 +18,7 @@ import { HistorySet, type HistoryProvider } from '../sources/source';
 import { encodeCwd } from '../sources/watcher';
 import { appendLines, L, symlinkOrSkip, tempDir, writeLines } from '../test/fixtures';
 import { createApiHandler } from './app';
+import { isTestSession } from './sessions';
 import { createRequestGuard } from './guard';
 import { Hub } from './sse';
 import { TerminalStreams } from './terminal';
@@ -264,7 +266,7 @@ describe('histórico de sessões: outra ferramenta', () => {
     return {
       provider: 'codex',
       hasAccount: (a) => a === '.codex',
-      list: async () => [{ account: '.codex', provider: 'codex', sessionId: XID, projectDir: '2026/10/09', lastAt: Date.now() + 60_000, size: 4, open: false }],
+      list: async () => [{ account: '.codex', provider: 'codex', sessionId: XID, projectDir: '2026/10/09', lastAt: Date.now() + 60_000, size: 4, open: false, title: 'Relatório' }],
       resolve: (_account, sessionId) =>
         sessionId === XID
           ? { path, createParser: () => ({ push: (): TerminalEntry[] => [{ kind: 'user', id: `cx-${++n}`, at: 0, text: 'cx' }] }) }
@@ -299,6 +301,46 @@ describe('histórico de sessões: outra ferramenta', () => {
     } finally {
       await env.close();
     }
+  });
+});
+
+describe('histórico de sessões: sessões de teste', () => {
+  const base = { account: '.claude', sessionId: SID, projectDir: '-p', lastAt: 0, size: 1 };
+  it('fora: fechada sem instrução ou em pasta temporária; aberta fica sempre', () => {
+    expect(isTestSession({ ...base, open: false, title: 'Arruma o carrinho', project: CWD })).toBe(false);
+    expect(isTestSession({ ...base, open: false, project: CWD })).toBe(true);
+    expect(isTestSession({ ...base, open: false, title: 't', project: '/tmp/probe1' })).toBe(true);
+    expect(isTestSession({ ...base, open: false, title: 't', project: join(tmpdir(), 'x') })).toBe(true);
+    expect(isTestSession({ ...base, open: false, title: 't', project: '/tmpx/a' })).toBe(false);
+    expect(isTestSession({ ...base, open: true, project: '/tmp/probe1' })).toBe(false);
+  });
+
+  it('filtra sessões de teste antes do teto global de 150 no HistorySet', async () => {
+    const now = Date.now();
+    const testSessions = Array.from({ length: 150 }, (_, i) => ({
+      ...base,
+      sessionId: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      open: false,
+      title: `probe ${i}`,
+      project: '/tmp/probe',
+      lastAt: now - i * 1000,
+    }));
+    const validSession = {
+      ...base,
+      account: '.codex',
+      provider: 'codex' as const,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      open: true,
+      title: 'Sessão válida',
+      project: CWD,
+      lastAt: now - 200_000,
+    };
+    const set = new HistorySet([
+      { provider: 'claude', hasAccount: (a) => a === '.claude', list: async () => testSessions, resolve: () => ({ status: 404, error: 'x' }) },
+      { provider: 'codex', hasAccount: (a) => a === '.codex', list: async () => [validSession], resolve: () => ({ status: 404, error: 'x' }) },
+    ]);
+    const list = await set.list();
+    expect(list.map((s) => s.sessionId)).toEqual([validSession.sessionId]);
   });
 });
 

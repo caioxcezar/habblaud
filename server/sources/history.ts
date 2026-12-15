@@ -5,6 +5,7 @@
 // resultado enquanto o mtime e o tamanho não mudam. Subagentes (<sessão>/subagents/) ficam de fora.
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { open, readdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { truncate } from '../../shared/activity';
 import type { AgentInfo, RecentSession } from '../../shared/types';
@@ -75,6 +76,19 @@ interface Candidate {
 /** Resultado de resolve(): o caminho do transcript (com o parser do terminal do Claude Code) ou o erro HTTP. */
 export type ResolveResult = HistoryResolveResult;
 
+/**
+ * Sessão de teste, fora do Histórico: fechada e rodada numa pasta temporária, ou sem nenhuma instrução sua (nem
+ * título, nem primeiro pedido para usar no lugar). Sessão aberta aparece sempre.
+ */
+export function isTestSession(s: RecentSession): boolean {
+  if (s.open) return false;
+  if (!s.title) return true;
+  if (!s.project) return false;
+  const p = s.project.replace(/\\/g, '/');
+  const tmp = tmpdir().replace(/\\/g, '/').replace(/\/+$/, '');
+  return [tmp, '/tmp'].some((t) => p === t || p.startsWith(`${t}/`));
+}
+
 /** Agente principal (ainda no escritório e não encerrado) da sessão `sessionId` da conta. */
 export function openMainAgent(agents: readonly AgentInfo[], account: string, sessionId: string): string | undefined {
   return agents.find((a) => a.kind === 'main' && a.account === account && a.sessionId === sessionId && a.status !== 'offline')?.id;
@@ -106,32 +120,37 @@ export class SessionHistory implements HistoryProvider {
     const all: Candidate[] = [];
     for (const acc of this.opts.accounts()) all.push(...(await this.candidates(acc, now)));
     all.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    const picked = all.slice(0, this.limit);
-    const metas = await mapLimit(picked, READ_CONCURRENCY, (c) => this.metaOf(c));
-    // Esquece os arquivos que saíram da janela (o cache não cresce sem limite).
-    const keep = new Set(picked.map((c) => c.path));
-    for (const path of this.cache.keys()) if (!keep.has(path)) this.cache.delete(path);
-
+    const keep = new Set<string>();
     const out: RecentSession[] = [];
-    picked.forEach((c, i) => {
-      const meta = metas[i];
-      const agentId = this.opts.openAgentOf(c.account, c.sessionId);
-      // Sem nenhuma linha com horário (sessão aberta e fechada sem conversa): não há o que mostrar.
-      if (!agentId && meta.firstAt === undefined && meta.lastAt === undefined) return;
-      const s: RecentSession = {
-        account: c.account,
-        sessionId: c.sessionId,
-        projectDir: c.projectDir,
-        lastAt: meta.lastAt ?? c.mtimeMs,
-        size: c.size,
-        open: !!agentId,
-      };
-      if (meta.project) s.project = meta.project;
-      if (meta.title) s.title = meta.title;
-      if (meta.firstAt !== undefined) s.firstAt = meta.firstAt;
-      if (agentId) s.agentId = agentId;
-      out.push(s);
-    });
+    for (let offset = 0; offset < all.length && out.length < this.limit; offset += READ_CONCURRENCY) {
+      const batch = all.slice(offset, offset + READ_CONCURRENCY);
+      const metas = await mapLimit(batch, READ_CONCURRENCY, (c) => this.metaOf(c));
+      for (let i = 0; i < batch.length; i++) {
+        const c = batch[i];
+        keep.add(c.path);
+        const meta = metas[i];
+        const agentId = this.opts.openAgentOf(c.account, c.sessionId);
+        // Sem nenhuma linha com horário (sessão aberta e fechada sem conversa): não há o que mostrar.
+        if (!agentId && meta.firstAt === undefined && meta.lastAt === undefined) continue;
+        const s: RecentSession = {
+          account: c.account,
+          sessionId: c.sessionId,
+          projectDir: c.projectDir,
+          lastAt: meta.lastAt ?? c.mtimeMs,
+          size: c.size,
+          open: !!agentId,
+        };
+        if (meta.project) s.project = meta.project;
+        if (meta.title) s.title = meta.title;
+        if (meta.firstAt !== undefined) s.firstAt = meta.firstAt;
+        if (agentId) s.agentId = agentId;
+        if (isTestSession(s)) continue;
+        out.push(s);
+        if (out.length >= this.limit) break;
+      }
+    }
+    // Esquece os arquivos que saíram da janela (o cache não cresce sem limite).
+    for (const path of this.cache.keys()) if (!keep.has(path)) this.cache.delete(path);
     return out.sort((a, b) => b.lastAt - a.lastAt);
   }
 

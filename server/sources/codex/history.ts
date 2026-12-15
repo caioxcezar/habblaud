@@ -8,7 +8,7 @@ import { open, readdir, stat } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { RecentSession } from '../../../shared/types';
 import { errMsg, log } from '../../log';
-import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS } from '../history';
+import { HISTORY_LIMIT, HISTORY_MAX_AGE_MS, isTestSession } from '../history';
 import type { HistoryProvider, HistoryResolveResult } from '../source';
 import { encodeCwd } from '../watcher';
 import { parseRolloutName, rolloutDirs } from './files';
@@ -78,34 +78,39 @@ export class CodexHistory implements HistoryProvider {
     const all: Candidate[] = [];
     for (const acc of this.opts.accounts()) all.push(...(await this.candidates(acc, now)));
     all.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    const picked = all.slice(0, this.limit);
-    const summaries = await mapLimit(picked, READ_CONCURRENCY, (c) => this.summaryOf(c));
-    const keep = new Set(picked.map((c) => c.path));
-    for (const path of this.cache.keys()) if (!keep.has(path)) this.cache.delete(path);
-
+    const keep = new Set<string>();
     const out: RecentSession[] = [];
-    picked.forEach((c, i) => {
-      const s = summaries[i];
-      // Subagentes e threads internos não são conversas suas.
-      if (s.meta?.internal || s.meta?.parentThreadId) return;
-      const agentId = this.opts.openAgentOf(c.account, c.threadId);
-      if (!agentId && s.firstAt === undefined && s.lastAt === undefined) return;
-      const cwd = s.meta?.cwd;
-      const r: RecentSession = {
-        account: c.account,
-        provider: 'codex',
-        sessionId: c.threadId,
-        projectDir: cwd ? encodeCwd(cwd) : relative(c.dir, join(c.path, '..')) || 'sessions',
-        lastAt: s.lastAt ?? c.mtimeMs,
-        size: c.size,
-        open: !!agentId,
-      };
-      if (cwd) r.project = cwd;
-      if (s.title) r.title = s.title;
-      if (s.firstAt !== undefined) r.firstAt = s.firstAt;
-      if (agentId) r.agentId = agentId;
-      out.push(r);
-    });
+    for (let offset = 0; offset < all.length && out.length < this.limit; offset += READ_CONCURRENCY) {
+      const batch = all.slice(offset, offset + READ_CONCURRENCY);
+      const summaries = await mapLimit(batch, READ_CONCURRENCY, (c) => this.summaryOf(c));
+      for (let i = 0; i < batch.length; i++) {
+        const c = batch[i];
+        keep.add(c.path);
+        const s = summaries[i];
+        // Subagentes e threads internos não são conversas suas.
+        if (s.meta?.internal || s.meta?.parentThreadId) continue;
+        const agentId = this.opts.openAgentOf(c.account, c.threadId);
+        if (!agentId && s.firstAt === undefined && s.lastAt === undefined) continue;
+        const cwd = s.meta?.cwd;
+        const r: RecentSession = {
+          account: c.account,
+          provider: 'codex',
+          sessionId: c.threadId,
+          projectDir: cwd ? encodeCwd(cwd) : relative(c.dir, join(c.path, '..')) || 'sessions',
+          lastAt: s.lastAt ?? c.mtimeMs,
+          size: c.size,
+          open: !!agentId,
+        };
+        if (cwd) r.project = cwd;
+        if (s.title) r.title = s.title;
+        if (s.firstAt !== undefined) r.firstAt = s.firstAt;
+        if (agentId) r.agentId = agentId;
+        if (isTestSession(r)) continue;
+        out.push(r);
+        if (out.length >= this.limit) break;
+      }
+    }
+    for (const path of this.cache.keys()) if (!keep.has(path)) this.cache.delete(path);
     return out.sort((a, b) => b.lastAt - a.lastAt);
   }
 

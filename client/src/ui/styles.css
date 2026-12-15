@@ -3126,6 +3126,33 @@
   animation: ui-empty-in 0.4s var(--ease);
 }
 
+.ui-empty__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ui-empty__close:hover,
+.ui-empty__close:focus-visible {
+  color: var(--ui-text);
+  background: var(--ui-bg-hover);
+  border-color: var(--ui-line);
+  outline: none;
+}
+
 @keyframes ui-empty-in {
   from {
     opacity: 0;
@@ -3137,8 +3164,8 @@
 .ui-empty__art {
   position: relative;
   flex: none;
-  width: 100%;
-  max-width: 480px;
+  width: calc(100% - 48px);
+  max-width: 440px;
   max-height: 32vh;
   aspect-ratio: 16 / 9;
   margin-bottom: 8px;
@@ -5078,6 +5105,73 @@ button.ui-term__think:hover,
   color: var(--ui-faint);
 }
 
+/* Lista de tarefas entre a linha de estado e a caixa de mensagem. */
+.ui-term__tasks {
+  margin: 0 4px 8px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 7px;
+}
+
+.ui-term__tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  min-width: 0;
+  cursor: pointer;
+  color: var(--term-dim);
+  list-style: none;
+}
+
+.ui-term__tasks-head::-webkit-details-marker {
+  display: none;
+}
+
+.ui-term__tasks-head::before {
+  content: '▸';
+  flex: none;
+  width: 2ch;
+  text-align: center;
+}
+
+.ui-term__tasks[open] > .ui-term__tasks-head::before {
+  content: '▾';
+}
+
+.ui-term__tasks-label {
+  flex: none;
+}
+
+.ui-term__tasks-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+
+.ui-term__tasks-head .ui-progress {
+  flex: none;
+  width: 56px;
+}
+
+/* Passo atual (só faz sentido com a lista recolhida; aberta, ele já aparece em destaque na lista). */
+.ui-term__tasks-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--st-waiting);
+}
+
+.ui-term__tasks[open] .ui-term__tasks-now {
+  display: none;
+}
+
+.ui-term__tasks-list {
+  max-height: 24vh;
+  overflow-y: auto;
+  margin-top: 7px;
+  padding-left: 2ch;
+}
+
 .ui-term__prompt {
   display: grid;
   grid-template-columns: 2ch minmax(0, 1fr) auto;
@@ -5322,6 +5416,15 @@ button.ui-term__think:hover,
   cursor: help;
 }
 
+a.ui-md__link {
+  text-decoration-style: solid;
+  cursor: pointer;
+}
+
+a.ui-md__link:hover {
+  color: #cfe9ff;
+}
+
 .ui-md__block {
   position: relative;
   border-radius: 5px;
@@ -5362,6 +5465,33 @@ button.ui-term__think:hover,
 
 .ui-md__table {
   color: #c9d1e2;
+}
+
+.ui-md__tbl {
+  border-collapse: collapse;
+  font: inherit;
+}
+
+.ui-md__tbl th,
+.ui-md__tbl td {
+  padding: 3px 10px;
+  border: 1px solid var(--ui-line);
+  text-align: left;
+  vertical-align: top;
+  /* Célula quebra a linha só nos espaços; a caixa rola na horizontal se não couber. */
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  min-width: 4ch;
+}
+
+.ui-md__tbl th {
+  font-weight: 700;
+  color: #f3f6fc;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ui-md__tbl tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .ui-md__list {
@@ -5408,7 +5538,7 @@ button.ui-term__think:hover,
     z-index: 42;
     top: calc(var(--top-h) + var(--gap));
     right: var(--gap);
-    bottom: var(--gap);
+    bottom: calc(var(--gap) + var(--kb, 0px));
     left: var(--gap);
     width: auto;
     height: auto;
@@ -5418,7 +5548,7 @@ button.ui-term__think:hover,
 @media (max-width: 600px) {
   .ui-term {
     z-index: 58;
-    inset: 0;
+    inset: 0 0 var(--kb, 0px);
     border: 0;
     border-radius: 0;
     /* Tela cheia: opaco e sem sombra, o navegador não desenha o escritório por baixo a cada quadro da rolagem. */
@@ -6675,6 +6805,7 @@ html.is-replay #world {
   border-radius: 6px;
   border: 1px solid var(--ui-line);
   background: rgba(0, 0, 0, 0.2);
+  text-align: center;
   font-size: 12px;
   color: var(--ui-muted);
   transition:

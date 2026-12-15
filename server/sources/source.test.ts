@@ -145,7 +145,7 @@ describe('SourceSet', () => {
 // ------------------------------------------------------------------ histórico
 
 const session = (provider: Provider | undefined, account: string, sessionId: string, lastAt: number): RecentSession => {
-  const s: RecentSession = { account, sessionId, projectDir: 'p', lastAt, size: 1, open: false };
+  const s: RecentSession = { account, sessionId, projectDir: 'p', title: sessionId, lastAt, size: 1, open: false };
   if (provider) s.provider = provider;
   return s;
 };

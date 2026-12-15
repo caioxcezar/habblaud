@@ -8,7 +8,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RecentSessionsResponse } from '../../shared/types';
 import { errMsg, log } from '../log';
-import { HISTORY_DAYS, HISTORY_LIMIT } from '../sources/history';
+import { HISTORY_DAYS, HISTORY_LIMIT, isTestSession } from '../sources/history';
 import type { SessionLookup } from '../sources/source';
 import { sendJson } from './app';
 import { isLoopbackHost } from './guard';
@@ -62,7 +62,7 @@ export function handleSessionsRoute(req: IncomingMessage, res: ServerResponse, p
     history
       .list()
       .then((sessions) => {
-        const body: RecentSessionsResponse = { sessions, days: HISTORY_DAYS, limit: HISTORY_LIMIT };
+        const body: RecentSessionsResponse = { sessions: sessions.filter((s) => !isTestSession(s)), days: HISTORY_DAYS, limit: HISTORY_LIMIT };
         sendJson(res, 200, body);
       })
       .catch((err) => {
@@ -79,3 +79,5 @@ export function handleSessionsRoute(req: IncomingMessage, res: ServerResponse, p
   if ('error' in found) return sendJson(res, found.status, { error: found.error });
   terminals.attachSession(req, res, `session:${account}:${sessionId}`, found.path, found.createParser);
 }
+
+export { isTestSession };

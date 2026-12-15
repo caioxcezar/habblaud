@@ -7,7 +7,7 @@
 // abertas e nas pastas subagents/ dessas sessões (nunca no acervo de transcripts antigos).
 // fs.watch é só um acelerador (no Docker com bind mount do macOS os eventos podem não chegar).
 import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { SPECIAL } from '../../shared/activity';
 import type { Activity, AgentStatus, SourceInfo } from '../../shared/types';
 import type { AccountsService } from '../accounts/service';
@@ -97,6 +97,8 @@ interface SubTracker {
   meta?: SubagentMeta;
   tail: FileTail;
   state: TranscriptState;
+  /** Houve escrita nova enquanto o subagente ainda estava em período de graça após concluir. */
+  resumedWrite?: boolean;
 }
 
 interface SessionTracker {
@@ -120,6 +122,8 @@ interface SessionTracker {
   finishedTools: Set<string>;
   finishedAgents: Set<string>;
   finishedRuns: Set<string>;
+  /** Subagentes retomados (SendMessage) depois de concluídos: os sinais de conclusão anteriores não valem. */
+  resumed: Set<string>;
   journals: Map<string, { size: number; agents: Map<string, JournalAgent> }>;
   /** Shells (Bash/Monitor) que o principal e os subagentes desta sessão estão esperando. */
   shells: ShellTracker;
@@ -304,6 +308,7 @@ export class ClaudeWatcher implements AgentSource {
   private syncSession(key: string, accountId: string, dir: string, entry: RegistryEntry, boot: boolean): void {
     const office = this.opts.office;
     let t = this.sessions.get(key);
+    let prevCwd: string | undefined;
     if (!t) {
       t = this.newTracker(key, accountId, dir, entry);
       this.sessions.set(key, t);
@@ -319,6 +324,7 @@ export class ClaudeWatcher implements AgentSource {
         waitingFor: st.waitingFor,
       });
     } else if (t.sessionId !== entry.sessionId) {
+      prevCwd = t.entry.cwd;
       // /clear ou /resume no mesmo processo: mesmo personagem, transcript novo.
       for (const sub of t.subs.values()) office.completeSub(sub.id, { notify: false });
       this.closeWatchers(t);
@@ -326,7 +332,10 @@ export class ClaudeWatcher implements AgentSource {
       this.sessions.set(key, fresh);
       office.switchSession(key, entry.sessionId);
       t = fresh;
+    } else {
+      prevCwd = t.entry.cwd;
     }
+    if (prevCwd !== undefined && prevCwd !== entry.cwd) office.moveMain(key, entry.cwd);
     t.entry = entry;
     this.pumpMain(t);
     this.scanSubagents(t, boot);
@@ -413,6 +422,7 @@ export class ClaudeWatcher implements AgentSource {
       finishedTools: new Set(),
       finishedAgents: new Set(),
       finishedRuns: new Set(),
+      resumed: new Set(),
       journals: new Map(),
       shells: new ShellTracker(),
       workflowAgents: 0,
@@ -456,6 +466,10 @@ export class ClaudeWatcher implements AgentSource {
     }
     for (let i = 0; i < 4; i++) {
       const r = t.tail.read();
+      if (r.missing) {
+        this.relocateTranscript(t);
+        return;
+      }
       if (r.reset) {
         log.warn(tr('Transcript da sessão {0} foi truncado/substituído; relendo.', [t.key]));
         this.loadMain(t, t.tail.path);
@@ -465,6 +479,29 @@ export class ClaudeWatcher implements AgentSource {
       if (r.lines.length) this.applyMainSummary(t);
       if (!r.more) break;
     }
+  }
+
+  /**
+   * O transcript sumiu do caminho conhecido: o Claude Code o move (com a pasta da sessão e dos subagentes) quando a
+   * sessão troca de cwd, como ao entrar numa worktree. Acha o novo pelo sessionId e segue lendo do mesmo ponto.
+   */
+  private relocateTranscript(t: SessionTracker): void {
+    const from = t.transcriptPath;
+    const to = this.resolveTranscript(t);
+    if (!from || !to || !t.tail || to === from) return;
+    const oldDir = sessionDirOf(from);
+    const newDir = sessionDirOf(to);
+    const move = (p: string) => (p.startsWith(oldDir + sep) ? newDir + p.slice(oldDir.length) : p);
+    t.tail.relocate(to);
+    t.transcriptPath = to;
+    for (const sub of t.subs.values()) {
+      sub.file = { ...sub.file, path: move(sub.file.path), metaPath: move(sub.file.metaPath) };
+      sub.tail.relocate(sub.file.path);
+    }
+    t.known = new Map([...t.known].map(([p, size]) => [move(p), size]));
+    this.closeWatchers(t);
+    this.watchSession(t);
+    log.info(tr('Sessão {0}: transcript mudou de pasta; seguindo em {1}.', [t.key, to]));
   }
 
   /** Lê o fim do transcript (≈1 MB) e agenda a leitura do começo em segundo plano. */
@@ -623,6 +660,8 @@ export class ClaudeWatcher implements AgentSource {
   // ---------------------------------------------------------------- subagentes
 
   private isFinished(t: SessionTracker, file: SubagentFile, meta: SubagentMeta | undefined): boolean {
+    if (meta?.finished) return true;
+    if (t.resumed.has(file.agentId)) return false;
     if (meta?.toolUseId && t.finishedTools.has(meta.toolUseId)) return true;
     if (t.finishedAgents.has(file.agentId)) return true;
     if (file.runId) {
@@ -692,6 +731,8 @@ export class ClaudeWatcher implements AgentSource {
         }
         this.openSub(t, file, firstScan ? 'replay' : 'new');
       } else if (size > known) {
+        // Voltou a ser escrito depois de sair: retomado por SendMessage (o toolUseId ainda é o do spawn concluído).
+        addBounded(t.resumed, file.agentId);
         this.openSub(t, file, 'regrown');
       }
     }
@@ -750,6 +791,7 @@ export class ClaudeWatcher implements AgentSource {
       this.isFinished(t, file, meta) ||
       (mode !== 'new' && concludedByIdle({ now, lastWriteAt: tail.mtimeMs, ended: state.ended, pendingTool: state.pendingTools.size > 0 }));
     if (finished) {
+      t.resumed.delete(file.agentId);
       t.known.set(file.path, tail.size);
       return;
     }
@@ -801,7 +843,8 @@ export class ClaudeWatcher implements AgentSource {
         t.known.set(sub.file.path, sub.tail.size);
         continue;
       }
-      sub.meta ??= readSubagentMeta(sub.file.metaPath);
+      // Relido a cada ciclo: "finished" entra quando o subagente para e sai quando ele é retomado.
+      sub.meta = readSubagentMeta(sub.file.metaPath) ?? sub.meta;
       let fresh = 0;
       for (let i = 0; i < 4; i++) {
         let r;
@@ -820,9 +863,14 @@ export class ClaudeWatcher implements AgentSource {
         if (!r.more) break;
       }
       if (office.isSubDone(sub.id)) {
-        if (fresh > 0 && !this.isFinished(t, sub.file, sub.meta)) {
-          const since = office.get(sub.id)?.statusSince ?? now;
-          if (now - since > 3_000) office.reactivateSub(sub.id);
+        const since = office.get(sub.id)?.statusSince ?? now;
+        if (sub.meta?.finished) sub.resumedWrite = false;
+        else if (fresh > 0) sub.resumedWrite = true;
+        if (sub.resumedWrite && now - since > 3_000 && !sub.meta?.finished) {
+          // Escreveu de novo depois de concluir (retomado ainda no período de graça).
+          sub.resumedWrite = false;
+          addBounded(t.resumed, sub.agentId);
+          office.reactivateSub(sub.id);
         }
         continue;
       }
@@ -830,6 +878,7 @@ export class ClaudeWatcher implements AgentSource {
         this.isFinished(t, sub.file, sub.meta) ||
         concludedByIdle({ now, lastWriteAt: sub.tail.mtimeMs, ended: sub.state.ended, pendingTool: sub.state.pendingTools.size > 0 });
       if (done) {
+        t.resumed.delete(sub.agentId);
         office.completeSub(sub.id);
         // Concluiu: nada dele roda em primeiro plano (o que estiver em segundo plano passa para o principal).
         t.shells.endForeground(sub.id, now);

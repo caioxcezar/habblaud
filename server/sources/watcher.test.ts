@@ -1,5 +1,5 @@
 // Integração: registro + transcript + subagentes em um config dir temporário.
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Notice } from '../../shared/types';
@@ -256,6 +256,71 @@ describe('ClaudeWatcher', () => {
     appendLines(c.transcript('sess-a'), [L.notification('toolu_b', 'completed', 'Achei a documentação')]);
     c.poll();
     expect(c.agent('sess-a:b1')!.status).toBe('done');
+  });
+
+  // Retomado por SendMessage: o meta mantém o toolUseId do spawn (já notificado), perde o "finished" e o .jsonl volta a crescer.
+  const KAREN = { agentType: 'karen', description: 'KAREN confere a R06', toolUseId: 'toolu_k', requestShape: 'background' };
+  const writeMeta = (jsonl: string, meta: Record<string, unknown>) => writeFileSync(jsonl.replace(/\.jsonl$/, '.meta.json'), JSON.stringify(meta));
+  const resumeLines = [
+    L.assistant([L.tool('toolu_s', 'SendMessage', { to: 'k1', message: 'Confira a R07' })]),
+    L.result('toolu_s', 'ok', { toolUseResult: { success: true, resumedAgentId: 'k1' } }),
+  ];
+
+  it('subagente retomado por SendMessage volta a trabalhar e sai de novo ao concluir', () => {
+    bootWithSession();
+    appendLines(c.transcript('sess-a'), [
+      L.assistant([L.tool('toolu_k', 'Agent', { description: 'KAREN confere a R06', subagent_type: 'karen', run_in_background: true })]),
+      L.result('toolu_k', 'lançado', { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'k1' } }),
+    ]);
+    const path = c.subFile('sess-a', 'k1', KAREN, [L.prompt('Confira a R06', { agentId: 'k1' }), L.assistant([L.tool('r1', 'Read', { file_path: '/p/R06.pdf' })], { agentId: 'k1' })]);
+    c.poll();
+    expect(c.agent('sess-a:k1')).toMatchObject({ kind: 'sub', status: 'working' });
+    // Primeira execução termina: meta "finished" + notificação do spawn.
+    appendLines(path, [L.assistant([L.text('R06 reprovada.')], { agentId: 'k1', stop: 'end_turn' })]);
+    writeMeta(path, { ...KAREN, finished: true });
+    appendLines(c.transcript('sess-a'), [L.notification('toolu_k', 'completed', 'Agent "KAREN confere a R06" finished')]);
+    c.poll();
+    expect(c.agent('sess-a:k1')!.status).toBe('done');
+    c.advance(26_000);
+    c.poll();
+    expect(c.agent('sess-a:k1')).toBeUndefined();
+    // Retomada: o arquivo cresce e o meta perde o "finished".
+    appendLines(c.transcript('sess-a'), resumeLines);
+    writeMeta(path, KAREN);
+    appendLines(path, [L.prompt('Confira a R07', { agentId: 'k1' }), L.assistant([L.tool('r2', 'Read', { file_path: '/p/R07.pdf' })], { agentId: 'k1' })]);
+    c.poll(); // descarta o tracker da execução anterior
+    c.poll();
+    expect(c.agent('sess-a:k1')).toMatchObject({ kind: 'sub', status: 'working', role: 'karen' });
+    expect(c.agent('sess-a:k1')!.activity?.text).toBe('Lendo R07.pdf');
+    // Conclui de novo (a notificação agora traz o toolUseId do SendMessage): sai da sala como antes.
+    appendLines(path, [L.assistant([L.text('R07 aprovada.')], { agentId: 'k1', stop: 'end_turn' })]);
+    writeMeta(path, { ...KAREN, finished: true });
+    appendLines(c.transcript('sess-a'), [L.notification('toolu_s', 'completed', 'Agent "KAREN confere a R06" finished')]);
+    c.poll();
+    expect(c.agent('sess-a:k1')!.status).toBe('done');
+    c.advance(26_000);
+    c.poll();
+    expect(c.agent('sess-a:k1')).toBeUndefined();
+  });
+
+  it('boot com um subagente retomado já em andamento: entra assim que volta a escrever', () => {
+    writeLines(c.transcript('sess-k'), [
+      L.prompt('Confira a planta'),
+      L.assistant([L.tool('toolu_k', 'Agent', { description: 'KAREN confere a R06', subagent_type: 'karen', run_in_background: true })]),
+      L.result('toolu_k', 'lançado', { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'k1' } }),
+      L.notification('toolu_k', 'completed', 'Agent "KAREN confere a R06" finished'),
+      ...resumeLines,
+    ]);
+    const path = c.subFile('sess-k', 'k1', KAREN, [
+      L.prompt('Confira a R06', { agentId: 'k1' }),
+      L.assistant([L.text('R06 reprovada.')], { agentId: 'k1', stop: 'end_turn' }),
+      L.prompt('Confira a R07', { agentId: 'k1' }),
+    ]);
+    c.openSession(300, 'sess-k');
+    c.watcher.boot();
+    appendLines(path, [L.assistant([L.tool('r2', 'Read', { file_path: '/p/R07.pdf' })], { agentId: 'k1' })]);
+    c.poll();
+    expect(c.agent('sess-k:k1')).toMatchObject({ kind: 'sub', status: 'working', title: 'KAREN confere a R06' });
   });
 
   it('fork em segundo plano: entra e trabalha (a cópia da chamada do pai não o conclui); a notificação conclui', () => {
@@ -745,5 +810,113 @@ describe('ClaudeWatcher — shell lançado no começo de um transcript maior que
       c.watcher.stop();
       c.tmp.cleanup();
     }
+  });
+});
+
+describe('ClaudeWatcher — sessão que troca de worktree', () => {
+  let c: Ctx;
+  beforeEach(() => {
+    c = setup();
+  });
+  afterEach(() => {
+    c.watcher.stop();
+    c.tmp.cleanup();
+  });
+
+  it('segue o transcript movido para o projeto novo, muda de sala e mantém os subagentes', () => {
+    const NEW = '/projetos/loja/.claude/worktrees/t1.2-sync';
+    writeLines(c.transcript('sess-a'), [
+      L.prompt('Arruma o total do carrinho', { at: c.now() - 5000 }),
+      L.assistant([L.tool('r1', 'Read', { file_path: `${CWD}/src/Cart.tsx` })], { at: c.now() - 4000 }),
+    ]);
+    c.openSession(100, 'sess-a');
+    c.watcher.boot();
+    c.office.commit();
+    appendLines(c.transcript('sess-a'), [L.assistant([L.tool('toolu_f', 'Agent', { description: 'Mapear arquivos', subagent_type: 'Explore', prompt: 'x' })])]);
+    const oldSub = c.subFile('sess-a', 'f1', { agentType: 'Explore', description: 'Mapear arquivos', toolUseId: 'toolu_f', spawnDepth: 1, requestShape: 'foreground' }, [
+      L.prompt('Mapeie os arquivos do carrinho', { agentId: 'f1' }),
+      L.assistant([L.tool('g1', 'Grep', { pattern: 'useCart' })], { agentId: 'f1' }),
+    ]);
+    c.poll();
+    const mainId = '.claude:100';
+    expect(c.agent('sess-a:f1')).toMatchObject({ status: 'working', roomId: CWD });
+    const toolCalls = c.agent(mainId)!.stats.toolCalls;
+
+    // O Claude Code entra na worktree: transcript e pasta da sessão vão para o projeto do cwd novo.
+    const oldProject = join(c.dir, 'projects', encodeCwd(CWD));
+    const newProject = join(c.dir, 'projects', encodeCwd(NEW));
+    mkdirSync(newProject, { recursive: true });
+    renameSync(c.transcript('sess-a'), join(newProject, 'sess-a.jsonl'));
+    renameSync(join(oldProject, 'sess-a'), join(newProject, 'sess-a'));
+    c.openSession(100, 'sess-a', { cwd: NEW });
+    c.advance(4_000);
+    c.poll();
+
+    appendLines(join(newProject, 'sess-a.jsonl'), [L.assistant([L.tool('e1', 'Edit', { file_path: `${NEW}/src/Cart.tsx` })])]);
+    appendLines(oldSub.replace(oldProject, newProject), [L.assistant([L.tool('g2', 'Grep', { pattern: 'total' })], { agentId: 'f1' })]);
+    c.advance(1_000);
+    c.poll();
+
+    const main = c.agent(mainId)!;
+    expect(main.roomId).toBe(NEW);
+    expect(main.activity?.text).toBe('Editando Cart.tsx');
+    // Mesmo arquivo, só mudou de pasta: nada é contado de novo.
+    expect(main.stats.toolCalls).toBe(toolCalls + 1);
+    expect(c.agent('sess-a:f1')).toMatchObject({ status: 'working', roomId: NEW });
+    expect(c.agent('sess-a:f1')!.activity?.text).toBe('Buscando “total”');
+    c.advance(1_000);
+    c.poll();
+    expect(c.office.commit().snapshot.rooms.map((r) => r.id)).toEqual([NEW]);
+  });
+
+  it('muda de sala quando sessionId e cwd mudam juntos no mesmo poll', () => {
+    const NEW = '/projetos/outro-repo';
+    writeLines(c.transcript('sess-a'), [L.prompt('Oi', { at: c.now() - 2000 })]);
+    c.openSession(100, 'sess-a');
+    c.watcher.boot();
+    expect(c.agent('.claude:100')?.roomId).toBe(CWD);
+
+    c.openSession(100, 'sess-b', { cwd: NEW });
+    c.advance(1_000);
+    c.poll();
+
+    expect(c.agent('.claude:100')).toMatchObject({ sessionId: 'sess-b', roomId: NEW });
+  });
+
+  it('retoma subagente mesmo quando a primeira escrita chega antes dos 3 s após concluir', () => {
+    writeLines(c.transcript('sess-r'), [
+      L.prompt('Analise', { at: c.now() - 10_000 }),
+      L.assistant([L.tool('toolu_sub', 'Agent', { description: 'Revisar', subagent_type: 'Explore', prompt: 'x' })], { at: c.now() - 9_000 }),
+    ]);
+    const subPath = c.subFile('sess-r', 's1', { agentType: 'Explore', description: 'Revisar', toolUseId: 'toolu_sub', spawnDepth: 1, requestShape: 'foreground' }, [
+      L.prompt('Revise', { agentId: 's1', at: c.now() - 8_000 }),
+      L.assistant([L.tool('r1', 'Read', { file_path: `${CWD}/a.ts` })], { agentId: 's1', at: c.now() - 7_000 }),
+    ]);
+    c.openSession(101, 'sess-r');
+    c.watcher.boot();
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('working');
+
+    // Conclui o subagente (meta com finished: true).
+    const metaPath = subPath.replace(/\.jsonl$/, '.meta.json');
+    writeFileSync(metaPath, JSON.stringify({ agentType: 'Explore', description: 'Revisar', finished: true }));
+    c.advance(1_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('done');
+
+    // 1 s depois (antes dos 3 s): remove finished e grava novo pedido + Read.
+    writeFileSync(metaPath, JSON.stringify({ agentType: 'Explore', description: 'Revisar' }));
+    appendLines(subPath, [
+      L.prompt('Continue a análise', { agentId: 's1', at: c.now() + 1_000 }),
+      L.assistant([L.tool('r2', 'Read', { file_path: `${CWD}/b.ts` })], { agentId: 's1', at: c.now() + 1_000 }),
+    ]);
+    c.advance(1_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('done');
+
+    // Passados mais 4 s sem novas linhas: o sinal preservado reativa o subagente.
+    c.advance(4_000);
+    c.poll();
+    expect(c.agent('sess-r:s1')?.status).toBe('working');
   });
 });
