@@ -3717,4 +3717,5 @@ export const FR: Readonly<Record<string, string>> = {
   "Este agente não pode iniciar uma nova conversa agora.": "Cet agent ne peut pas ouvrir de nouvelle conversation pour le moment.",
   "Não foi possível iniciar uma nova conversa. Tente enviar a mensagem novamente.": "Impossible d’ouvrir une nouvelle conversation. Réessayez d’envoyer le message.",
   "Não foi possível iniciar uma nova conversa: {0}. Tente enviar a mensagem novamente.": "Impossible d’ouvrir une nouvelle conversation : {0}. Réessayez d’envoyer le message.",
+  "1 usa o título da sessão do agente principal como nome da sala em vez do nome da pasta.": "1 utilise le titre de la session de l’agent principal comme nom de salle au lieu du nom du dossier.",
 };

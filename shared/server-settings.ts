@@ -201,6 +201,12 @@ export const SERVER_SETTINGS: readonly ServerSettingDef[] = [
     def: () => tr('idioma do sistema'),
   },
   { name: 'HABBLAUD_DEMO', group: 'data', desc: () => tr('1 liga o modo demonstração ao iniciar.'), def: off },
+  {
+    name: 'HABBLAUD_ROOM_TITLES',
+    group: 'data',
+    desc: () => tr('1 usa o título da sessão do agente principal como nome da sala em vez do nome da pasta.'),
+    def: off,
+  },
   { name: 'HABBLAUD_IN_DOCKER', group: 'data', desc: () => tr('Diz ao servidor que ele roda num container (a imagem do Docker já define).'), def: auto },
   // Habblaud World
   {

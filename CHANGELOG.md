@@ -18,6 +18,58 @@ do meio (0.**3**.0).
 - **Modo de execução do Antigravity.** Escolha entre `default`, `accept-edits`, `auto` e `plan` no Novo agente.
   A gaveta mostra o modo ativo e permite escolher o modo do próximo turno das conversas gerenciadas. (#106)
 
+- **Lista de tarefas no rodapé do terminal e suporte a `update_plan` do app do Claude Code.** O rodapé do terminal
+  exibe as tarefas da sessão com contagem e barra de progresso, inclusive de sessões abertas no app do Claude Code.
+  Contribuição de @yjdutra ([PR original](https://github.com/marmottajr/habblaud/pull/217)).
+
+- **Salas com o título da sessão (`HABBLAUD_ROOM_TITLES=1`).** Opcionalmente usa o título da sessão do agente
+  principal no lugar do nome da pasta. Contribuição de @HulianBuligon
+  ([PR original](https://github.com/marmottajr/habblaud/pull/158)).
+
+- **Terminal: tabelas de Markdown e links seguros.** Tabelas passam a ser renderizadas com cabeçalho e alinhamento, e
+  links abrem em nova aba. Contribuição de @andersonrfsilva
+  ([PR original](https://github.com/marmottajr/habblaud/pull/185)).
+
+### Alterado
+
+- **Aviso de escritório vazio pode ser fechado.** O cartão ganha um botão X e volta a aparecer quando o escritório
+  esvaziar novamente. Contribuição de @edu-lara ([PR original](https://github.com/marmottajr/habblaud/pull/279)).
+
+- **Terminal pronto para escrever e adaptado ao teclado virtual no celular.** Ao abrir, maximizar ou restaurar o
+  terminal, o foco vai para a caixa de mensagem; no celular, a janela sobe junto com o teclado virtual. Contribuições
+  de @andersonrfsilva ([PR original](https://github.com/marmottajr/habblaud/pull/184),
+  [PR original](https://github.com/marmottajr/habblaud/pull/196)).
+
+- **Histórico sem sessões de teste.** Sessões encerradas em pastas temporárias ou sem instruções ficam de fora da lista.
+  Contribuição de @andersonrfsilva ([PR original](https://github.com/marmottajr/habblaud/pull/202)).
+
+### Corrigido
+
+- **Sessão que troca de worktree continua ativa na sala nova.** O agente e os subagentes acompanham o transcript movido
+  em vez de congelar na sala antiga. Contribuição de @lucarecio
+  ([PR original](https://github.com/marmottajr/habblaud/pull/105)).
+
+- **Registro ignora sessões órfãs com PID reaproveitado.** Confere o horário real de início do processo contra o
+  registro. Contribuição de @caixeta7 ([PR original](https://github.com/marmottajr/habblaud/pull/134)).
+
+- **Aparência e nome do personagem permanecem na sessão reaberta (`--resume`).** A aparência fica salva com o nome da
+  sessão e não se perde por conflito com outra sala. Contribuição de @andreykamada
+  ([PR original](https://github.com/marmottajr/habblaud/pull/155)).
+
+- **Subagente retomado com `SendMessage` volta a aparecer trabalhando.** Contribuição de @carmoviz
+  ([PR original](https://github.com/marmottajr/habblaud/pull/216)).
+
+- **Segurança: cabeçalho `Host` com porta fora do intervalo (1–65535) é recusado.** Contribuição de @edu-lara
+  ([PR original](https://github.com/marmottajr/habblaud/pull/270)).
+
+- **Traduções e ajustes visuais.** Tradução do rótulo "filtrado" no feed, contagem regressiva e dias no idioma ativo,
+  `parseColor` sem `NaN`, botões de som centralizados em Configurações e seção Controles com largura total na Ajuda.
+  Contribuições de @lpalvess ([PR original](https://github.com/marmottajr/habblaud/pull/108),
+  [PR original](https://github.com/marmottajr/habblaud/pull/112)), @diegotimoteo
+  ([PR original](https://github.com/marmottajr/habblaud/pull/172)) e @reeny404
+  ([PR original](https://github.com/marmottajr/habblaud/pull/179),
+  [PR original](https://github.com/marmottajr/habblaud/pull/181)).
+
 ## [1.9.0] - 2026-12-04
 
 ### Adicionado
