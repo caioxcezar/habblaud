@@ -165,8 +165,9 @@ export interface AgentInfo {
   gitBranch?: string;
   permissionMode?: string;
   /** Escolha para o próximo turno de uma conversa gerenciada. null usa as configurações do Codex. */
-  approvalChoice?: import('./permission-options').CodexApprovalPolicy | import('./permission-options').AgyAcpMode | null;
+  approvalChoice?: import('./permission-options').CodexPermissionChoice | import('./permission-options').AgyAcpMode | null;
   approvalPending?: boolean;
+  codexFullAccessAvailable?: boolean;
   startedAt: number;
   lastEventAt: number;
   /** Quando o status mudou pela última vez (epoch ms). */

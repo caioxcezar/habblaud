@@ -713,8 +713,8 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else if (path === '/api/host/spawn/poll') {
         readJson(req)
           .then((body) => {
-            const caps = body as { codex?: unknown; codexApprovalPolicy?: unknown; claudePermissionMode?: unknown } | null;
-            const codex = caps?.codex === true ? deps.codexExecBridge?.poll(caps.codexApprovalPolicy === true) : undefined;
+            const caps = body as { codex?: unknown; codexApprovalPolicy?: unknown; codexFullAccess?: unknown; claudePermissionMode?: unknown } | null;
+            const codex = caps?.codex === true ? deps.codexExecBridge?.poll(caps.codexApprovalPolicy === true, caps.codexFullAccess === true) : undefined;
             sendJson(res, 200, { spawns: spawn.poll(caps?.claudePermissionMode === true), ...(codex ? { codex } : {}) });
           })
           .catch((err) => fail(res, err));

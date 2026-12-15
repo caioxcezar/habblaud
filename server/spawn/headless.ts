@@ -11,7 +11,7 @@
 // - `track`: registra um turno (o do pedido inicial ou o de uma mensagem) e avisa no fim (`onFinished`), para o
 //   escritório contar no agente o que a página não vê (erro do turno, ações negadas).
 // Fica só na memória: reiniciar o Habblaud esquece as conversas (elas continuam salvas no Codex e reabrem pelo CLI).
-import type { AgyAcpMode, CodexApprovalPolicy } from '../../shared/permission-options';
+import type { AgyAcpMode, CodexPermissionChoice } from '../../shared/permission-options';
 import { HOLD_SETTING } from '../../shared/server-settings';
 import type { HeadlessOutcome, HeadlessRun } from './headless-run';
 
@@ -29,8 +29,8 @@ export type TrackedTurn = Pick<HeadlessRun, 'pid'> & { finished: Promise<Headles
 export const OWN_PID_MEMORY_MS = 10 * 60_000;
 
 export interface ManagedApproval {
-  desired: CodexApprovalPolicy | null;
-  applied: CodexApprovalPolicy | null;
+  desired: CodexPermissionChoice | null;
+  applied: CodexPermissionChoice | null;
   effective?: { policy: string; turnRequestedAt: number };
 }
 

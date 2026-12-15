@@ -12,7 +12,7 @@
 // andamento, o hook PreToolUse e o item concluído caem na mesma atividade.
 // Tokens: o `total_token_usage` do token_count é cumulativo e o cache JÁ está dentro de input (não soma de novo).
 // Tipos de linha desconhecidos são ignorados; uma linha inválida nunca derruba a leitura.
-import { codexPolicyName } from '../../../shared/permission-options';
+import { CODEX_FULL_ACCESS, codexPolicyName } from '../../../shared/permission-options';
 import { fileURLToPath } from 'node:url';
 import { describePrompt, describeTool, maskSecrets, SPECIAL, truncate, type ActivityDescription } from '../../../shared/activity';
 import type { GitHubEvent } from '../../../shared/github';
@@ -571,7 +571,8 @@ class RolloutLineParser {
     this.model(settings?.model);
     const approval = codexPolicyName(settings?.approval_policy);
     if (!approval) return;
-    this.s.approvalPolicy = approval;
+    const sandbox = rec(settings?.sandbox_policy)?.type;
+    this.s.approvalPolicy = approval === 'never' && sandbox === 'danger-full-access' ? CODEX_FULL_ACCESS : approval;
     this.s.approvalPolicyAt = this.timestamp;
     this.changed();
   }
